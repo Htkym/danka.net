@@ -1,3 +1,6 @@
 # Preserve measured data and execution evidence bytes for hash verification.
 docs/benchmarks/** -text -whitespace
 docs/verification/** -text -whitespace
+# Preserve the upstream license notice exactly as distributed.
+assets/fonts/NOTICE -text -whitespace
+assets/fonts/*.ttf binary

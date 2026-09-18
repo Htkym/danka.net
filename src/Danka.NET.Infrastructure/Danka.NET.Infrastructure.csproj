@@ -6,6 +6,10 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite.Core" Version="10.0.12" />
     <PackageReference Include="SQLitePCLRaw.provider.dynamic_cdecl" Version="3.0.5" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.12" />
+    <PackageReference Include="PDFsharp" Version="6.2.4" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.12" />
+    <EmbeddedResource Include="../../assets/fonts/DroidSansJapanese.ttf" LogicalName="Danka.NET.Fonts.DroidSansJapanese.ttf" />
+    <Content Include="../../assets/fonts/NOTICE" Link="licenses/DroidSansJapanese-NOTICE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../native/sqlite3mc/win-x64/danka_sqlite3mc.dll" Link="danka_sqlite3mc.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../native/sqlite3mc/LICENSE" Link="licenses/sqlite3mc-LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

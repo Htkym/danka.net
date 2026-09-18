@@ -15,6 +15,7 @@ public sealed class ShellViewModelTests
         await using var services = CreateServices();
         await using var scope = services.CreateAsyncScope();
         var vm = scope.ServiceProvider.GetRequiredService<ShellViewModel>();
+        await vm.ActivateAsync();
         var states = new List<string>();
         using var subscription = vm.ObserveStatusText().Subscribe(states.Add);
         await vm.RefreshCommand.ExecuteAsync();
@@ -31,6 +32,7 @@ public sealed class ShellViewModelTests
         await using var services = CreateServices(handler);
         await using var scope = services.CreateAsyncScope();
         var vm = scope.ServiceProvider.GetRequiredService<ShellViewModel>();
+        await vm.ActivateAsync();
         var previous = vm.StatusText;
         await Assert.ThrowsAsync<IOException>(() => vm.RefreshCommand.ExecuteAsync());
         Assert.Equal(previous, vm.StatusText);
@@ -50,6 +52,7 @@ public sealed class ShellViewModelTests
         await using var services = CreateServices(handler);
         await using var scope = services.CreateAsyncScope();
         var vm = scope.ServiceProvider.GetRequiredService<ShellViewModel>();
+        await vm.ActivateAsync();
         var first = vm.RefreshCommand.ExecuteAsync();
         Assert.Same(first, vm.RefreshCommand.ExecuteAsync());
         Assert.Equal(1, handler.Calls);
@@ -57,6 +60,27 @@ public sealed class ShellViewModelTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
         Assert.False(vm.CanUseBusinessFeatures);
         Assert.Contains("取り消し", vm.StatusText);
+    }
+
+    [Fact]
+    public async Task DeactivationCancelsTrackedRequestAndReactivationAllowsRefresh()
+    {
+        var handler = new ControlledHandler { Wait = true };
+        await using var services = CreateServices(handler);
+        await using var scope = services.CreateAsyncScope();
+        var vm = scope.ServiceProvider.GetRequiredService<ShellViewModel>();
+        Assert.False(vm.RefreshCommand.CanExecute(null));
+        await vm.ActivateAsync();
+        var request = vm.RefreshCommand.ExecuteAsync();
+        await vm.DeactivateAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
+        Assert.False(vm.RefreshCommand.IsRunning);
+        Assert.False(vm.RefreshCommand.CanExecute(null));
+        handler.Wait = false;
+        await vm.ActivateAsync();
+        await vm.RefreshCommand.ExecuteAsync();
+        Assert.Equal(2, handler.Calls);
+        Assert.Equal("確認済み", vm.StatusText);
     }
 
     private static ServiceProvider CreateServices(ControlledHandler? handler = null)

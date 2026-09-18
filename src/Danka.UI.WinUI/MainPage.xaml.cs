@@ -1,20 +1,16 @@
 using Danka.Presentation;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Navigation;
 
 namespace Danka.UI.WinUI;
 
 public sealed partial class MainPage : Page
 {
-    public ShellViewModel ViewModel { get; private set; } = null!;
-    public MainPage() => InitializeComponent();
-
-    protected override void OnNavigatedTo(NavigationEventArgs e)
+    public ShellViewModel ViewModel => (ShellViewModel)DataContext;
+    public MainPage()
     {
-        ViewModel = (ShellViewModel)e.Parameter;
-        Bindings.Update();
-        base.OnNavigatedTo(e);
+        InitializeComponent();
+        DataContextChanged += (_, _) => Bindings.Update();
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)

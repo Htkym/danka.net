@@ -1,12 +1,12 @@
 # 墓所案内PDF描画の実装契約
 
-Root所有。ユーザーのMIT/Apache 2.0/自作制約によりQuestPDFを不採用とし、PDFsharp Core 6.2.4（MIT）を採用する。試験はPdfPig 0.1.16（Apache 2.0）でPDF構造を検査する。DroidSansJapanese.ttfはAOSP固定commitから取得したApache 2.0のフォント。assets/fonts/README.mdに由来・hashを記録済み。
+Root所有。ユーザーのMIT/Apache 2.0/自作制約によりQuestPDFを不採用とし、PDFsharp Core 6.2.4（MIT）を採用する。試験はPdfPig 0.1.16（Apache 2.0）でPDF構造を検査する。DroidSansFallback.ttfはAOSP固定commitから取得したApache 2.0のフォント。assets/fonts/README.mdに由来・hashを記録済み。
 
 Root固定API: Application/Maps/VisitorGuide、VisitorGuideShape、VisitorGuideBackground、IGuidePdfRenderer。public契約・project/deps/fontはRootだけが変更する。担当はInfrastructure/Pdfとtests/Infrastructure.Tests/Pdfだけを実装する。
 
 ## 描画
 
-namespace Danka.NET.Infrastructure.Pdf。sealed class GuidePdfRenderer : IGuidePdfRenderer。引数なしconstructor、Render(VisitorGuide,CancellationToken):byte[]。必要なfontresolverは同namespaceのinternal型として分割し、OSフォント探索に依存しない。EmbeddedResource Danka.NET.Fonts.DroidSansJapanese.ttfを読む。初回hashをREADMEの値と照合する。PDFsharpのfontresolverはプロセスで一度だけ設定し、並列初回でも競合しない。
+namespace Danka.NET.Infrastructure.Pdf。sealed class GuidePdfRenderer : IGuidePdfRenderer。引数なしconstructor、Render(VisitorGuide,CancellationToken):byte[]。必要なfontresolverは同namespaceのinternal型として分割し、OSフォント探索に依存しない。EmbeddedResource Danka.NET.Fonts.DroidSansFallback.ttfを読む。初回hashをREADMEの値と照合する。PDFsharpのfontresolverはプロセスで一度だけ設定し、並列初回でも競合しない。
 
 固定A4横向き一頁。上部は「墓所案内」、説明は「赤い枠が目的の墓所です」、手動入口のラベルは「入口」。用紙余白、上部ラベルと地図枠を確保し、同一scaleで縦横比を保ってCanvas全体を枠に中央配置する。図形は淡いグレーの矩形、選択図形だけ赤枠/薄い赤で強調する。区画番号、氏名、法名、住所、内部メモ、内部図名、利用者名はDTOに存在せず描画しない。
 

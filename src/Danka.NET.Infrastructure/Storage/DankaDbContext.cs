@@ -25,6 +25,22 @@ public sealed class DankaDbContext(DbContextOptions<DankaDbContext> options, Tim
     {
         ChangeTracker.DetectChanges();
         var parents = ChangeTracker.Entries<Entity>().ToDictionary(entry => (entry.Metadata.ClrType, entry.Entity.Id));
+        foreach (var shape in ChangeTracker.Entries<MapShape>().Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
+        {
+            if (!parents.TryGetValue((typeof(MapRevision), shape.Entity.MapRevisionId), out var parent) || parent.State == EntityState.Deleted)
+                throw new InvalidOperationException("Shape changes require their draft aggregate and its expected revision to be tracked.");
+            var revision = (MapRevision)parent.Entity;
+            if (revision.Status != MapRevisionStatus.Draft ||
+                (parent.State != EntityState.Added && (MapRevisionStatus)parent.Property(nameof(MapRevision.Status)).OriginalValue! != MapRevisionStatus.Draft))
+                throw new InvalidOperationException("Only draft map shapes can be changed.");
+            if (parent.State == EntityState.Unchanged) parent.Property(value => value.Revision).IsModified = true;
+        }
+        foreach (var resource in ChangeTracker.Entries<GuideTemplateResource>().Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
+        {
+            if (!parents.TryGetValue((typeof(GuideTemplateSettings), resource.Entity.TemplateSettingsId), out var parent) || parent.State == EntityState.Deleted)
+                throw new InvalidOperationException("Template resource changes require their aggregate and its expected revision to be tracked.");
+            if (parent.State == EntityState.Unchanged) parent.Property(value => value.Revision).IsModified = true;
+        }
         var dates = ChangeTracker.Entries().Where(entry => entry.Metadata.IsOwned()).ToArray();
         foreach (var date in dates)
         {

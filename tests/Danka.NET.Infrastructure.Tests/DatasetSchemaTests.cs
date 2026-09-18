@@ -140,14 +140,42 @@ public sealed class DatasetSchemaTests : IDisposable
         }
         using (var db = new DankaDbContext(options))
         {
+            _ = db.Set<MapRevision>().Single();
             db.Add(new MapShape { MapRevisionId = draft.Id, ShapeId = Guid.NewGuid(), Width = -1, Height = 10 });
             Assert.Throws<DbUpdateException>(() => db.SaveChanges());
         }
         using var correct = new DankaDbContext(options);
+        _ = correct.Set<MapRevision>().Single();
         correct.Add(new MapShape { MapRevisionId = draft.Id, ShapeId = Guid.NewGuid(), X = 12.5, Y = 21.75, Width = 10, Height = 15 });
         correct.SaveChanges();
         using var read = new DankaDbContext(options);
         Assert.Equal(12.5, read.Set<MapShape>().Single().X);
+    }
+
+    [Fact, Trait("Acceptance", "T-ARC-04"), Trait("Acceptance", "T-MAP-06")]
+    public void ConcurrentShapeEditsRequireTheDraftRevisionAndRollBackTheStaleWrite()
+    {
+        var site = new BurialSite { Id = Guid.NewGuid(), NameRaw = "架空" };
+        var map = new MapDocument { Id = Guid.NewGuid(), BurialSiteId = site.Id, InternalNameRaw = "内部図" };
+        var draft = new MapRevision { Id = Guid.NewGuid(), MapDocumentId = map.Id, Version = 1, CanvasWidth = 100, CanvasHeight = 100 };
+        using (var db = new DankaDbContext(options))
+        {
+            db.AddRange(site, map, draft, new MapShape { MapRevisionId = draft.Id, ShapeId = Guid.NewGuid(), Width = 10, Height = 10 });
+            db.SaveChanges();
+        }
+        using var first = new DankaDbContext(options);
+        using var second = new DankaDbContext(options);
+        _ = first.Set<MapRevision>().Single();
+        _ = second.Set<MapRevision>().Single();
+        var one = first.Set<MapShape>().Single(); var two = second.Set<MapShape>().Single();
+        one.X = 20; first.SaveChanges();
+        two.X = 30; Assert.Throws<DbUpdateConcurrencyException>(() => second.SaveChanges());
+        using var read = new DankaDbContext(options);
+        Assert.Equal(20, read.Set<MapShape>().Single().X);
+        Assert.Equal(2, read.Set<MapRevision>().Single().Revision);
+        read.ChangeTracker.Clear();
+        var detachedFromAggregate = read.Set<MapShape>().Single(); detachedFromAggregate.X = 40;
+        Assert.Throws<InvalidOperationException>(() => read.SaveChanges());
     }
 
     [Fact, Trait("Acceptance", "T-ARC-03"), Trait("Acceptance", "T-LED-10")]

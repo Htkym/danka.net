@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "Danka.UI.WinUI (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "Danka.UI.WinUI (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+<Page
+    x:Class="Danka.UI.WinUI.MainPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Loaded="OnLoaded" Unloaded="OnUnloaded">
+    <NavigationView IsBackButtonVisible="Collapsed" IsSettingsVisible="False" PaneTitle="Danka.NET" AlwaysShowHeader="False">
+        <NavigationView.MenuItems>
+            <NavigationViewItem Content="はじめに" Icon="Home" IsSelected="True" />
+            <NavigationViewItemHeader Content="準備中の機能" />
+            <NavigationViewItem Content="名簿・世帯" Icon="People" IsEnabled="False" />
+            <NavigationViewItem Content="過去帳" Icon="Library" IsEnabled="False" />
+            <NavigationViewItem Content="年忌候補" Icon="Calendar" IsEnabled="False" />
+            <NavigationViewItem Content="墓所・納骨堂" Icon="Map" IsEnabled="False" />
+            <NavigationViewItem Content="墓地図" Icon="MapDrive" IsEnabled="False" />
+            <NavigationViewItem Content="設定・データ保全" Icon="Setting" IsEnabled="False" />
+        </NavigationView.MenuItems>
+        <ScrollViewer>
+            <StackPanel Margin="32" Spacing="24" MaxWidth="760" HorizontalAlignment="Left">
+                <TextBlock Text="利用の準備" Style="{ThemeResource TitleTextBlockStyle}" />
+                <TextBlock Text="名簿、過去帳、年忌、墓所をひとつの入口から。" TextWrapping="Wrap" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                <InfoBar IsOpen="True" IsClosable="False" Severity="Warning" Title="開発中の版です"
+                         Message="{x:Bind ViewModel.StatusText, Mode=OneWay}" AutomationProperties.AutomationId="WorkspaceStatus" />
+                <TextBlock Text="{x:Bind ViewModel.ErrorText, Mode=OneWay}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                <Button Content="利用準備を再確認" Command="{x:Bind ViewModel.RefreshCommand}" AutomationProperties.AutomationId="RefreshStatus" />
+                <TextBlock Text="記録の保存・保護・別のPCへの復旧を確認したうえで、業務機能を順に利用できるようにします。現在は実データを登録できません。" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </ScrollViewer>
+    </NavigationView>
+</Page>

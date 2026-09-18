@@ -13,7 +13,7 @@ public sealed class GuidePdfRendererTests
 {
     private const string PrivatePngText = "PRIVATE_PNG_TEXT_CHUNK_FIXTURE";
 
-    [Fact]
+    [Fact, Trait("Acceptance", "T-PDF-01"), Trait("Acceptance", "T-PDF-04"), Trait("Acceptance", "T-PDF-05")]
     public void RendersOneLandscapeA4PageWithOnlyFixedTextAndSafeMetadata()
     {
         var bytes = new GuidePdfRenderer().Render(CreateGuide());
@@ -46,7 +46,7 @@ public sealed class GuidePdfRendererTests
         Assert.Empty(page.GetAnnotations());
     }
 
-    [Fact]
+    [Fact, Trait("Acceptance", "T-PDF-04")]
     public void RendersApprovedPngWithoutCarryingItsTextChunkIntoThePdf()
     {
         var guide = CreateGuide() with { Background = new VisitorGuideBackground(CreatePngWithText(PrivatePngText), 1, new MapPoint(0, 0)) };
@@ -94,7 +94,26 @@ public sealed class GuidePdfRendererTests
         var collapsedArrowId = Guid.NewGuid();
         var collapsedArrow = new VisitorGuide(double.MaxValue / 2, 1, [new VisitorGuideShape(collapsedArrowId, new MapRectangle(0, 0, 1, 1))], collapsedArrowId, ArrowStart: new MapPoint(0, 0), ArrowEnd: new MapPoint(1, 0));
         Assert.Throws<ArgumentException>(() => renderer.Render(collapsedArrow));
-        Assert.NotEmpty(renderer.Render(CreateGuide() with { Entrance = new MapPoint(100, 0), ArrowStart = null, ArrowEnd = null }));
+        Assert.Throws<ArgumentException>(() => renderer.Render(collapsedArrow with { ArrowStart = null, ArrowEnd = null }));
+        foreach (var entrance in new[] { new MapPoint(100, 0), new MapPoint(0, 0), new MapPoint(100, 80), new MapPoint(0, 80) })
+        {
+            var bytes = renderer.Render(CreateGuide() with { Entrance = entrance, ArrowStart = null, ArrowEnd = null });
+            using var document = PdfDocument.Open(bytes);
+            var page = document.GetPage(1);
+            var scale = Math.Min((page.Width - 72) / 100, (page.Height - 132) / 80);
+            var left = 36 + (page.Width - 72 - 100 * scale) / 2;
+            var top = 96 + (page.Height - 132 - 80 * scale) / 2;
+            var labels = page.Letters.TakeLast(2).ToArray();
+            Assert.Equal("入口", string.Concat(labels.Select(letter => letter.Value)));
+            Assert.All(labels, letter =>
+            {
+                Assert.InRange(letter.BoundingBox.Left, left - 0.1, left + 100 * scale + 0.1);
+                Assert.InRange(letter.BoundingBox.Right, left - 0.1, left + 100 * scale + 0.1);
+                Assert.InRange(letter.BoundingBox.Top, page.Height - top - 80 * scale - 0.1, page.Height - top + 0.1);
+                Assert.InRange(letter.BoundingBox.Bottom, page.Height - top - 80 * scale - 0.1, page.Height - top + 0.1);
+            });
+            if (entrance == new MapPoint(100, 0)) File.WriteAllBytes(Path.Combine(CreateArtifactDirectory(), "visitor-guide-edge.pdf"), bytes);
+        }
     }
 
     [Fact]

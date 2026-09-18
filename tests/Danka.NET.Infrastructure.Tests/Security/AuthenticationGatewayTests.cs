@@ -79,6 +79,26 @@ public sealed class AuthenticationGatewayTests : IDisposable
     }
 
     [Fact, Trait("Acceptance", "T-AUTH-03")]
+    public async Task SeparateGatewayInstancesCannotLoseCountedWrongPasswordAttempts()
+    {
+        using var first = new SqliteAuthenticationGateway(database, passwords, clock);
+        using var second = new SqliteAuthenticationGateway(database, passwords, clock);
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = Enumerable.Range(0, 10).Select(index => Task.Run(async () =>
+        {
+            await start.Task;
+            return await (index % 2 == 0 ? first : second).AuthenticateAsync("fixture", "wrong-password", default);
+        })).ToArray();
+        start.SetResult();
+        var results = await Task.WhenAll(requests);
+        Assert.All(results, Assert.Null);
+        using var actual = database.OpenContext();
+        Assert.Equal(5, actual.Set<AppUser>().Single().FailedAttemptCount);
+        Assert.NotNull(actual.Set<AppUser>().Single().LockoutUntilUtc);
+        Assert.Equal(5, actual.Set<AuditEvent>().Count());
+    }
+
+    [Fact, Trait("Acceptance", "T-AUTH-03")]
     public void CredentialsUseIdentityHashesAndRejectMalformedInputWithoutChangingSecrets()
     {
         using var db = database.OpenContext();

@@ -64,3 +64,5 @@ Domainレビューの3件を019985dで修正し、24試験成功。鍵包装1b70
 - 2026-09-19: PDFsharp6.2.4/PdfPig0.1.16へ変更。DroidSansJapaneseはcmap互換性で試作失敗し、同じApache 2.0のDroidSansFallbackへ変更。PDF描画の子実装をレビュー修正中。
 - 2026-09-19: セッション13/実DB認証4を追加。solution67試験成功、警告0。証拠artifacts/fleet-mvp/auth-integrated.log、SHA256 01B2A74097653F61718E420C448C68EDEE711CE768683E635C84D40196CA1308。認証UI、通常業務操作、完全import/exportは未完成。
 - 2026-09-19: 原資料concept10ファイルのSHA256が開始時と一致することを再確認（変更0）。
+
+2026-09-19: PDFsharpによる固定A4案内PDFを統合。固定日本語、実埋込みfont、PNGメタデータ除去、座標端を試験し、Windows標準PDF描画の画像で確認した。PDF出力の業務権限・素材承認・公開版選択は未接続。認証の通知例外隔離・確定検査のinternal化を追加し、solution74件成功。最新UserAccessをDBの同一取引から取得する業務実行器は次の実装対象。

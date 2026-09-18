@@ -1,5 +1,7 @@
 using Danka.NET.Application.Common;
 using Danka.NET.Domain.Records;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Danka.NET.Application.Security;
 
@@ -11,6 +13,8 @@ public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
     private readonly TimeProvider clock;
     private readonly TimeSpan idleTimeout;
     private readonly ITimer timer;
+    private readonly ILogger<AuthenticationSession> logger;
+    private long notificationFailureCount;
     private CancellationTokenSource? cancellation;
     private UserAccess? user;
     private Guid sessionId;
@@ -18,9 +22,10 @@ public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
     private long lastActivity;
     private bool disposed;
 
-    public AuthenticationSession(IAuthenticationGateway gateway, TimeProvider? timeProvider = null, TimeSpan? idleTimeout = null)
+    public AuthenticationSession(IAuthenticationGateway gateway, TimeProvider? timeProvider = null, TimeSpan? idleTimeout = null, ILogger<AuthenticationSession>? logger = null)
     {
         this.gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
+        this.logger = logger ?? NullLogger<AuthenticationSession>.Instance;
         clock = timeProvider ?? TimeProvider.System;
         this.idleTimeout = idleTimeout ?? TimeSpan.FromMinutes(10);
         if (this.idleTimeout < TimeSpan.FromMinutes(1) || this.idleTimeout > TimeSpan.FromDays(1)) throw new ArgumentOutOfRangeException(nameof(idleTimeout));
@@ -28,6 +33,7 @@ public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
     }
 
     public event EventHandler? Changed;
+    public long NotificationFailureCount => Interlocked.Read(ref notificationFailureCount);
     public UserAccess? Current { get { ExpireIfIdle(); lock (gate) return user; } }
 
     public async ValueTask<UserAccess> SignInAsync(string loginName, string password, CancellationToken cancellationToken = default)
@@ -53,7 +59,7 @@ public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
             lastActivity = clock.GetTimestamp();
             timer.Change(this.idleTimeout, Timeout.InfiniteTimeSpan);
         }
-        Changed?.Invoke(this, EventArgs.Empty);
+        NotifyChanged();
         return authenticated;
     }
 
@@ -75,7 +81,7 @@ public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
         lock (gate) ValidateLease(lease);
     }
 
-    public T Commit<T>(SessionLease lease, Permission permission, UserAccess? latestUser, Func<T> commit)
+    internal T Commit<T>(SessionLease lease, Permission permission, UserAccess? latestUser, Func<T> commit)
     {
         ArgumentNullException.ThrowIfNull(commit);
         ExpireIfIdle();
@@ -138,7 +144,26 @@ public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
     private void NotifyEnded(CancellationTokenSource? previous, bool changed)
     {
         try { previous?.Cancel(); }
-        finally { previous?.Dispose(); if (changed) Changed?.Invoke(this, EventArgs.Empty); }
+        catch (Exception) { RecordNotificationFailure(); }
+        finally { previous?.Dispose(); if (changed) NotifyChanged(); }
+    }
+
+    private void NotifyChanged()
+    {
+        if (Changed is not { } handlers) return;
+        foreach (EventHandler handler in handlers.GetInvocationList())
+        {
+            try { handler(this, EventArgs.Empty); }
+            catch (Exception) { RecordNotificationFailure(); }
+        }
+    }
+
+    private void RecordNotificationFailure()
+    {
+        Interlocked.Increment(ref notificationFailureCount);
+        // Do not log subscriber exceptions, which may contain private UI text.
+        try { logger.LogError(new EventId(1001, "SessionNotificationFailed"), "SESSION_NOTIFICATION_FAILED"); }
+        catch (Exception) { /* A failing diagnostic sink must not escape a timer callback. */ }
     }
 
     private void ValidateLease(SessionLease lease)

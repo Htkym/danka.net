@@ -31,3 +31,7 @@ Rootはmain worktreeの唯一のwriter。child実装は別worktreeのみ。Domai
 PDF子はD:/gitroot/danka.net-pdf、branchfleet/mvp-pdf、baseline3ae0fe7。mvp_protection_implを同じImplementerとして再利用しtaskmvp-pdf revision3で実行中。DroidSansFallbackにRootが変更済み。4試験は一度成功したが、Rootが変換overflow/入口ラベル端/画像stream・埋込みfontの構造検査/新規host並列初回の追加を要求した。mainとPDFworktreeでは共通fontcommitがcherry-pickされているため、子完了後Rootが子の許可source/testsだけcommitしてmainへ統合する。子へGit/依存/publicAPI変更は許可していない。
 
 mainの原concept10ファイルは2026-09-19の再hashで変更0。追加の別PC/利用主体の質問は不要（ユーザーがimport/export代替とMIT/Apache/自作を指定済み）。実寺院の確認者は未定のまま。goalは全MVPでactiveを維持。
+
+2026-09-19追記: PDF実装を0721583で統合。Rootが入口文字のbaseline配置を矩形TopLeftへ修正し、四隅の文字境界をPdfPigで検査。Windows.Data.Pdfで通常/右上入口の画像を実際に生成・目視確認した（artifacts/fleet-mvp/visitor-guide-native-final.png、visitor-guide-edge-native.png）。認証のCommitはinternal化し、通知callback例外を隔離。並列gatewayの失敗回数試験を追加し、solution74件成功・警告0（artifacts/fleet-mvp/auth-review-repro.log）。認証取引の共通実行器を次に実装し、DBの同一取引から最新の権限を取得する。UI/業務CRUD/素材保全/全体export/importは引き続き未完成。
+
+ホストのget_goalは現時点でpausedを返した。過去のactive表記は現在のツール状態を示さない。ゴール自体は全MVPで未完了。再開状態はホスト側で管理され、update_goalではactiveへ変更できない。ユーザーの最新の条件指定に従って実装作業を継続している。

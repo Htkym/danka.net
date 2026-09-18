@@ -115,6 +115,24 @@ public sealed class AuthenticationSessionTests
         session.Dispose();
     }
 
+    [Fact, Trait("Acceptance", "T-AUTH-04")]
+    public async Task IdleNotificationFailuresDoNotEscapeOrPreventOtherLockObservers()
+    {
+        var clock = new FakeTimeProvider();
+        using var session = new AuthenticationSession(new Gateway(), clock, TimeSpan.FromMinutes(1));
+        await session.SignInAsync("fixture", "fixture");
+        var lease = session.Capture(Permission.Read);
+        using var callback = lease.CancellationToken.Register(() => throw new InvalidOperationException("private fixture callback text"));
+        session.Changed += (_, _) => throw new InvalidOperationException("private fixture observer text");
+        var observedLock = false;
+        session.Changed += (_, _) => observedLock = session.Current is null;
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.True(observedLock);
+        Assert.True(lease.CancellationToken.IsCancellationRequested);
+        Assert.Null(session.Current);
+        Assert.Equal(2, session.NotificationFailureCount);
+    }
+
     private sealed class Gateway(Task<UserAccess?>? pending = null) : IAuthenticationGateway
     {
         private readonly UserAccess access = Access();

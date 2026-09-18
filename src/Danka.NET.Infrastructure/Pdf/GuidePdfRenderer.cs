@@ -51,7 +51,7 @@ public sealed class GuidePdfRenderer : IGuidePdfRenderer
             if (!IsUsableRectangle(map)) throw new ArgumentException("The guide layout is invalid.", nameof(guide));
 
             cancellationToken.ThrowIfCancellationRequested();
-            DrawBackground(graphics, snapshot.Background, frame, map, scale);
+            DrawBackground(graphics, snapshot.Background, map, scale);
             foreach (var shape in snapshot.Shapes)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -81,7 +81,7 @@ public sealed class GuidePdfRenderer : IGuidePdfRenderer
         return output.ToArray();
     }
 
-    private static void DrawBackground(XGraphics graphics, BackgroundSnapshot? background, XRect frame, XRect map, double canvasScale)
+    private static void DrawBackground(XGraphics graphics, BackgroundSnapshot? background, XRect map, double canvasScale)
     {
         if (background is null) return;
         try
@@ -96,7 +96,7 @@ public sealed class GuidePdfRenderer : IGuidePdfRenderer
                 var y = map.Y + background.Offset.Y * canvasScale;
                 var width = image.PixelWidth * background.Scale * canvasScale;
                 var height = image.PixelHeight * background.Scale * canvasScale;
-                if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0)
+                if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0 || !double.IsFinite(x + width) || !double.IsFinite(y + height))
                     throw new InvalidDataException("The guide background is invalid.");
                 graphics.DrawImage(image, x, y, width, height);
             }
@@ -136,7 +136,7 @@ public sealed class GuidePdfRenderer : IGuidePdfRenderer
             throw new ArgumentException("The entrance label cannot fit the guide map.");
         var x = Math.Clamp(point.X + 6, map.X, map.X + map.Width - size.Width);
         var y = Math.Clamp(point.Y - size.Height / 2, map.Y, map.Y + map.Height - size.Height);
-        graphics.DrawString("入口", font, XBrushes.DarkBlue, new XPoint(x, y));
+        graphics.DrawString("入口", font, XBrushes.DarkBlue, new XRect(x, y, size.Width, size.Height), XStringFormats.TopLeft);
     }
 
     private static GuideSnapshot SnapshotAndValidate(VisitorGuide guide, CancellationToken cancellationToken)
@@ -151,7 +151,7 @@ public sealed class GuidePdfRenderer : IGuidePdfRenderer
         foreach (var shape in shapes)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (shape is null || shape.Id == Guid.Empty || !identifiers.Add(shape.Id) || !IsValidRectangle(shape.Bounds, guide.CanvasWidth, guide.CanvasHeight))
+            if (shape is null || shape.Id == Guid.Empty || !identifiers.Add(shape.Id) || shape.Bounds.Validate(guide.CanvasWidth, guide.CanvasHeight).Count != 0)
                 throw new ArgumentException("The guide shape data is invalid.", nameof(guide));
             if (shape.Id == guide.SelectedShapeId) selectedCount++;
         }
@@ -181,12 +181,6 @@ public sealed class GuidePdfRenderer : IGuidePdfRenderer
         return new BackgroundSnapshot(png, background.Scale, background.Offset);
     }
 
-    private static bool IsValidRectangle(MapRectangle bounds, double canvasWidth, double canvasHeight) =>
-        double.IsFinite(bounds.X) && double.IsFinite(bounds.Y) && double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height) &&
-        bounds.X >= 0 && bounds.Y >= 0 && bounds.Width > 0 && bounds.Height > 0 &&
-        double.IsFinite(bounds.X + bounds.Width) && double.IsFinite(bounds.Y + bounds.Height) &&
-        bounds.X + bounds.Width <= canvasWidth && bounds.Y + bounds.Height <= canvasHeight;
-
     private static bool IsInside(MapPoint point, double canvasWidth, double canvasHeight) =>
         IsFinite(point) && point.X >= 0 && point.X <= canvasWidth && point.Y >= 0 && point.Y <= canvasHeight;
 
@@ -196,7 +190,8 @@ public sealed class GuidePdfRenderer : IGuidePdfRenderer
 
     private static bool IsUsableRectangle(XRect rectangle) =>
         double.IsFinite(rectangle.X) && double.IsFinite(rectangle.Y) && double.IsFinite(rectangle.Width) && double.IsFinite(rectangle.Height) &&
-        rectangle.Width > 0 && rectangle.Height > 0 && double.IsFinite(rectangle.X + rectangle.Width) && double.IsFinite(rectangle.Y + rectangle.Height);
+        rectangle.Width > 0 && rectangle.Height > 0 && double.IsFinite(rectangle.X + rectangle.Width) && double.IsFinite(rectangle.Y + rectangle.Height) &&
+        rectangle.X + rectangle.Width > rectangle.X && rectangle.Y + rectangle.Height > rectangle.Y;
 
     private sealed record GuideSnapshot(double CanvasWidth, double CanvasHeight, VisitorGuideShape[] Shapes, Guid SelectedShapeId, BackgroundSnapshot? Background, MapPoint? Entrance, MapPoint? ArrowStart, MapPoint? ArrowEnd);
     private sealed record BackgroundSnapshot(byte[] Png, double Scale, MapPoint Offset);

@@ -15,9 +15,9 @@ git -C ../zen.mvvm checkout --detach d92dfe67953679a652eb129d41ab04c66810d1d9
 ```
 
 ```powershell
-dotnet test tests/Danka.Presentation.Tests/Danka.Presentation.Tests.csproj -c Release
+dotnet test tests/Danka.NET.Presentation.Tests/Danka.NET.Presentation.Tests.csproj -c Release
 ./scripts/Test-NativeAdapters.ps1
-winapp run src/Danka.UI.WinUI/Danka.UI.WinUI.csproj --debug-output --arch x64
+winapp run src/Danka.NET.UI.WinUI/Danka.NET.UI.WinUI.csproj --debug-output --arch x64
 ```
 
 起動したプロセス ID を `scripts/Test-Ui.ps1 -AppPid <id>` に渡すと初期画面の操作を確認できます。

@@ -6,7 +6,7 @@ New-Item -ItemType Directory -Path $taskOutput -Force | Out-Null
 $taskReport = 'native-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.trx'
 Push-Location $taskRoot
 try {
-    & winapp run tests/Danka.WinUI.Tests/Danka.WinUI.Tests.csproj --debug-output --arch x64 -- --report-trx --results-directory $taskOutput --report-trx-filename $taskReport
+    & winapp run tests/Danka.NET.WinUI.Tests/Danka.NET.WinUI.Tests.csproj --debug-output --arch x64 -- --report-trx --results-directory $taskOutput --report-trx-filename $taskReport
     $taskExit = $LASTEXITCODE
     if ($taskExit -ne 0) { throw "Native adapter tests exited with $taskExit" }
     [xml]$taskResults = Get-Content -LiteralPath (Join-Path $taskOutput $taskReport) -Raw

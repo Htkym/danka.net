@@ -1,0 +1,50 @@
+# Danka.NET v0.1 MVP 実装計画
+
+2026-09-19開始。新しいgoalの完了条件はv0.1 MVP全体であり、以前のZen.MVVM導入完了とは分ける。名称はユーザー確認によりDanka.NET。solutionはdanka.net.slnx、製品project/namespaceはDanka.NET.*。
+
+## 根拠と範囲
+
+- 正本: concept/DankaNET_Development_Plan.md、concept/DankaNET_Development_Backlog.xlsx。
+- 詳細: concept/v0.1/DankaNET_v0.1_Data_Design.md、DankaNET_v0.1_Test_Spec.md。
+- 基本・処理設計の実体は concept/v0.1/DankaNET_Development_Backlog.xlsx。拡張子はxlsxだが内容はMarkdownの「Danka.NET v0.1 設計書」。原資料の名前・内容は改変しない。
+- 原資料10ファイルは開始時に未追跡。baselineは artifacts/fleet-mvp/baseline.json、SHA256 79055F4F5B9AA03F19F7377F2EB428FA5CDD7C4B738F1F1AB348BDD2A5FDB86E。元ファイルをadd/deleteしない。
+- 全84ケースを追跡する。自動試験、Windows実機、寺院見本の照合、利用者受入を別々に記録し、未実施を成功にしない。
+- 対象: 登録→過去帳と複数家→年忌→墓所/納骨堂→公開地図→安全な案内PDF→再起動→別PC復旧。保存・認証/権限・監査・暗号化・自動バックアップ・完全可搬書出しを含む。
+- 年忌案内/宛名/縦書き過去帳PDF、分骨/移動/承継業務、会費、3D、多角形製品機能等の後続機能は追加しない。
+
+## 進捗
+
+| 作業 | 完了条件 | 状態 |
+|---|---|---|
+| 名称統一 | solution/project/namespace/XAML/DI/scripts整合、既存試験と起動成功 | 完了、build/4単体/5実UI/起動・UIA5項目成功 |
+| P0-01 範囲固定 | 元要件・16作業・84ケースを対応付け | 独立調査と84ケース台帳作成済み |
+| P0-02 見本台帳 | 実見本と架空fixtureを区別、未提供を記録 | 最終受入情報を質問中。開発は架空データのみ |
+| P0-03 描画/PDF/文字 | 座標・PDF・字形・利用条件の試作とADR | 公式技術調査中 |
+| P0-04 保護/復旧/導入 | 実暗号化SQLite、WAL/素材、回復鍵、別PC・導入の試証 | 公式技術調査中 |
+| P0-05 着手判断 | 開発可能範囲と実データ不可条件を明示 | 既存設計と今回の指示により架空データ実装を進める。実データ受入は未判定 |
+| P1-01 四層/テスト | Domain/Application/Infrastructure/Presentation/WinUIの依存境界 | UI/Application基盤のみ既存。Domain/Infrastructure追加待ち |
+| P1-02 保存・保護 | 実DB制約、Revision、監査/OperationReceipt同時確定、認証・権限 | 未実装 |
+| P1-03 世帯・人物 | 原文、別名、検索、代表者・多対多、再読込 | 未実装 |
+| P1-04 過去帳 | 部分日付、法名、年齢、多世帯・関係者 | 未実装 |
+| P1-05 年忌 | 確認済み規則版、候補・根拠・要確認、CSV | 未実装 |
+| P1-06 墓所 | 階層・番号範囲、状態分離、現在使用者/納骨の初期登録・訂正 | 未実装 |
+| P1-07 地図 | ローカル座標、画像/白紙、矩形、Undo/Redo、版/公開分離 | 未実装 |
+| P1-08 検索 | 名前/関係/区画から公開図、強調・一覧連動 | 未実装 |
+| P1-09 案内PDF | 公開・照合・背景承認、安全DTOと確定前再検査 | 未実装 |
+| P1-10 保全 | 一貫バックアップ、完全可搬形式、隔離検証・安全世代切替 | 未実装 |
+| P1-11 通し受入 | 84ケースの結果、Windows実機、見本、別PC復旧、限定試用 | 未実装・実見本/対象PCの提供待ち部分あり |
+
+## 固定する実装境界
+
+DomainはUI/EF/PDFに依存しない。Applicationの要求はZendiatorを通し、UIはDbContext/鍵を扱わない。Zen.MVVMはUIの通知/コマンド/寿命。標準DIが所有と再利用を管理する。
+親設計のモジュール別Repository/Queryで必要な集合を読み、全DBを万能JSONに閉じ込めたり、全件ロードを前提にしない。
+原文/検索キー/計算結果、人物/世帯/故人/納骨/図形/版を分ける。Unknownを空きや仮日付に変換しない。
+業務/監査/受領証/変更連番を一括確定する。操作入口と確定直前に権限を検査し、取消や競合で成功表示しない。
+通常可搬書出しは認証秘密を除外する。復旧バックアップは保護された認証情報を保持し、平文鍵を同梱しない。
+公開リリースは今回のgoal外。ライセンス購入や有料契約が必要なら具体的な条件を示して確認する。
+
+## 実行記録
+
+- 2026-09-19: 新goalをactiveで登録。予算指定なし。前のZen.MVVM goalとは分離。
+- 2026-09-19: Fleet Explorerをドメイン、安全/保存、地図/PDFの3領域へ並列割当。原資料を読み、84試験と不変条件を抽出。Rootが名称統一を実装。
+- 2026-09-19: 名称変更前4試験成功。変更後Release build errors0/warnings0、4試験成功。native5試験成功（MSTest衛星リソース由来のPRI警告3件、エラー0）。

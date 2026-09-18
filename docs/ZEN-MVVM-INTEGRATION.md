@@ -6,8 +6,8 @@
 ## 構成
 
 - Zen.MVVM がプロパティ、通知、購読、コマンド、画面寿命、Frame接続を担当する。
-- Danka.Presentation の ViewModel は Application の型付き要求を Zendiator 0.2.0 に渡す。
-- Danka.Application が利用可否を判断する。WinUI や Zen.MVVM へ依存しない。
+- Danka.NET.Presentation の ViewModel は Application の型付き要求を Zendiator 0.2.0 に渡す。
+- Danka.NET.Application が利用可否を判断する。WinUI や Zen.MVVM へ依存しない。
 - 標準 DI がサービスの寿命を所有する。画面のscopeが共有サービスを勝手に破棄しない。
 - Domain / Infrastructure の業務実装は今回増やさない。元計画の四層境界は維持する。
 
@@ -48,9 +48,9 @@ WinApp CLIはユーザー承認を受け0.6.1へ更新した。Developer Mode有
 ## 検証コマンド
 
 ```powershell
-dotnet test tests/Danka.Presentation.Tests/Danka.Presentation.Tests.csproj -c Release
+dotnet test tests/Danka.NET.Presentation.Tests/Danka.NET.Presentation.Tests.csproj -c Release
 ./scripts/Test-NativeAdapters.ps1
-winapp run src/Danka.UI.WinUI/Danka.UI.WinUI.csproj --debug-output --arch x64
+winapp run src/Danka.NET.UI.WinUI/Danka.NET.UI.WinUI.csproj --debug-output --arch x64
 ./scripts/Test-Ui.ps1 -AppPid <起動出力のPID>
 ```
 

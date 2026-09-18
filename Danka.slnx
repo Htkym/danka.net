@@ -1,5 +1,0 @@
-<Solution>
-  <Project Path="src/Danka.Application/Danka.Application.csproj" />
-  <Project Path="src/Danka.Presentation/Danka.Presentation.csproj" />
-  <Project Path="tests/Danka.Presentation.Tests/Danka.Presentation.Tests.csproj" />
-</Solution>

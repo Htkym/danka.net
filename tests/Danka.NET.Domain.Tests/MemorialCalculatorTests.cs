@@ -6,6 +6,22 @@ namespace Danka.NET.Domain.Tests;
 
 public sealed class MemorialCalculatorTests
 {
+    [Fact, Trait("Acceptance", "T-MEM-07")]
+    public void Input_enumeration_cannot_change_the_validated_rule_snapshot()
+    {
+        var item = new MemorialRuleItemSnapshot(Guid.NewGuid(), "six", "六回忌", 6, 0, true);
+        var items = new List<MemorialRuleItemSnapshot> { item };
+        IEnumerable<MemorialInput> InputThatChangesRules()
+        {
+            items.Add(item);
+            yield return Input(YearOnly(2020));
+        }
+
+        var result = MemorialCalculator.Calculate(2026, Rule(items: items), InputThatChangesRules(), 1, DateTimeOffset.UnixEpoch);
+        Assert.Single(result.Candidates);
+        Assert.Equal(2, items.Count);
+    }
+
     [Fact]
     [Trait("Acceptance", "T-MEM-01")]
     public void Draft_rules_are_not_usable_and_confirmed_rules_require_confirmation()

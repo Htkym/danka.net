@@ -71,7 +71,7 @@ public sealed class MapEditHistory
     {
         var existing = current.ToDictionary(shape => shape.ShapeId);
         return Snapshot(proposed.Select(shape =>
-            existing.TryGetValue(shape.ShapeId, out var previous) && (previous.Bounds != shape.Bounds || previous.BurialSpaceId != shape.BurialSpaceId)
+            !existing.TryGetValue(shape.ShapeId, out var previous) || previous.Bounds != shape.Bounds || previous.BurialSpaceId != shape.BurialSpaceId
                 ? shape with { VerificationRecordId = null }
                 : shape));
     }

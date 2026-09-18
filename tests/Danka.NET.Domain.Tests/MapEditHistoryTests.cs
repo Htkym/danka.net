@@ -5,6 +5,17 @@ namespace Danka.NET.Domain.Tests;
 
 public sealed class MapEditHistoryTests
 {
+    [Fact, Trait("Acceptance", "T-MAP-09")]
+    public void Replacing_a_shape_id_cannot_transfer_its_verification()
+    {
+        var source = Shape(10, verificationRecordId: Guid.NewGuid());
+        var history = new MapEditHistory(100, 100, [source]);
+        history.Apply([source with { ShapeId = Guid.NewGuid() }]);
+        Assert.Null(Assert.Single(history.Current).VerificationRecordId);
+        Assert.True(history.Undo());
+        Assert.Equal(source, Assert.Single(history.Current));
+    }
+
     [Fact]
     [Trait("Acceptance", "T-MAP-02")]
     public void Viewport_transforms_between_local_and_screen_coordinates()

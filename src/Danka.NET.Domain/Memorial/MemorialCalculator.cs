@@ -10,6 +10,8 @@ public static class MemorialCalculator
     {
         ArgumentNullException.ThrowIfNull(rule);
         ArgumentNullException.ThrowIfNull(input);
+        // Freeze the selected rule before caller-controlled input enumeration can mutate it.
+        rule = rule with { Items = rule.Items is null ? null! : Snapshot(rule.Items) };
         var ruleIssues = rule.Validate();
         if (ruleIssues.Count != 0) throw new DomainValidationException(ruleIssues);
         if (targetYear is < 1 or > 9999) throw DomainValidation.Exception("TARGET_YEAR_INVALID", nameof(targetYear), "The target year must be between 1 and 9999.");

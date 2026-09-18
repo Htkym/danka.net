@@ -6,6 +6,12 @@ namespace Danka.NET.Domain.Tests;
 
 public sealed class DatesAndTextTests
 {
+    [Fact, Trait("Acceptance", "T-LED-02")]
+    public void Search_normalizes_hiragana_iteration_marks()
+    {
+        Assert.Equal("ヽヾ", SearchText.Normalize("ゝゞ"));
+    }
+
     [Fact]
     [Trait("Acceptance", "T-LED-03")]
     public void SearchNormalization_preserves_original_unicode_and_ivs()

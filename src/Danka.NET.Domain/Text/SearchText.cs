@@ -17,7 +17,7 @@ public static class SearchText
         var characters = normalized.ToCharArray();
         for (var index = 0; index < characters.Length; index++)
         {
-            if (characters[index] is >= '\u3041' and <= '\u3096') characters[index] = (char)(characters[index] + 0x60);
+            if (characters[index] is >= '\u3041' and <= '\u3096' or '\u309d' or '\u309e') characters[index] = (char)(characters[index] + 0x60);
         }
         return new string(characters);
     }

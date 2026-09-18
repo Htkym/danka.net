@@ -1,0 +1,12 @@
+namespace Danka.NET.Domain.Records;
+
+public sealed class DatasetMetadata
+{
+    public int Singleton { get; set; } = 1;
+    public Guid DatasetId { get; set; }
+    public int SchemaVersion { get; set; } = 1;
+    public string TempleNameRaw { get; set; } = "";
+    public bool IsDemo { get; set; }
+    public long ContentChangeSequence { get; set; }
+    public int SearchNormalizationVersion { get; set; } = 1;
+}

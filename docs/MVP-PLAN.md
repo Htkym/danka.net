@@ -53,3 +53,9 @@ DomainはUI/EF/PDFに依存しない。Applicationの要求はZendiatorを通し
 
 - 2026-09-19: 名称f2a3827の独立review/verify成功。Domain15b7153を統合、日付/検索/年忌/地図の純粋ロジック21試験成功。暗号化DB/WAL/EF制約/snapshot3試験成功。DB業務/UI/CSV/PDF/完全復旧は未完成。
 - 2026-09-19: PDFのMIT/Apache 2.0/自作制約、別PCからimport/exportへ受入変更、見本担当未定をユーザーが指定。QuestPDFは取り下げた。
+
+## 2026-09-19 保存基盤の更新
+
+Domainレビューの3件を019985dで修正し、24試験成功。鍵包装1b706eeを統合し8試験成功。その後、包装の一方が欠落した場合に健全な他方も拒否する問題を修正し11試験成功。DPAPIと回復包装を独立に検査する。
+
+保存モデル30表とEF制約、部分日付の共有Revisionを実装。schemaの7試験が成功し、全solutionは49試験成功・警告0。証拠はartifacts/fleet-mvp/schema-integrated.log、SHA256 C22DA821842006BE8CEEDEF9BBABE6E27ABFCA9430221A8FEE39EE8BD9389E68。まだApplication権限・同時監査・業務CRUD・UIの完成ではない。固定revisionの独立review/verify後に次へ接続する。

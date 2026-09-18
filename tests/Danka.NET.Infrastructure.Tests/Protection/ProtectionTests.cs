@@ -10,6 +10,34 @@ public sealed class ProtectionTests
 {
     private static readonly byte[] Context = "fixture-context"u8.ToArray();
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(5000)]
+    public void RecoveryAndLocalUnwrappingDoNotRequireTheOtherEnvelope(int damagedLength)
+    {
+        var created = KeyProtection.Create(Guid.NewGuid());
+        using var keys = created.Keys;
+        var withoutLocal = created.KeyRing with { LocalProtectedPayload = new byte[damagedLength] };
+        using var recovered = KeyProtection.UnlockRecovery(withoutLocal, created.RecoveryCode);
+        AssertKeysEqual(keys, recovered);
+        using var local = KeyProtection.UnlockLocal(created.KeyRing with { RecoveryWrappedPayload = new byte[damagedLength] });
+        AssertKeysEqual(keys, local);
+        using var rewrapped = KeyProtection.UnlockLocal(KeyProtection.RewrapLocal(withoutLocal, recovered));
+        AssertKeysEqual(keys, rewrapped);
+    }
+
+    [Fact]
+    public void BothUnwrappingPathsBindDatasetAndKeyIdentifiers()
+    {
+        var created = KeyProtection.Create(Guid.NewGuid());
+        using var keys = created.Keys;
+        foreach (var changed in new[] { created.KeyRing with { DatasetId = Guid.NewGuid() }, created.KeyRing with { KeyId = Guid.NewGuid() } })
+        {
+            Assert.ThrowsAny<CryptographicException>(() => KeyProtection.UnlockRecovery(changed, created.RecoveryCode));
+            Assert.ThrowsAny<CryptographicException>(() => KeyProtection.UnlockLocal(changed));
+        }
+    }
+
     [Fact]
     public void EnvelopeRoundTripsEmptyPayloadAndUsesDifferentNonces()
     {

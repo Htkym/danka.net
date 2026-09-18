@@ -40,6 +40,7 @@ public static class KeyProtection
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Local key protection requires Windows.");
         ValidateRing(ring);
+        ValidateLocalPayload(ring);
         var serializedKeys = ProtectedData.Unprotect(ring.LocalProtectedPayload, CreateContext(ring.DatasetId, ring.KeyId), DataProtectionScope.CurrentUser);
         try { return DatasetKeys.FromSerialized(ring.DatasetId, ring.KeyId, serializedKeys); }
         finally { CryptographicOperations.ZeroMemory(serializedKeys); }
@@ -48,6 +49,7 @@ public static class KeyProtection
     public static DatasetKeys UnlockRecovery(WrappedKeyRing ring, string recoveryCode)
     {
         ValidateRing(ring);
+        ValidateRecoveryPayload(ring);
         ArgumentNullException.ThrowIfNull(recoveryCode);
         Span<byte> recoveryKey = stackalloc byte[32];
         try
@@ -64,6 +66,7 @@ public static class KeyProtection
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Local key protection requires Windows.");
         ValidateRing(ring);
+        ValidateRecoveryPayload(ring);
         ArgumentNullException.ThrowIfNull(keys);
         if (ring.DatasetId != keys.DatasetId || ring.KeyId != keys.KeyId)
             throw new ArgumentException("The key material does not belong to this key ring.", nameof(keys));
@@ -92,10 +95,20 @@ public static class KeyProtection
     private static void ValidateRing(WrappedKeyRing? ring)
     {
         ArgumentNullException.ThrowIfNull(ring);
-        if (ring.Version != 1 || ring.DatasetId == Guid.Empty || ring.KeyId == Guid.Empty ||
-            ring.RecoveryWrappedPayload is null || ring.RecoveryWrappedPayload.Length != AuthenticatedEnvelope.EnvelopeLengthForPlaintext(SerializedKeysLength) ||
-            ring.LocalProtectedPayload is null || ring.LocalProtectedPayload.Length is < 1 or > MaxLocalProtectedPayloadLength)
+        if (ring.Version != 1 || ring.DatasetId == Guid.Empty || ring.KeyId == Guid.Empty)
             throw new InvalidDataException("Invalid key ring.");
+    }
+
+    private static void ValidateRecoveryPayload(WrappedKeyRing ring)
+    {
+        if (ring.RecoveryWrappedPayload is null || ring.RecoveryWrappedPayload.Length != AuthenticatedEnvelope.EnvelopeLengthForPlaintext(SerializedKeysLength))
+            throw new InvalidDataException("Invalid recovery key envelope.");
+    }
+
+    private static void ValidateLocalPayload(WrappedKeyRing ring)
+    {
+        if (ring.LocalProtectedPayload is null || ring.LocalProtectedPayload.Length is < 1 or > MaxLocalProtectedPayloadLength)
+            throw new InvalidDataException("Invalid local key envelope.");
     }
 
     private static string FormatRecoveryCode(ReadOnlySpan<byte> recoveryKey)

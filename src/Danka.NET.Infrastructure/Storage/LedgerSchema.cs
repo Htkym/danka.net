@@ -1,0 +1,67 @@
+using Danka.NET.Domain.Records;
+using Microsoft.EntityFrameworkCore;
+
+namespace Danka.NET.Infrastructure.Storage;
+
+internal static class LedgerSchema
+{
+    internal static void Configure(ModelBuilder model)
+    {
+        var households = DatasetSchema.Row<Household>(model);
+        households.HasIndex(value => value.SearchKey);
+        households.HasIndex(value => new { value.DistrictId, value.CategoryId });
+        households.HasOne<BasicLookup>().WithMany().HasForeignKey(value => value.DistrictId);
+        households.HasOne<BasicLookup>().WithMany().HasForeignKey(value => value.CategoryId);
+        households.HasOne<Person>().WithMany().HasForeignKey(value => value.RepresentativePersonId);
+        DatasetSchema.Check(households, "Name", "length(trim(DisplayNameRaw)) > 0");
+
+        var people = DatasetSchema.Row<Person>(model);
+        people.HasIndex(value => value.SearchKey);
+        DatasetSchema.Check(people, "Name", "length(trim(NameRaw)) > 0");
+        DatasetSchema.Date(people, value => value.BirthDate, "BirthDate");
+
+        var aliases = DatasetSchema.Row<PersonSearchAlias>(model);
+        aliases.HasOne<Person>().WithMany().HasForeignKey(value => value.PersonId);
+        aliases.HasIndex(value => value.SearchKey);
+        aliases.HasIndex(value => new { value.PersonId, value.Kind, value.SearchKey }).IsUnique().HasFilter("IsDeleted = 0");
+        DatasetSchema.Check(aliases, "Name", "length(trim(TextRaw)) > 0");
+
+        var peopleHouseholds = DatasetSchema.Row<PersonHouseholdLink>(model);
+        peopleHouseholds.HasOne<Person>().WithMany().HasForeignKey(value => value.PersonId);
+        peopleHouseholds.HasOne<Household>().WithMany().HasForeignKey(value => value.HouseholdId);
+        peopleHouseholds.HasIndex(value => new { value.PersonId, value.HouseholdId }).IsUnique().HasFilter("IsDeleted = 0");
+
+        var deceased = DatasetSchema.Row<DeceasedRecord>(model);
+        deceased.HasOne<Person>().WithMany().HasForeignKey(value => value.PersonId);
+        deceased.HasIndex(value => value.PersonId).IsUnique();
+        deceased.HasIndex(value => value.SecularSearchKey);
+        DatasetSchema.Check(deceased, "Name", "length(trim(SecularNameRaw)) > 0");
+        DatasetSchema.Date(deceased, value => value.DeathDate, "DeathDate", required: true);
+
+        var deceasedHouseholds = DatasetSchema.Row<DeceasedHouseholdLink>(model);
+        deceasedHouseholds.HasOne<DeceasedRecord>().WithMany().HasForeignKey(value => value.DeceasedRecordId);
+        deceasedHouseholds.HasOne<Household>().WithMany().HasForeignKey(value => value.HouseholdId);
+        deceasedHouseholds.HasIndex(value => new { value.DeceasedRecordId, value.HouseholdId }).IsUnique().HasFilter("IsDeleted = 0");
+        var related = DatasetSchema.Row<DeceasedPersonLink>(model);
+        related.HasOne<DeceasedRecord>().WithMany().HasForeignKey(value => value.DeceasedRecordId);
+        related.HasOne<Person>().WithMany().HasForeignKey(value => value.RelatedPersonId);
+        related.HasIndex(value => new { value.DeceasedRecordId, value.RelatedPersonId }).IsUnique().HasFilter("IsDeleted = 0");
+
+        var names = DatasetSchema.Row<DharmaNameRecord>(model);
+        names.HasOne<Person>().WithMany().HasForeignKey(value => value.PersonId);
+        names.HasOne<DharmaNameRecord>().WithMany().HasForeignKey(value => value.CorrectionOfId);
+        names.HasIndex(value => value.PersonId).IsUnique().HasFilter("Status = 'Current'");
+        names.HasIndex(value => value.SearchKey);
+        DatasetSchema.Check(names, "Name", "length(trim(NameRaw)) > 0");
+
+        var rules = DatasetSchema.Row<MemorialRuleSet>(model);
+        rules.HasIndex(value => new { value.RuleSetCode, value.Version }).IsUnique();
+        rules.HasOne<AppUser>().WithMany().HasForeignKey(value => value.ConfirmedByUserId);
+        DatasetSchema.Check(rules, "Version", "Version >= 1 AND EffectiveFromTargetYear BETWEEN 1 AND 9999 AND (EffectiveToTargetYear IS NULL OR EffectiveToTargetYear BETWEEN EffectiveFromTargetYear AND 9999)");
+        DatasetSchema.Check(rules, "Confirmed", "Status <> 'Confirmed' OR (ConfirmedByUserId IS NOT NULL AND ConfirmedAtUtc IS NOT NULL)");
+        var items = DatasetSchema.Row<MemorialRuleItem>(model);
+        items.HasOne<MemorialRuleSet>().WithMany().HasForeignKey(value => value.RuleSetId);
+        items.HasIndex(value => new { value.RuleSetId, value.ItemCode }).IsUnique();
+        DatasetSchema.Check(items, "Offset", "YearOffset BETWEEN 1 AND 9998 AND length(trim(ItemCode)) > 0 AND length(trim(Label)) > 0");
+    }
+}

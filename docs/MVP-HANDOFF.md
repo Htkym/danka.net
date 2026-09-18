@@ -21,3 +21,5 @@ Rootはmain worktreeの唯一のwriter。child実装は別worktreeのみ。Domai
 ## 次
 
 鍵包装をMVP-PROTECTION-CONTRACT.mdの固定契約で別worktree実装。Rootは正規化DBの業務モデル/Application取引を進める。PDFは新しいライセンス条件で決定する。MVP-PLAN.md/ACCEPTANCE.mdへ部分成功と未実施を分けて追記し、各区切りで検証・独立review・commit/pushする。全体の保存/権限/UI/PDF/保全/通し受入は未完成。
+
+最新のRoot作業: 鍵包装の独立経路を修正し11試験成功。Domain.Recordsの30表、Storage/*SchemaとDbContext、schema7試験を追加しsolution49試験成功。MVP-STORAGE-CONTRACT.mdに実装境界と次のApplication/import経路を記した。固定commitはgitで確認する。前revision019985dは独立verify39成功、Domain再review3件解消、鍵包装1件を今回修正した。

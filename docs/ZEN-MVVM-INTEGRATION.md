@@ -27,19 +27,23 @@
 
 根拠は `concept/DankaNET_Development_Plan.md` と `concept/v0.1/` のデータ設計・試験仕様。既存の未追跡 `concept/` は変更しない。開始時SHA256はZenの `docs/danka-baseline.json`。
 
-## 現在の検証と残作業
+## 完了した導入と検証
 
-Zenはコア・生成器53件が成功し、固定コミットe995b2fを独立レビュー/再検証中。DankaのPresentation3件と初期UIA5項目は成功済み。
-現在のScreen/Frame接続後の実アプリは、最終build・実起動・UIAの再確認が必要。
-WinUIアダプタの実機試験4件は成功し、Dispatcher、履歴/移動拒否、ページ生成失敗時の復旧、異なる型のDialog間の直列化/取消/失敗を確認した。
+2026-09-19に基盤導入を完了した。Zenの検証コードは `d92dfe67953679a652eb129d41ab04c66810d1d9`、Dankaの検証コードは `c0dfb87855a2d933f271b121e6eab21f9a9e01f7`。以後の完了記録は文書と証跡のみ。
 
-WinApp CLIはユーザー承認を受け0.6.1へ更新した。Developer Mode有効、SDK10.0.300。Microsoft公式テンプレートから作成したアプリには不要なsystemAIModels権限を含めない。
-実機テストはMSTest.Sdk4.4.1/MTPのself-hostを使う。winappがパッケージ登録とデバッガ付き起動を担当する。
+- Zenコア44件・生成器12件、Danka Presentation4件が成功した。取消/実行中の重複抑止/画面無効化と再有効化/失敗後の再試行を含む。
+- 実WinUIアダプタ5件が成功した。Dispatcher、Frame履歴/移動拒否/生成失敗復旧、Dialogの直列化/取消/失敗/正常完了と取消の競合を検証した。
+- 導入後のDanka実アプリをデバッガ付きで起動し、UIA5項目と正常終了を確認した。Darkの画像に見切れ・重なりはなかった。
+- 独立ReviewerのHigh/Mediumの指摘を修正し、固定ソースを再レビュー/再検証した。未解決のHigh/Mediumはない。
+- 性能比較は全候補の出力件数/合計が一致し、7測定を完了した。[結果と再現条件](PERFORMANCE.md)に生データと入力ハッシュを保存した。
+- 元からあるconceptの10ファイルは、導入前後のSHA256が一致した。今回のcommitには含めない。
 
-比較ハーネスは `benchmarks/Zen.MVVM.Comparison`。予備実行の生データは `artifacts/benchmarks/initial` に保持し、比較の結論には用いない。
-測定条件に関する4件のレビュー指摘を修正し、最終実行と再レビューを進める。最終結果はdocs配下へ保存する。
+[Presentation試験](verification/2026-09-19/final-danka-test.txt)、[実WinUI試験](verification/2026-09-19/native.xml)、[UIA結果](verification/2026-09-19/ui-results.json)、[画面](verification/2026-09-19/ui.png)を保存した。
 
-最終commit/pushと参照するZenコミットの固定は残作業。公開配布やリリースは今回行わない。
+WinApp CLIはユーザー承認を受け0.6.1へ更新した。Developer Mode有効、SDK10.0.300。Microsoft公式テンプレートから作成したアプリに不要なsystemAIModels権限は含めていない。
+実機テストはMSTest.Sdk4.4.1/MTPのself-hostを使用し、winappがパッケージ登録とデバッガ付き起動を担当する。
+
+両リポジトリはprivate。公開配布やリリースは行わない。業務/保護/復旧機能の実装とその受入は元計画の後続作業として残る。
 
 ## 検証コマンド
 
@@ -50,5 +54,5 @@ winapp run src/Danka.UI.WinUI/Danka.UI.WinUI.csproj --debug-output --arch x64
 ./scripts/Test-Ui.ps1 -AppPid <起動出力のPID>
 ```
 
-Zenのソースは既定で隣接する `../zen.mvvm` を参照する。別の配置は `-p:ZenMvvmRoot=<path>` で指定する。
+Zenのソースは既定で隣接する `../zen.mvvm` を参照する。検証した参照コミットは上記のd92dfe6。新規clone時はREADMEの手順でそのコミットを取得する。別の配置は `-p:ZenMvvmRoot=<path>` で指定できるが、別コミットを使う場合は改めて検証する。
 Light/HighContrastやDanka業務機能全体の受入は、今回のDark初期画面の確認に含まれない。

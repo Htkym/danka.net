@@ -1,0 +1,10 @@
+warmup 1/2
+warmup 2/2
+sample 1/7
+sample 2/7
+sample 3/7
+sample 4/7
+sample 5/7
+sample 6/7
+sample 7/7
+Results: D:\gitroot\danka.net\artifacts\benchmarks\final

@@ -1,0 +1,27 @@
+[
+  {
+    "Name": "Initial status",
+    "ExitCode": 0,
+    "Output": "Element found after 38ms"
+  },
+  {
+    "Name": "Refresh enabled",
+    "ExitCode": 0,
+    "Output": "Element found with IsEnabled=\"True\" after 77ms"
+  },
+  {
+    "Name": "Refresh command",
+    "ExitCode": 0,
+    "Output": "Invoked btn-refreshstatus-bafa via InvokePattern"
+  },
+  {
+    "Name": "Refresh completed",
+    "ExitCode": 0,
+    "Output": "Element found with IsEnabled=\"True\" after 128ms"
+  },
+  {
+    "Name": "Screenshot",
+    "ExitCode": 0,
+    "Output": "Screenshot of \"Danka.NET\" (PID 21784) saved to \r\nD:\\gitroot\\danka.net\\artifacts\\ui\\initial.png (1384x942, 68KB)"
+  }
+]

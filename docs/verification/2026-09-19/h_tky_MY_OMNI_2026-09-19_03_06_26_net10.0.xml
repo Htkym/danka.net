@@ -1,0 +1,52 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="a7bfe404-3637-4122-ae6e-c68467fdb295" name="h_tky@MY_OMNI 2026-09-19 03:06:26" runUser="MY_OMNI\h_tky" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-09-19T03:06:26.7802716+09:00" queuing="2026-09-19T03:06:26.7802718+09:00" start="2026-09-19T03:06:26.2161615+09:00" finish="2026-09-19T03:06:26.7834678+09:00" />
+  <TestSettings name="default" id="cf928dbb-60c6-4fac-82fb-ff29f32cd1fc">
+    <Deployment runDeploymentRoot="h_tky_MY_OMNI_2026-09-19_03_06_26" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="e4ecfb72-7034-4196-af24-32e228695a8d" testId="3ec49f94-05b2-4f80-860c-6136a02043b0" testName="Danka.Tests.ShellViewModelTests.DeactivationCancelsTrackedRequestAndReactivationAllowsRefresh" computerName="MY_OMNI" duration="00:00:00.0027344" startTime="2026-09-19T03:06:26.6991462+09:00" endTime="2026-09-19T03:06:26.7016844+09:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="e4ecfb72-7034-4196-af24-32e228695a8d" />
+    <UnitTestResult executionId="33edd8d7-0abd-4595-8e56-cad34e9b4d2c" testId="7a21b15d-3214-f8f2-4a00-1b41eb130e85" testName="Danka.Tests.ShellViewModelTests.GeneratedCommandUsesApplicationAndFailsClosedUntilProtectionIsImplemented" computerName="MY_OMNI" duration="00:00:00.0082048" startTime="2026-09-19T03:06:26.6971856+09:00" endTime="2026-09-19T03:06:26.6987193+09:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="33edd8d7-0abd-4595-8e56-cad34e9b4d2c" />
+    <UnitTestResult executionId="cf12fbb5-94f3-4ea1-8012-c68f379237d9" testId="c78c373a-6532-e461-a997-37c53e840cfb" testName="Danka.Tests.ShellViewModelTests.FailureDoesNotShowSuccessAndCanRetry" computerName="MY_OMNI" duration="00:00:00.0017274" startTime="2026-09-19T03:06:26.7017887+09:00" endTime="2026-09-19T03:06:26.7034680+09:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="cf12fbb5-94f3-4ea1-8012-c68f379237d9" />
+    <UnitTestResult executionId="1ebc2e84-44c5-4eb4-b482-0ddb3e56bd00" testId="065da67f-2ce8-fcd1-9d7a-ff68975956eb" testName="Danka.Tests.ShellViewModelTests.RunningRequestIsNotRepeatedAndCancellationIsObserved" computerName="MY_OMNI" duration="00:00:00.0467553" startTime="2026-09-19T03:06:26.6365859+09:00" endTime="2026-09-19T03:06:26.6894227+09:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="1ebc2e84-44c5-4eb4-b482-0ddb3e56bd00" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Danka.Tests.ShellViewModelTests.RunningRequestIsNotRepeatedAndCancellationIsObserved" storage="d:\gitroot\danka.net\tests\danka.presentation.tests\bin\release\net10.0\danka.presentation.tests.dll" id="065da67f-2ce8-fcd1-9d7a-ff68975956eb">
+      <Execution id="1ebc2e84-44c5-4eb4-b482-0ddb3e56bd00" />
+      <TestMethod codeBase="D:\gitroot\danka.net\tests\Danka.Presentation.Tests\bin\Release\net10.0\Danka.Presentation.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="Danka.Tests.ShellViewModelTests" name="RunningRequestIsNotRepeatedAndCancellationIsObserved" />
+    </UnitTest>
+    <UnitTest name="Danka.Tests.ShellViewModelTests.GeneratedCommandUsesApplicationAndFailsClosedUntilProtectionIsImplemented" storage="d:\gitroot\danka.net\tests\danka.presentation.tests\bin\release\net10.0\danka.presentation.tests.dll" id="7a21b15d-3214-f8f2-4a00-1b41eb130e85">
+      <Execution id="33edd8d7-0abd-4595-8e56-cad34e9b4d2c" />
+      <TestMethod codeBase="D:\gitroot\danka.net\tests\Danka.Presentation.Tests\bin\Release\net10.0\Danka.Presentation.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="Danka.Tests.ShellViewModelTests" name="GeneratedCommandUsesApplicationAndFailsClosedUntilProtectionIsImplemented" />
+    </UnitTest>
+    <UnitTest name="Danka.Tests.ShellViewModelTests.DeactivationCancelsTrackedRequestAndReactivationAllowsRefresh" storage="d:\gitroot\danka.net\tests\danka.presentation.tests\bin\release\net10.0\danka.presentation.tests.dll" id="3ec49f94-05b2-4f80-860c-6136a02043b0">
+      <Execution id="e4ecfb72-7034-4196-af24-32e228695a8d" />
+      <TestMethod codeBase="D:\gitroot\danka.net\tests\Danka.Presentation.Tests\bin\Release\net10.0\Danka.Presentation.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="Danka.Tests.ShellViewModelTests" name="DeactivationCancelsTrackedRequestAndReactivationAllowsRefresh" />
+    </UnitTest>
+    <UnitTest name="Danka.Tests.ShellViewModelTests.FailureDoesNotShowSuccessAndCanRetry" storage="d:\gitroot\danka.net\tests\danka.presentation.tests\bin\release\net10.0\danka.presentation.tests.dll" id="c78c373a-6532-e461-a997-37c53e840cfb">
+      <Execution id="cf12fbb5-94f3-4ea1-8012-c68f379237d9" />
+      <TestMethod codeBase="D:\gitroot\danka.net\tests\Danka.Presentation.Tests\bin\Release\net10.0\Danka.Presentation.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner3/netcore/" className="Danka.Tests.ShellViewModelTests" name="FailureDoesNotShowSuccessAndCanRetry" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="3ec49f94-05b2-4f80-860c-6136a02043b0" executionId="e4ecfb72-7034-4196-af24-32e228695a8d" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="7a21b15d-3214-f8f2-4a00-1b41eb130e85" executionId="33edd8d7-0abd-4595-8e56-cad34e9b4d2c" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="c78c373a-6532-e461-a997-37c53e840cfb" executionId="cf12fbb5-94f3-4ea1-8012-c68f379237d9" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="065da67f-2ce8-fcd1-9d7a-ff68975956eb" executionId="1ebc2e84-44c5-4eb4-b482-0ddb3e56bd00" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="4" executed="4" passed="4" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v3.1.5+1b188a7b0a (64-bit .NET 10.0.8)&#xD;
+[xUnit.net 00:00:00.05]   Discovering: Danka.Presentation.Tests&#xD;
+[xUnit.net 00:00:00.08]   Discovered:  Danka.Presentation.Tests&#xD;
+[xUnit.net 00:00:00.09]   Starting:    Danka.Presentation.Tests&#xD;
+[xUnit.net 00:00:00.18]   Finished:    Danka.Presentation.Tests&#xD;
+</StdOut>
+    </Output>
+  </ResultSummary>
+</TestRun>

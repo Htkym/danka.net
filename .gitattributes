@@ -1,0 +1,3 @@
+# Preserve measured data and execution evidence bytes for hash verification.
+docs/benchmarks/** -text -whitespace
+docs/verification/** -text -whitespace

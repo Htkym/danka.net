@@ -1,0 +1,50 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="58dd6fc3-cbba-4226-b3f9-d79bbd6681be" name="h_tky@MY_OMNI 2026-09-18 18:02:18.4424863" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-09-18T18:02:17.5632538Z" queuing="2026-09-18T18:02:17.5632538Z" start="2026-09-18T18:02:17.5632538Z" finish="2026-09-18T18:02:18.4428734Z" />
+  <TestSettings name="default" id="bd8301d5-e458-469b-b0e9-e1255d85d541">
+    <Deployment runDeploymentRoot="h_tky_MY_OMNI_2026-09-18_18_02_18.4424863" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="415c5cf0-dd7c-439e-acfa-fd295c7c536d" testId="160ca976-a9e5-8a7b-8ea8-801def97b3ef" testName="DispatcherMarshalsAndPropagatesExceptions" computerName="MY_OMNI" duration="00:00:00.0295593" startTime="2026-09-18T18:02:17.6322470+00:00" endTime="2026-09-18T18:02:17.6821939+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="415c5cf0-dd7c-439e-acfa-fd295c7c536d" />
+    <UnitTestResult executionId="58a3a000-e2af-4f74-b3d9-b4c61ec0e76e" testId="1e94389d-707c-8376-ac99-00753c8f4b8d" testName="FrameHistoryReusesViewModelAndRejectedNavigationKeepsCurrent" computerName="MY_OMNI" duration="00:00:00.0628837" startTime="2026-09-18T18:02:17.6842200+00:00" endTime="2026-09-18T18:02:17.7476272+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="58a3a000-e2af-4f74-b3d9-b4c61ec0e76e" />
+    <UnitTestResult executionId="66bd7a0d-0ff4-4dd8-b47c-a9929b9e5537" testId="1e55a6c4-ce5b-8b0a-a755-896f6cea6f52" testName="FrameConstructionFailureRestoresVisibleStateAndHistory" computerName="MY_OMNI" duration="00:00:00.0209254" startTime="2026-09-18T18:02:17.7476889+00:00" endTime="2026-09-18T18:02:17.7686634+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="66bd7a0d-0ff4-4dd8-b47c-a9929b9e5537" />
+    <UnitTestResult executionId="68eeaedf-9015-4ba5-9785-744a76741755" testId="1ed16119-6ea3-8e7b-a667-8ebdc85341e1" testName="DialogCancellationWaitsForCloseAndSerializesAcrossServiceTypes" computerName="MY_OMNI" duration="00:00:00.6485377" startTime="2026-09-18T18:02:17.7687086+00:00" endTime="2026-09-18T18:02:18.4173068+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="68eeaedf-9015-4ba5-9785-744a76741755" />
+    <UnitTestResult executionId="5c23bc9b-c9e3-4e01-9d81-2785be0c7f59" testId="1198588e-e18e-8c9e-89e6-5308cd3896a8" testName="DialogCompletionKeepsItsResultWhenCancellationArrivesBeforeContinuation" computerName="MY_OMNI" duration="00:00:00.0055529" startTime="2026-09-18T18:02:18.4185625+00:00" endTime="2026-09-18T18:02:18.4259689+00:00" testType="13CDC9D9-DDB5-4fa4-A97D-D965CCFC6D4B" outcome="Passed" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" relativeResultsDirectory="5c23bc9b-c9e3-4e01-9d81-2785be0c7f59" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="DispatcherMarshalsAndPropagatesExceptions" storage="d:\gitroot\danka.net\tests\danka.winui.tests\bin\debug\net10.0-windows10.0.26100.0\win-x64\appx\danka.winui.tests.dll" id="160ca976-a9e5-8a7b-8ea8-801def97b3ef">
+      <Execution id="415c5cf0-dd7c-439e-acfa-fd295c7c536d" />
+      <TestMethod codeBase="D:\gitroot\danka.net\tests\Danka.WinUI.Tests\bin\Debug\net10.0-windows10.0.26100.0\win-x64\AppX\Danka.WinUI.Tests.dll" adapterTypeName="executor://MSTest.Sdk/4.4.1" className="Danka_WinUI_Tests.AdapterTests" name="DispatcherMarshalsAndPropagatesExceptions" />
+    </UnitTest>
+    <UnitTest name="FrameHistoryReusesViewModelAndRejectedNavigationKeepsCurrent" storage="d:\gitroot\danka.net\tests\danka.winui.tests\bin\debug\net10.0-windows10.0.26100.0\win-x64\appx\danka.winui.tests.dll" id="1e94389d-707c-8376-ac99-00753c8f4b8d">
+      <Execution id="58a3a000-e2af-4f74-b3d9-b4c61ec0e76e" />
+      <TestMethod codeBase="D:\gitroot\danka.net\tests\Danka.WinUI.Tests\bin\Debug\net10.0-windows10.0.26100.0\win-x64\AppX\Danka.WinUI.Tests.dll" adapterTypeName="executor://MSTest.Sdk/4.4.1" className="Danka_WinUI_Tests.AdapterTests" name="FrameHistoryReusesViewModelAndRejectedNavigationKeepsCurrent" />
+    </UnitTest>
+    <UnitTest name="FrameConstructionFailureRestoresVisibleStateAndHistory" storage="d:\gitroot\danka.net\tests\danka.winui.tests\bin\debug\net10.0-windows10.0.26100.0\win-x64\appx\danka.winui.tests.dll" id="1e55a6c4-ce5b-8b0a-a755-896f6cea6f52">
+      <Execution id="66bd7a0d-0ff4-4dd8-b47c-a9929b9e5537" />
+      <TestMethod codeBase="D:\gitroot\danka.net\tests\Danka.WinUI.Tests\bin\Debug\net10.0-windows10.0.26100.0\win-x64\AppX\Danka.WinUI.Tests.dll" adapterTypeName="executor://MSTest.Sdk/4.4.1" className="Danka_WinUI_Tests.AdapterTests" name="FrameConstructionFailureRestoresVisibleStateAndHistory" />
+    </UnitTest>
+    <UnitTest name="DialogCancellationWaitsForCloseAndSerializesAcrossServiceTypes" storage="d:\gitroot\danka.net\tests\danka.winui.tests\bin\debug\net10.0-windows10.0.26100.0\win-x64\appx\danka.winui.tests.dll" id="1ed16119-6ea3-8e7b-a667-8ebdc85341e1">
+      <Execution id="68eeaedf-9015-4ba5-9785-744a76741755" />
+      <TestMethod codeBase="D:\gitroot\danka.net\tests\Danka.WinUI.Tests\bin\Debug\net10.0-windows10.0.26100.0\win-x64\AppX\Danka.WinUI.Tests.dll" adapterTypeName="executor://MSTest.Sdk/4.4.1" className="Danka_WinUI_Tests.AdapterTests" name="DialogCancellationWaitsForCloseAndSerializesAcrossServiceTypes" />
+    </UnitTest>
+    <UnitTest name="DialogCompletionKeepsItsResultWhenCancellationArrivesBeforeContinuation" storage="d:\gitroot\danka.net\tests\danka.winui.tests\bin\debug\net10.0-windows10.0.26100.0\win-x64\appx\danka.winui.tests.dll" id="1198588e-e18e-8c9e-89e6-5308cd3896a8">
+      <Execution id="5c23bc9b-c9e3-4e01-9d81-2785be0c7f59" />
+      <TestMethod codeBase="D:\gitroot\danka.net\tests\Danka.WinUI.Tests\bin\Debug\net10.0-windows10.0.26100.0\win-x64\AppX\Danka.WinUI.Tests.dll" adapterTypeName="executor://MSTest.Sdk/4.4.1" className="Danka_WinUI_Tests.AdapterTests" name="DialogCompletionKeepsItsResultWhenCancellationArrivesBeforeContinuation" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="160ca976-a9e5-8a7b-8ea8-801def97b3ef" executionId="415c5cf0-dd7c-439e-acfa-fd295c7c536d" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1e94389d-707c-8376-ac99-00753c8f4b8d" executionId="58a3a000-e2af-4f74-b3d9-b4c61ec0e76e" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1e55a6c4-ce5b-8b0a-a755-896f6cea6f52" executionId="66bd7a0d-0ff4-4dd8-b47c-a9929b9e5537" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1ed16119-6ea3-8e7b-a667-8ebdc85341e1" executionId="68eeaedf-9015-4ba5-9785-744a76741755" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestEntry testId="1198588e-e18e-8c9e-89e6-5308cd3896a8" executionId="5c23bc9b-c9e3-4e01-9d81-2785be0c7f59" testListId="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8C84FA94-04C1-424b-9868-57A2D4851A1D" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="5" executed="5" passed="5" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+  </ResultSummary>
+</TestRun>

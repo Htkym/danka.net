@@ -1,0 +1,5 @@
+D:\gitroot\danka.net HEAD=c0dfb87855a2d933f271b121e6eab21f9a9e01f7
+?? concept/
+
+D:\gitroot\zen.mvvm HEAD=d92dfe67953679a652eb129d41ab04c66810d1d9
+

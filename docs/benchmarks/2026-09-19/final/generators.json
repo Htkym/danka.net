@@ -1,0 +1,338 @@
+[
+  {
+    "library": "Zen",
+    "mode": "fresh",
+    "iteration": 0,
+    "milliseconds": 0.886,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Zen",
+    "mode": "cached",
+    "iteration": 0,
+    "milliseconds": 0.1611,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Zen",
+    "mode": "unrelated-edit",
+    "iteration": 0,
+    "milliseconds": 2.8453,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Toolkit",
+    "mode": "fresh",
+    "iteration": 0,
+    "milliseconds": 65.1057,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Toolkit",
+    "mode": "cached",
+    "iteration": 0,
+    "milliseconds": 0.2245,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Toolkit",
+    "mode": "unrelated-edit",
+    "iteration": 0,
+    "milliseconds": 3.3474,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Toolkit",
+    "mode": "fresh",
+    "iteration": 1,
+    "milliseconds": 84.9892,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Toolkit",
+    "mode": "cached",
+    "iteration": 1,
+    "milliseconds": 0.2174,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Toolkit",
+    "mode": "unrelated-edit",
+    "iteration": 1,
+    "milliseconds": 15.865,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Zen",
+    "mode": "fresh",
+    "iteration": 1,
+    "milliseconds": 0.9241,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Zen",
+    "mode": "cached",
+    "iteration": 1,
+    "milliseconds": 0.1507,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Zen",
+    "mode": "unrelated-edit",
+    "iteration": 1,
+    "milliseconds": 19.074,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Zen",
+    "mode": "fresh",
+    "iteration": 2,
+    "milliseconds": 0.9468,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Zen",
+    "mode": "cached",
+    "iteration": 2,
+    "milliseconds": 0.1793,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Zen",
+    "mode": "unrelated-edit",
+    "iteration": 2,
+    "milliseconds": 3.3913,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Toolkit",
+    "mode": "fresh",
+    "iteration": 2,
+    "milliseconds": 78.8612,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Toolkit",
+    "mode": "cached",
+    "iteration": 2,
+    "milliseconds": 0.2096,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Toolkit",
+    "mode": "unrelated-edit",
+    "iteration": 2,
+    "milliseconds": 5.7849,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Toolkit",
+    "mode": "fresh",
+    "iteration": 3,
+    "milliseconds": 83.5969,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Toolkit",
+    "mode": "cached",
+    "iteration": 3,
+    "milliseconds": 0.2587,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Toolkit",
+    "mode": "unrelated-edit",
+    "iteration": 3,
+    "milliseconds": 5.5015,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Zen",
+    "mode": "fresh",
+    "iteration": 3,
+    "milliseconds": 0.8328,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Zen",
+    "mode": "cached",
+    "iteration": 3,
+    "milliseconds": 0.1685,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Zen",
+    "mode": "unrelated-edit",
+    "iteration": 3,
+    "milliseconds": 10.1313,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Zen",
+    "mode": "fresh",
+    "iteration": 4,
+    "milliseconds": 1.1384,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Zen",
+    "mode": "cached",
+    "iteration": 4,
+    "milliseconds": 0.33,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Zen",
+    "mode": "unrelated-edit",
+    "iteration": 4,
+    "milliseconds": 2.9096,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Toolkit",
+    "mode": "fresh",
+    "iteration": 4,
+    "milliseconds": 93.5622,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Toolkit",
+    "mode": "cached",
+    "iteration": 4,
+    "milliseconds": 0.4292,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Toolkit",
+    "mode": "unrelated-edit",
+    "iteration": 4,
+    "milliseconds": 3.2184,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Toolkit",
+    "mode": "fresh",
+    "iteration": 5,
+    "milliseconds": 79.391,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Toolkit",
+    "mode": "cached",
+    "iteration": 5,
+    "milliseconds": 0.3005,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Toolkit",
+    "mode": "unrelated-edit",
+    "iteration": 5,
+    "milliseconds": 3.5698,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Zen",
+    "mode": "fresh",
+    "iteration": 5,
+    "milliseconds": 12.2895,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Zen",
+    "mode": "cached",
+    "iteration": 5,
+    "milliseconds": 0.1555,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Zen",
+    "mode": "unrelated-edit",
+    "iteration": 5,
+    "milliseconds": 3.0092,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Zen",
+    "mode": "fresh",
+    "iteration": 6,
+    "milliseconds": 0.8493,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Zen",
+    "mode": "cached",
+    "iteration": 6,
+    "milliseconds": 0.1672,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Zen",
+    "mode": "unrelated-edit",
+    "iteration": 6,
+    "milliseconds": 2.7078,
+    "files": 1,
+    "characters": 94966
+  },
+  {
+    "library": "Toolkit",
+    "mode": "fresh",
+    "iteration": 6,
+    "milliseconds": 65.5874,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Toolkit",
+    "mode": "cached",
+    "iteration": 6,
+    "milliseconds": 0.2138,
+    "files": 3,
+    "characters": 402295
+  },
+  {
+    "library": "Toolkit",
+    "mode": "unrelated-edit",
+    "iteration": 6,
+    "milliseconds": 3.6377,
+    "files": 3,
+    "characters": 402295
+  }
+]

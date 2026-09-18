@@ -1,0 +1,21 @@
+{
+  "capturedUtc": "2026-09-18T17:17:05.9394176+00:00",
+  "framework": ".NET 10.0.8",
+  "os": "Microsoft Windows 10.0.26200",
+  "architecture": "X64",
+  "processors": 8,
+  "stopwatchFrequency": 10000000,
+  "command": "D:\\gitroot\\danka.net\\benchmarks\\Zen.MVVM.Comparison\\bin\\Release\\net10.0\\Zen.MVVM.Comparison.dll --output artifacts/benchmarks/initial",
+  "zenCommit": "33fde07c7e37099eb04e0bf5989f99489f0a33a4",
+  "dankaCommit": "bd432aa0ca8aee0b7fc78dd688141a3682eb3fc8",
+  "packages": {
+    "Toolkit": "8.4.2",
+    "ReactiveProperty": "9.9.0",
+    "R3": "1.3.1",
+    "Roslyn": "5.0.0"
+  },
+  "warmups": 2,
+  "samples": 7,
+  "generatorProperties": 100,
+  "sourceDirty": "See retained git-status.txt; commit alone does not identify dirty sources."
+}

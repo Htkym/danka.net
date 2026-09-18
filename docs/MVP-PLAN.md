@@ -25,7 +25,7 @@
 | P0-04 保護/復旧/導入 | 実暗号化SQLite、WAL/素材、回復鍵、隔離import/export | 公式技術調査中 |
 | P0-05 着手判断 | 開発可能範囲と実データ不可条件を明示 | 既存設計と今回の指示により架空データ実装を進める。実データ受入は未判定 |
 | P1-01 四層/テスト | Domain/Application/Infrastructure/Presentation/WinUIの依存境界 | Domain21試験成功、Infrastructureの実DB基礎3試験成功。業務統合は後続 |
-| P1-02 保存・保護 | 実DB制約、Revision、監査/OperationReceipt同時確定、認証・権限 | 未実装 |
+| P1-02 保存・保護 | 実DB制約、Revision、監査/OperationReceipt同時確定、認証・権限 | 30表/DB制約/鍵包装/認証とセッションを実装。業務取引とUI接続は後続 |
 | P1-03 世帯・人物 | 原文、別名、検索、代表者・多対多、再読込 | 未実装 |
 | P1-04 過去帳 | 部分日付、法名、年齢、多世帯・関係者 | 未実装 |
 | P1-05 年忌 | 確認済み規則版、候補・根拠・要確認、CSV | 未実装 |
@@ -59,3 +59,8 @@ DomainはUI/EF/PDFに依存しない。Applicationの要求はZendiatorを通し
 Domainレビューの3件を019985dで修正し、24試験成功。鍵包装1b706eeを統合し8試験成功。その後、包装の一方が欠落した場合に健全な他方も拒否する問題を修正し11試験成功。DPAPIと回復包装を独立に検査する。
 
 保存モデル30表とEF制約、部分日付の共有Revisionを実装。schemaの7試験が成功し、全solutionは49試験成功・警告0。証拠はartifacts/fleet-mvp/schema-integrated.log、SHA256 C22DA821842006BE8CEEDEF9BBABE6E27ABFCA9430221A8FEE39EE8BD9389E68。まだApplication権限・同時監査・業務CRUD・UIの完成ではない。固定revisionの独立review/verify後に次へ接続する。
+
+- 2026-09-19: 8c6dbafで地図集約の競合保護を修正。独立reviewは指摘なし、独立verifyは50試験/build警告0。旧cafe9dfには追跡列挙中の変更で失敗があり、8c6dbafで修正してから検証した。
+- 2026-09-19: PDFsharp6.2.4/PdfPig0.1.16へ変更。DroidSansJapaneseはcmap互換性で試作失敗し、同じApache 2.0のDroidSansFallbackへ変更。PDF描画の子実装をレビュー修正中。
+- 2026-09-19: セッション13/実DB認証4を追加。solution67試験成功、警告0。証拠artifacts/fleet-mvp/auth-integrated.log、SHA256 01B2A74097653F61718E420C448C68EDEE711CE768683E635C84D40196CA1308。認証UI、通常業務操作、完全import/exportは未完成。
+- 2026-09-19: 原資料concept10ファイルのSHA256が開始時と一致することを再確認（変更0）。

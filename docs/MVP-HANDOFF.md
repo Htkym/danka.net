@@ -23,3 +23,11 @@ Rootはmain worktreeの唯一のwriter。child実装は別worktreeのみ。Domai
 鍵包装をMVP-PROTECTION-CONTRACT.mdの固定契約で別worktree実装。Rootは正規化DBの業務モデル/Application取引を進める。PDFは新しいライセンス条件で決定する。MVP-PLAN.md/ACCEPTANCE.mdへ部分成功と未実施を分けて追記し、各区切りで検証・独立review・commit/pushする。全体の保存/権限/UI/PDF/保全/通し受入は未完成。
 
 最新のRoot作業: 鍵包装の独立経路を修正し11試験成功。Domain.Recordsの30表、Storage/*SchemaとDbContext、schema7試験を追加しsolution49試験成功。MVP-STORAGE-CONTRACT.mdに実装境界と次のApplication/import経路を記した。固定commitはgitで確認する。前revision019985dは独立verify39成功、Domain再review3件解消、鍵包装1件を今回修正した。
+
+## 現在の作業と次の依存
+
+2026-09-19更新。保存基盤8c6dbafは独立review指摘なし/verify50成功。認証/セッションはRootがApplication/SecurityとInfrastructure/Securityへ実装、13+4追加でsolution67成功。MVP-AUTHENTICATION.mdを読む。現在の認証gatewayには実DBを渡すが、workspace初期化/切替/DI/UIへの接続は未実装。業務CRUDの入口と確定前にSessionLease/最新UserAccessを使う共通処理、業務・監査・受領証・変更連番の取引を次に実装する。
+
+PDF子はD:/gitroot/danka.net-pdf、branchfleet/mvp-pdf、baseline3ae0fe7。mvp_protection_implを同じImplementerとして再利用しtaskmvp-pdf revision3で実行中。DroidSansFallbackにRootが変更済み。4試験は一度成功したが、Rootが変換overflow/入口ラベル端/画像stream・埋込みfontの構造検査/新規host並列初回の追加を要求した。mainとPDFworktreeでは共通fontcommitがcherry-pickされているため、子完了後Rootが子の許可source/testsだけcommitしてmainへ統合する。子へGit/依存/publicAPI変更は許可していない。
+
+mainの原concept10ファイルは2026-09-19の再hashで変更0。追加の別PC/利用主体の質問は不要（ユーザーがimport/export代替とMIT/Apache/自作を指定済み）。実寺院の確認者は未定のまま。goalは全MVPでactiveを維持。

@@ -1,0 +1,63 @@
+{
+  "Phase": "after",
+  "Timestamp": "2026-09-19T08:03:17.0906478+09:00",
+  "Head": "8c6dbaf14685f05948baa5d28fa232c6e5bdd625",
+  "GitStatus": null,
+  "TrackedFileHashCount": 211,
+  "ChangedTrackedFiles": [],
+  "MissingTrackedFiles": [],
+  "Trx": [
+    {
+      "Path": "D:\\gitroot\\danka.net-verification\\artifacts\\verify-map-guard\\trx\\h_tky_MY_OMNI_2026-09-19_08_02_21_net10.0.trx",
+      "Total": 24,
+      "Executed": 24,
+      "Passed": 24,
+      "Failed": 0,
+      "NotExecuted": 0,
+      "SHA256": "75672535688D8E058ACAB9AC517B6A68A8074AD96821858E5D6B6AFA1CEA6A1E"
+    },
+    {
+      "Path": "D:\\gitroot\\danka.net-verification\\artifacts\\verify-map-guard\\trx\\h_tky_MY_OMNI_2026-09-19_08_02_28_net10.0.trx",
+      "Total": 4,
+      "Executed": 4,
+      "Passed": 4,
+      "Failed": 0,
+      "NotExecuted": 0,
+      "SHA256": "81E67ABBFC59B2CB3838954483F8D9F1DD390CF0F77ACEE76A704820E5898435"
+    },
+    {
+      "Path": "D:\\gitroot\\danka.net-verification\\artifacts\\verify-map-guard\\trx\\h_tky_MY_OMNI_2026-09-19_08_02_28_net10.0[1].trx",
+      "Total": 22,
+      "Executed": 22,
+      "Passed": 22,
+      "Failed": 0,
+      "NotExecuted": 0,
+      "SHA256": "7D685398806CB1057F3E30288797FEE99FA7EF4162E7A7CF7C555B764DEF7EE2"
+    }
+  ],
+  "Logs": [
+    {
+      "Path": "D:\\gitroot\\danka.net-verification\\artifacts\\verify-map-guard\\solution-build.log",
+      "SHA256": "9938452451196D9FBB0EE4FD08348AB28C95B903A4E63CEB3D966DBDF7444DBC"
+    },
+    {
+      "Path": "D:\\gitroot\\danka.net-verification\\artifacts\\verify-map-guard\\solution-tests.log",
+      "SHA256": "DCDC8B0941E3C447382FC3630CBC8679459DA9323B1995B24EC4C91B38146094"
+    }
+  ],
+  "RunningDotnet": [
+    11572,
+    16784,
+    18320,
+    29076,
+    32448,
+    32516,
+    32724,
+    33812,
+    36868,
+    49592,
+    49680,
+    51692,
+    52792
+  ]
+}

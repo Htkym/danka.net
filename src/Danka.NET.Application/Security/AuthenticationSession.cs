@@ -1,0 +1,155 @@
+using Danka.NET.Application.Common;
+using Danka.NET.Domain.Records;
+
+namespace Danka.NET.Application.Security;
+
+/// <summary>Owns one interactive session. Background backup does not impersonate this session.</summary>
+public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
+{
+    private readonly object gate = new();
+    private readonly IAuthenticationGateway gateway;
+    private readonly TimeProvider clock;
+    private readonly TimeSpan idleTimeout;
+    private readonly ITimer timer;
+    private CancellationTokenSource? cancellation;
+    private UserAccess? user;
+    private Guid sessionId;
+    private long generation;
+    private long lastActivity;
+    private bool disposed;
+
+    public AuthenticationSession(IAuthenticationGateway gateway, TimeProvider? timeProvider = null, TimeSpan? idleTimeout = null)
+    {
+        this.gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
+        clock = timeProvider ?? TimeProvider.System;
+        this.idleTimeout = idleTimeout ?? TimeSpan.FromMinutes(10);
+        if (this.idleTimeout < TimeSpan.FromMinutes(1) || this.idleTimeout > TimeSpan.FromDays(1)) throw new ArgumentOutOfRangeException(nameof(idleTimeout));
+        timer = clock.CreateTimer(_ => ExpireIfIdle(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+    }
+
+    public event EventHandler? Changed;
+    public UserAccess? Current { get { ExpireIfIdle(); lock (gate) return user; } }
+
+    public async ValueTask<UserAccess> SignInAsync(string loginName, string password, CancellationToken cancellationToken = default)
+    {
+        long attempt;
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (user is not null) throw new UseCaseException("ALREADY_AUTHENTICATED", "利用者を切り替える前にロックしてください。");
+            attempt = ++generation;
+        }
+        var authenticated = await gateway.AuthenticateAsync(loginName, password, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (authenticated is null || authenticated.Status != UserStatus.Active || authenticated.UserId == Guid.Empty || authenticated.SecurityVersion < 1 || !Enum.IsDefined(authenticated.Role))
+            throw new UseCaseException("AUTH_FAILED", "利用者名またはパスワードを確認してください。しばらく待ってから再度お試しください。");
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (generation != attempt) throw Expired();
+            user = authenticated;
+            sessionId = Guid.NewGuid();
+            cancellation = new CancellationTokenSource();
+            lastActivity = clock.GetTimestamp();
+            timer.Change(this.idleTimeout, Timeout.InfiniteTimeSpan);
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+        return authenticated;
+    }
+
+    public SessionLease Capture(Permission permission)
+    {
+        ExpireIfIdle();
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (user is null) throw new UseCaseException("AUTH_REQUIRED", "ログインしてください。");
+            if (!RolePermissions.Allows(user.Role, permission)) throw Denied();
+            return new SessionLease(sessionId, user, cancellation!.Token);
+        }
+    }
+
+    public void EnsureCurrent(SessionLease lease)
+    {
+        ExpireIfIdle();
+        lock (gate) ValidateLease(lease);
+    }
+
+    public T Commit<T>(SessionLease lease, Permission permission, UserAccess? latestUser, Func<T> commit)
+    {
+        ArgumentNullException.ThrowIfNull(commit);
+        ExpireIfIdle();
+        CancellationTokenSource? invalidated;
+        lock (gate)
+        {
+            ValidateLease(lease);
+            if (latestUser is null || latestUser.UserId != user!.UserId || latestUser.Status != UserStatus.Active || latestUser.SecurityVersion != user.SecurityVersion || latestUser.Role != user.Role)
+                invalidated = DetachSessionLocked(dispose: false);
+            else
+            {
+                if (!RolePermissions.Allows(latestUser.Role, permission)) throw Denied();
+                // Only a short synchronous database commit/file promotion belongs in this callback.
+                return commit();
+            }
+        }
+        NotifyEnded(invalidated, changed: true);
+        throw Expired();
+    }
+
+    public void RecordActivity()
+    {
+        ExpireIfIdle();
+        lock (gate)
+        {
+            if (disposed || user is null) return;
+            lastActivity = clock.GetTimestamp();
+            timer.Change(idleTimeout, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    public void Lock() => EndSession(onlyIfIdle: false);
+    private void ExpireIfIdle() => EndSession(onlyIfIdle: true);
+
+    private void EndSession(bool onlyIfIdle, bool dispose = false)
+    {
+        CancellationTokenSource? previous;
+        bool changed;
+        lock (gate)
+        {
+            if (disposed || (onlyIfIdle && (user is null || clock.GetElapsedTime(lastActivity) < idleTimeout))) return;
+            changed = user is not null;
+            previous = DetachSessionLocked(dispose);
+        }
+        NotifyEnded(previous, changed);
+    }
+
+    private CancellationTokenSource? DetachSessionLocked(bool dispose)
+    {
+        generation++;
+        var previous = cancellation;
+        cancellation = null;
+        user = null;
+        sessionId = Guid.Empty;
+        if (dispose) { disposed = true; timer.Dispose(); }
+        else timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        return previous;
+    }
+
+    private void NotifyEnded(CancellationTokenSource? previous, bool changed)
+    {
+        try { previous?.Cancel(); }
+        finally { previous?.Dispose(); if (changed) Changed?.Invoke(this, EventArgs.Empty); }
+    }
+
+    private void ValidateLease(SessionLease lease)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (user is null || clock.GetElapsedTime(lastActivity) >= idleTimeout || lease.SessionId != sessionId || lease.User != user || lease.CancellationToken != cancellation!.Token || lease.CancellationToken.IsCancellationRequested)
+            throw Expired();
+    }
+
+    public void Dispose() => EndSession(onlyIfIdle: false, dispose: true);
+
+    private static UseCaseException Expired() => new("SESSION_EXPIRED", "セッションが変更されました。もう一度ログインしてください。");
+    private static UseCaseException Denied() => new("ACCESS_DENIED", "この操作を実行する権限がありません。");
+}

@@ -1,0 +1,17 @@
+# 認証とセッションの接続
+
+2026-09-19。ApplicationのAuthenticationSessionはInfrastructureのIAuthenticationGateway実装だけから認証結果を受け取る。呼出元がRoleを指定するログインAPIは持たない。3役割の許可表はRolePermissionsに固定し、未知enumは拒否する。
+
+SessionLeaseはログインごとに新しい識別子と取消tokenを持つ。ロック、利用者変更、資格情報/役割/状態の変更を検出した確定検査、破棄によって古いleaseを無効にする。遅れて返ったログイン結果はロックを解除しない。自動ロックはTimeProviderの単調時刻を使う。初期値10分、設定できる範囲は1分〜24時間。実運用の適切な値は設定画面で変更できるよう後続で接続する。
+
+Commitは、同じ取引内でDBから読んだ最新UserAccessと現在のlease/権限を確認し、短い同期DB commitまたはファイル名の確定をLockと直列化する。callbackに非同期処理やPDF生成を入れない。Applicationの各ユースケースは必ず入口でもCaptureを呼び、結果を返す前にもleaseを検査する。UIはロック時に個人情報を隠し、同じ利用者の再認証まで未保存入力を戻さない。このUI接続と業務UseCaseへの組込みはまだ未実装。
+
+SqliteAuthenticationGatewayは暗号化DB内の利用者を検査し、失敗回数・5回失敗後の5分拒否・成功時リセットを監査/変更連番と同時に保存する。未知利用者・停止中利用者には有効なアクセスを返さない。認証されたパスワードが確認できても後続で取消された場合があるため、監査の成功ActionはCredentialsVerifiedとする。アプリの画面が実際に開いたという意味ではない。
+
+パスワードはMicrosoft.Extensions.Identity.Core 10.0.12のPasswordHasherを使う。Identity V3、PBKDF2 SHA512、saltと形式ヘッダーを含む標準形式、210000回。新規パスワードは12文字以上、1024 UTF16コード単位以下、不正UTF16なし。ハッシュや秘密を一般ログ/監査の差分へ書かない。通常可搬exportでは認証秘密を除く。権限管理/最後の管理者/管理者再設定/バックアップからの復旧は後続。
+
+EncryptedDatasetDatabaseは既存DBのみを開き、DatasetId・schemaVersion・検索正規化版を検査する。欠落・不一致を空DBへ置き換えない。受け取ったDatasetKeysはworkspace側の所有で、factoryは共有鍵を勝手に破棄しない。UIの構成ルート以外はこのfactoryやDbContextへアクセスしない。
+
+検証: Applicationセッション13ケースは仮想時刻・取消・遅延ログイン・権限変更・最終確定との競合を検査。Infrastructure4ケースは実暗号化DBの認証、再読込、拒否期間、監査秘密除外、誤データの非上書きを検査。認証UIの受入を実施したという主張ではない。
+
+参照: https://github.com/dotnet/aspnetcore/blob/v10.0.12/src/Identity/Extensions.Core/src/PasswordHasher.cs 。TimeProvider試験にはMicrosoft.Extensions.TimeProvider.Testing 10.10.0を使用する（本体の10.0.12と版体系が異なる）。

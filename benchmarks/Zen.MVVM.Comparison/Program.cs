@@ -78,6 +78,18 @@ internal static class Program
             GC.KeepAlive(values);
             return new(library, scenario, iteration, operations, nanoseconds / operations, (double)allocated / operations, 0);
         }
+        if (scenario == "sync-command")
+        {
+            long commandCalls = 0;
+            using var command = new CommandCase(library, () => commandCalls++);
+            var initialBytes = GC.GetAllocatedBytesForCurrentThread();
+            var start = Stopwatch.GetTimestamp();
+            for (var i = 0; i < operations; i++) command.Command.Execute(null);
+            var nanoseconds = Stopwatch.GetElapsedTime(start).TotalNanoseconds;
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - initialBytes;
+            if (commandCalls != operations) throw new InvalidOperationException($"{library}/{scenario}: calls={commandCalls}");
+            return new(library, scenario, iteration, operations, nanoseconds / operations, (double)allocated / operations, commandCalls);
+        }
         using var state = new StateCase(library);
         if (scenario == "subscribe-current") state.Value = 7;
         long checksum = 0; long calls = 0;
@@ -88,7 +100,6 @@ internal static class Program
         if (scenario == "consumer-async-wait")
             subscription = state.Subscribe(value => { if (value != 0) pending = ConsumeAsync(value); });
         using var cleanup = subscription;
-        using var command = new CommandCase(library, () => calls++);
         checksum = 0; calls = 0;
         var beforeBytes = scenario == "consumer-async-wait" ? GC.GetTotalAllocatedBytes(true) : GC.GetAllocatedBytesForCurrentThread();
         var started = Stopwatch.GetTimestamp();
@@ -102,9 +113,6 @@ internal static class Program
                 break;
             case "notify-equal":
                 for (var i = 0; i < operations; i++) state.Value = 0;
-                break;
-            case "sync-command":
-                for (var i = 0; i < operations; i++) command.Command.Execute(null);
                 break;
             case "consumer-async-wait":
                 for (var i = 1; i <= operations; i++) { state.Value = i; await pending; }

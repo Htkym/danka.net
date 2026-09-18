@@ -129,6 +129,56 @@ public sealed class AdapterTests
         });
     }
 
+    [TestMethod]
+    public async Task DialogCompletionKeepsItsResultWhenCancellationArrivesBeforeContinuation()
+    {
+        await OnUi(async () =>
+        {
+            using var cancellation = new CancellationTokenSource();
+            var service = new ContentDialogService<int, int>(UnitTestApp.TestWindow.Root.XamlRoot, _ =>
+            {
+                var dialog = new ContentDialog { Title = "完了と取消の競合", CloseButtonText = "閉じる" };
+                dialog.Opened += (_, _) => dialog.Hide();
+                return dialog;
+            }, (_, _) => 42);
+            var held = new HeldContinuationContext();
+            var previous = SynchronizationContext.Current;
+            Task<DialogResult<int>> operation;
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(held);
+                operation = service.ShowAsync(1, cancellation.Token);
+            }
+            finally { SynchronizationContext.SetSynchronizationContext(previous); }
+            await held.Posted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            cancellation.Cancel();
+            held.Resume();
+            var result = await operation.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.AreEqual(DialogStatus.Completed, result.Status);
+            Assert.AreEqual(42, result.Value);
+        });
+    }
+
+    private sealed class HeldContinuationContext : SynchronizationContext
+    {
+        private readonly Queue<Action> _callbacks = new();
+        public TaskCompletionSource Posted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override void Post(SendOrPostCallback callback, object? state)
+        {
+            lock (_callbacks) _callbacks.Enqueue(() => callback(state));
+            Posted.TrySetResult();
+        }
+        public void Resume()
+        {
+            while (true)
+            {
+                Action callback;
+                lock (_callbacks) { if (!_callbacks.TryDequeue(out callback!)) return; }
+                callback();
+            }
+        }
+    }
+
     private static async Task OnUi(Func<Task> action)
     {
         var dispatcher = new DispatcherQueueDispatcher(UnitTestApp.TestWindow.DispatcherQueue);

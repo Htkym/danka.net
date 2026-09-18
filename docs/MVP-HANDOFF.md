@@ -1,13 +1,23 @@
 # v0.1 MVP 再開メモ
 
-goalはDanka.NETのv0.1 MVP全体。まず名称統一を実施し、その後も全MVPへ進める。途中の土台完成をgoal completeにしない。
+goalはDanka.NETのv0.1 MVP全体でactive。名称統一や基礎実装だけでcompleteにしない。現在HEAD/status/各agentは再開時に読み直す。
 
-現HEADは6027341、名称統一の未commit差分がある。solutionはdanka.net.slnx、project/namespaceはDanka.NET.*へ変更。Rootがmain worktree唯一のwriter。3 Explorerは読取り終了、うち安全/PDFの2名は公式技術調査へ継続割当。close APIはない。
+## 最新のユーザー判断
 
-単体baseline4→rename後4、Release build成功。WinUI native5成功、実アプリPID20052もUIA5項目と正常終了成功。docs/MVP-PLAN.mdが進捗正本。
+正式名Danka.NET。PDFはMIT/Apache 2.0/自作の範囲で選ぶ。QuestPDFは採用しない。別PCは不要で、同PCの隔離環境でexport/importと復旧の整合性を検証すればよい。寺院見本確認担当は未定。実データ/回復鍵はリポジトリや会話に入れない。
 
-基本・処理設計はconcept/v0.1/DankaNET_Development_Backlog.xlsxの中身（Markdown）。本当のExcelはconcept/DankaNET_Development_Backlog.xlsx。concept10ファイルは未追跡原本で変更しない。過去のdocs/verificationとbenchmarksは旧名称の実測証拠なので名前置換しない。
+## 進捗
 
-保護/PDF採用はP0 ADRで実証して固定する。別PC・寺院見本・利用者受入を匿名fixture成功で代替しない。利用主体/対象PC/別PC/確認担当をasync質問中。回答待ちで独立実装を止めない。
+- 名称統一f2a3827: solution=danka.net.slnx、projects/namespaces=Danka.NET.*。Rootのbuild/4単体/native5/UIA5項目/正常終了と独立review/verifyが成功。元WinUI package GUIDと過去raw証拠は保持。
+- Domain15b7153: 部分日付、参考年齢、検索キー、年忌、矩形/座標/UndoRedoの純粋ロジック。21試験成功。worktree D:/gitroot/danka.net-domain のchildは完了し、Rootがcommit/fast-forward統合した。namespaceはCommon/Dates/Text/Memorial/Mapsへ分割をRoot承認済み。
+- Root: SQLite3MC2.5.1の公式Windows x64 DLL/ライセンスを追加。実DB/WAL暗号化、EF FK/CHECK/Revision、BackupDatabaseの3試験成功。採用記録はADR-ENCRYPTED-SQLITE.md。鍵/素材/全体import/exportは後続。
 
-次: アプリの名称変更起動/操作確認、rename commitと独立確認、84ケースの実行台帳、Domainモデル/純粋ロジックと実暗号化DBのP0試作を別worktreeで並列実装。公共API/依存/共通設定はRootが固定して引き渡す。
+## 所有と根拠
+
+Rootはmain worktreeの唯一のwriter。child実装は別worktreeのみ。Domain子は終了。PDF MIT候補のResearcherはPDFsharp6.2.4/PdfPig0.1.9/AOSP Apacheフォントを提案した。Rootの採用検証待ち。固定revisionでreview/verifyを別agentへ依頼する。close APIがないためthreadを解放したとは報告しない。
+
+基本・処理設計の実体はconcept/v0.1/DankaNET_Development_Backlog.xlsx（Markdown）。本当のExcelはconcept/DankaNET_Development_Backlog.xlsx。concept10ファイルは未追跡原本で変更/add/deleteしない。開始時hashはartifacts/fleet-mvp/baseline.json、SHA256 79055F4F5B9AA03F19F7377F2EB428FA5CDD7C4B738F1F1AB348BDD2A5FDB86E。
+
+## 次
+
+鍵包装をMVP-PROTECTION-CONTRACT.mdの固定契約で別worktree実装。Rootは正規化DBの業務モデル/Application取引を進める。PDFは新しいライセンス条件で決定する。MVP-PLAN.md/ACCEPTANCE.mdへ部分成功と未実施を分けて追記し、各区切りで検証・独立review・commit/pushする。全体の保存/権限/UI/PDF/保全/通し受入は未完成。

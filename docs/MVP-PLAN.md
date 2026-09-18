@@ -4,6 +4,8 @@
 
 ## 根拠と範囲
 
+2026-09-19の追加指示を原資料より優先する。PDFライブラリはMIT・Apache 2.0・自作だけとし、利用主体や売上条件があるQuestPDF候補を取り下げる。別PCはないため、同PCの隔離環境でのデータexport/importと整合性検査で復旧受入を行う。寺院見本の確認担当は未定。実照合を実施済みとは記録しない。
+
 - 正本: concept/DankaNET_Development_Plan.md、concept/DankaNET_Development_Backlog.xlsx。
 - 詳細: concept/v0.1/DankaNET_v0.1_Data_Design.md、DankaNET_v0.1_Test_Spec.md。
 - 基本・処理設計の実体は concept/v0.1/DankaNET_Development_Backlog.xlsx。拡張子はxlsxだが内容はMarkdownの「Danka.NET v0.1 設計書」。原資料の名前・内容は改変しない。
@@ -18,11 +20,11 @@
 |---|---|---|
 | 名称統一 | solution/project/namespace/XAML/DI/scripts整合、既存試験と起動成功 | 完了、build/4単体/5実UI/起動・UIA5項目成功 |
 | P0-01 範囲固定 | 元要件・16作業・84ケースを対応付け | 独立調査と84ケース台帳作成済み |
-| P0-02 見本台帳 | 実見本と架空fixtureを区別、未提供を記録 | 最終受入情報を質問中。開発は架空データのみ |
+| P0-02 見本台帳 | 実見本と架空fixtureを区別、未提供を記録 | 寺院見本確認担当は未定。開発は架空データのみ |
 | P0-03 描画/PDF/文字 | 座標・PDF・字形・利用条件の試作とADR | 公式技術調査中 |
-| P0-04 保護/復旧/導入 | 実暗号化SQLite、WAL/素材、回復鍵、別PC・導入の試証 | 公式技術調査中 |
+| P0-04 保護/復旧/導入 | 実暗号化SQLite、WAL/素材、回復鍵、隔離import/export | 公式技術調査中 |
 | P0-05 着手判断 | 開発可能範囲と実データ不可条件を明示 | 既存設計と今回の指示により架空データ実装を進める。実データ受入は未判定 |
-| P1-01 四層/テスト | Domain/Application/Infrastructure/Presentation/WinUIの依存境界 | UI/Application基盤のみ既存。Domain/Infrastructure追加待ち |
+| P1-01 四層/テスト | Domain/Application/Infrastructure/Presentation/WinUIの依存境界 | Domain21試験成功、Infrastructureの実DB基礎3試験成功。業務統合は後続 |
 | P1-02 保存・保護 | 実DB制約、Revision、監査/OperationReceipt同時確定、認証・権限 | 未実装 |
 | P1-03 世帯・人物 | 原文、別名、検索、代表者・多対多、再読込 | 未実装 |
 | P1-04 過去帳 | 部分日付、法名、年齢、多世帯・関係者 | 未実装 |
@@ -32,7 +34,7 @@
 | P1-08 検索 | 名前/関係/区画から公開図、強調・一覧連動 | 未実装 |
 | P1-09 案内PDF | 公開・照合・背景承認、安全DTOと確定前再検査 | 未実装 |
 | P1-10 保全 | 一貫バックアップ、完全可搬形式、隔離検証・安全世代切替 | 未実装 |
-| P1-11 通し受入 | 84ケースの結果、Windows実機、見本、別PC復旧、限定試用 | 未実装・実見本/対象PCの提供待ち部分あり |
+| P1-11 通し受入 | 84ケースと追加指示、現在のWindows環境、隔離import/export、見本状況 | 未実装。別PCは不要、寺院見本担当は未定 |
 
 ## 固定する実装境界
 
@@ -48,3 +50,6 @@ DomainはUI/EF/PDFに依存しない。Applicationの要求はZendiatorを通し
 - 2026-09-19: 新goalをactiveで登録。予算指定なし。前のZen.MVVM goalとは分離。
 - 2026-09-19: Fleet Explorerをドメイン、安全/保存、地図/PDFの3領域へ並列割当。原資料を読み、84試験と不変条件を抽出。Rootが名称統一を実装。
 - 2026-09-19: 名称変更前4試験成功。変更後Release build errors0/warnings0、4試験成功。native5試験成功（MSTest衛星リソース由来のPRI警告3件、エラー0）。
+
+- 2026-09-19: 名称f2a3827の独立review/verify成功。Domain15b7153を統合、日付/検索/年忌/地図の純粋ロジック21試験成功。暗号化DB/WAL/EF制約/snapshot3試験成功。DB業務/UI/CSV/PDF/完全復旧は未完成。
+- 2026-09-19: PDFのMIT/Apache 2.0/自作制約、別PCからimport/exportへ受入変更、見本担当未定をユーザーが指定。QuestPDFは取り下げた。

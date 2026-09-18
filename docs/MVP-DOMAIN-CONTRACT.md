@@ -1,6 +1,6 @@
 # Domainの初回実装契約
 
-Rootが所有するAPI契約。namespaceはDanka.NET.Domain。依存は.NET標準のみ。既存conceptのv0.1 Data Design/基本処理設計/Test Specを意味の正本にする。新機能やDB/UI/PDF実装をここへ入れない。1 public type/enumにつき1ファイルを基本にする。
+Rootが所有するAPI契約。namespaceはDanka.NET.Domain配下のCommon、Dates、Text、Memorial、Mapsとする（Root承認済み）。依存は.NET標準のみ。既存conceptのv0.1 Data Design/基本処理設計/Test Specを意味の正本にする。新機能やDB/UI/PDF実装をここへ入れない。1 public type/enumにつき1ファイルを基本にする。
 
 ## 日付と検索
 

@@ -1,7 +1,9 @@
 <Solution>
   <Project Path="src/Danka.NET.Domain/Danka.NET.Domain.csproj" />
+  <Project Path="src/Danka.NET.Infrastructure/Danka.NET.Infrastructure.csproj" />
   <Project Path="src/Danka.NET.Application/Danka.NET.Application.csproj" />
   <Project Path="src/Danka.NET.Presentation/Danka.NET.Presentation.csproj" />
   <Project Path="tests/Danka.NET.Presentation.Tests/Danka.NET.Presentation.Tests.csproj" />
   <Project Path="tests/Danka.NET.Domain.Tests/Danka.NET.Domain.Tests.csproj" />
+  <Project Path="tests/Danka.NET.Infrastructure.Tests/Danka.NET.Infrastructure.Tests.csproj" />
 </Solution>

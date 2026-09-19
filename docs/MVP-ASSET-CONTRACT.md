@@ -1,0 +1,11 @@
+# 不変素材の保存契約
+
+Root所有。2026-09-19。Application.Storage.IAssetStoreとStoredAssetを保存ポートとする。Infrastructure.Storage.EncryptedAssetStoreのconstructorは(string assetsDirectory, DatasetKeys keys)。workspaceが作成した既存の素材ディレクトリだけを使い、共有鍵の寿命を所有しない。DB参照・目的・元のファイル名・画像変換・承認は別のApplication操作が担う。
+
+物理名はassetIdのN形式小文字と`.dasset`だけで、原名や外部から渡された相対パスを使わない。空GUIDを拒否する。assetsディレクトリまたは対象ファイルがreparse pointなら拒否する。最大64MiBの平文を既存AuthenticatedEnvelopeとAssetKeyで暗号化する。AADはUTF-8の`Danka.NET/asset/v1/{DatasetId:D}/{KeyId:D}/{AssetId:D}`。StoredAssetにはAESプロファイル、鍵ID、平文/保存長、両SHA-256を返す。暗号方式を自作しない。
+
+WriteAsyncは最初のawait前に入力を複製し、平文複製をfinallyでゼロ化する。独自のランダム一時名を同じディレクトリへCreateNewし、暗号文だけを書き、flushした後に上書きなしで最終名へ移す。取消・失敗時は自分で作った一時ファイルだけを削除する。既存の最終名は同じ内容でも上書きせず、ASSET_EXISTSのUseCaseExceptionを返す。成功直後の業務DB失敗では未参照素材が残り得るため、後続の参照検査で識別する。参照中か不明な素材の自動削除APIは設けない。
+
+ReadAsyncは上限とStoredAssetの形式、プロファイル、鍵IDを検査し、保存長/SHA、AAD認証、平文長/SHAを全て検証してから平文を返す。失敗時の復号済み平文はゼロ化する。読取りのTOCTOUを避けるため同じハンドルで長さ・内容を読む。誤鍵・混在ID・欠落・改変・長さ違いを安全なUseCaseExceptionで拒否し、内部パスや平文をエラーへ出さない。正常に返した平文の寿命は呼出側の責任。
+
+業務側は素材の最終配置を終えてからDB参照を確定する。バックアップや可搬出力は参照済み全素材を含める。画像再符号化・隠れたRGB/alpha除去・承認検査と、障害時のDB参照試験は後続であり、このbyte保存だけでPDF背景の安全性や全MVPの保全を満たしたとはしない。

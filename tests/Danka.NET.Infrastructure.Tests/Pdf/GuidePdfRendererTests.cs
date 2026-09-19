@@ -13,6 +13,23 @@ public sealed class GuidePdfRendererTests
 {
     private const string PrivatePngText = "PRIVATE_PNG_TEXT_CHUNK_FIXTURE";
 
+    [Fact, Trait("Acceptance", "T-PDF-01")]
+    public void DestinationHighlightIsAboveOverlappingOrdinaryShapes()
+    {
+        var selected = Guid.NewGuid();
+        var guide = new VisitorGuide(100, 80,
+            [new(selected, new MapRectangle(20, 20, 30, 20)), new(Guid.NewGuid(), new MapRectangle(0, 0, 100, 80))], selected);
+        var bytes = new GuidePdfRenderer().Render(guide);
+        File.WriteAllBytes(Path.Combine(CreateArtifactDirectory(), "visitor-guide-overlap.pdf"), bytes);
+        using var document = PdfDocument.Open(bytes);
+        var paths = document.GetPage(1).Paths;
+        var final = paths.Last(path => path.IsStroked);
+        Assert.NotNull(final.StrokeColor);
+        var color = final.StrokeColor.ToRGBValues();
+        Assert.Equal(1, color.r); Assert.Equal(0, color.g); Assert.Equal(0, color.b);
+        Assert.Single(paths, path => path.IsStroked && path.StrokeColor?.ToRGBValues() == (1d, 0d, 0d));
+    }
+
     [Fact, Trait("Acceptance", "T-PDF-01"), Trait("Acceptance", "T-PDF-04"), Trait("Acceptance", "T-PDF-05")]
     public void RendersOneLandscapeA4PageWithOnlyFixedTextAndSafeMetadata()
     {

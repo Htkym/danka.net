@@ -25,7 +25,7 @@
 | T-AUTH-06 | Application＋出力統合 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-AUTH-07 | 保護構成確認 | 未実施 | 未実施 | 未登録 |
 | T-AUTH-08 | 自動保存統合 | 未実施 | 未実施 | 未登録 |
-| T-LED-01 | Domain＋DB＋UI | 未実施 | 未実施 | 未登録 |
+| T-LED-01 | Domain＋DB＋UI | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-LED-02 | 検索統合 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-LED-03 | 文字往復＋目視 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-LED-04 | Domain＋DB | 未実施 | 未実施 | 未登録 |
@@ -65,11 +65,11 @@
 | T-MAP-11 | DB＋障害注入 | 未実施 | 未実施 | 未登録 |
 | T-MAP-12 | Application＋業務確認 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-MAP-13 | UI＋性能測定 | 未実施 | 未実施 | 未登録 |
-| T-PDF-01 | Application＋出力 | 未実施 | 未実施 | 未登録 |
+| T-PDF-01 | Application＋出力 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-PDF-02 | 出力構造＋画像確認 | 未実施 | 未実施 | 未登録 |
 | T-PDF-03 | Application＋画像確認 | 未実施 | 未実施 | 未登録 |
-| T-PDF-04 | PDF構造解析＋目視 | 未実施 | 未実施 | 未登録 |
-| T-PDF-05 | 出力＋字形目視 | 未実施 | 未実施 | 未登録 |
+| T-PDF-04 | PDF構造解析＋目視 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
+| T-PDF-05 | 出力＋字形目視 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-PDF-06 | 障害注入＋出力 | 未実施 | 未実施 | 未登録 |
 | T-PDF-07 | 業務＋紙確認 | 未実施 | 未実施 | 未登録 |
 | T-SAFE-01 | 保護統合 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |

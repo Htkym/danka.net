@@ -1,0 +1,13 @@
+# 業務保存の共通処理
+
+2026-09-19。Applicationのinternal WorkspaceExecutorを業務操作の保存境界とする。画面からRoleや最新UserAccessを受け取らない。AuthenticationSessionからleaseを取得し、SQLiteの同一取引がDBの利用者を読み直して入口と確定前に検査する。BEGIN IMMEDIATEは読取り前にwriterを予約し、別の役割更新や同じOperationIdの書込みと直列化する。確定時はSessionのlock内で短い同期SaveChanges/commitを行う。
+
+既知の要求DTOを最初のawaitより前にJSONで複製し、SHA-256の要求digestを計算する。原文のUTF-16は複製より先に検査する。キー・パスワードを含むDTOをこの経路へ渡さない。資格情報変更は専用の要求照合方法が必要で、まだ実装していない。
+
+同じOperationId・操作者・操作種類・digestの場合は、後の更新でRevisionが進んでいても元の結果を返す。一つでも異なれば拒否する。業務変更・監査・OperationReceipt・ContentChangeSequenceを一つの取引で確定し、例外・取消時は全てrollbackする。空の監査では確定できない。DTOの処理結果は保存対象のID・Revision・変更連番を含み、個人情報を受領証へ複製しない。
+
+世帯は登録、編集、検索、単体取得、管理者による理由付き論理削除・復元を実装した。原文字列と検索キーを分離し、検索は最大100件ずつ取得する。地区・区分・代表者は有効な参照を検査する。代表者に必要な世帯リンクは同じ取引で追加する。有効な人物・故人・墓所の関連が残る世帯の削除は止める。無変更の再保存でも返却RevisionとDBのRevisionを一致させる。
+
+現時点の一覧は世帯名・読み・地区・区分だけを検索する。人物の旧姓・別名・世帯横断検索、人物/故人のCRUD、Zendiator handler、実workspace/DI、UIは後続。短い一覧取得も同じ取引factoryを使うためwriter予約を持つ。長い帳票はこの経路へ追加せず、必要時に読取りsnapshotを分ける。
+
+実暗号化DBの11件で原文往復、再送、別内容/別操作者の拒否、古いRevision、代表者リンク、削除/復元、役割拒否、監査失敗rollback、取得待ち中の権限変更、ロック取消、監査欠落、提出後の入力変更を検査した。UIの入力保持・ロック画面・保存成功表示はまだ検証していない。

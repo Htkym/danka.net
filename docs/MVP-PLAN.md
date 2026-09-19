@@ -66,3 +66,5 @@ Domainレビューの3件を019985dで修正し、24試験成功。鍵包装1b70
 - 2026-09-19: 原資料concept10ファイルのSHA256が開始時と一致することを再確認（変更0）。
 
 2026-09-19: PDFsharpによる固定A4案内PDFを統合。固定日本語、実埋込みfont、PNGメタデータ除去、座標端を試験し、Windows標準PDF描画の画像で確認した。PDF出力の業務権限・素材承認・公開版選択は未接続。認証の通知例外隔離・確定検査のinternal化を追加し、solution74件成功。最新UserAccessをDBの同一取引から取得する業務実行器は次の実装対象。
+
+2026-09-19: Applicationの共通WorkspaceExecutorと実SQLite取引、世帯の登録/編集/検索/削除/復元を追加。MVP-TRANSACTIONS.mdを参照。取引・世帯11件、PDFの重なり1件、CSV安全化5件を追加しsolution91件成功（artifacts/fleet-mvp/household-integrated.log）。PDFの選択区画を最後に描く修正をWindows.Data.Pdfの実画像でも確認した。世帯の人物別名検索とUI接続、その他業務の統合は未完成。

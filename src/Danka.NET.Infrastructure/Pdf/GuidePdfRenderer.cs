@@ -52,7 +52,8 @@ public sealed class GuidePdfRenderer : IGuidePdfRenderer
 
             cancellationToken.ThrowIfCancellationRequested();
             DrawBackground(graphics, snapshot.Background, map, scale);
-            foreach (var shape in snapshot.Shapes)
+            // Draw the destination last so overlapping ordinary shapes cannot hide its highlight.
+            foreach (var shape in snapshot.Shapes.OrderBy(shape => shape.Id == snapshot.SelectedShapeId))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var bounds = shape.Bounds;

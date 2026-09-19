@@ -1,0 +1,142 @@
+using Danka.NET.Application.Common;
+using Danka.NET.Application.Ledger;
+using Danka.NET.Domain.Records;
+using Microsoft.EntityFrameworkCore;
+
+namespace Danka.NET.Infrastructure.Tests.Storage;
+
+public sealed class HouseholdServiceTests : IDisposable
+{
+    private readonly WorkspaceFixture fixture = new();
+    private HouseholdService Service => new(fixture.Transactions, fixture.Session, fixture.Clock);
+
+    [Fact, Trait("Acceptance", "T-LED-01"), Trait("Acceptance", "T-LED-03"), Trait("Acceptance", "T-ARC-03")]
+    public async Task SaveSearchAndUpdatePreserveRawUnicodeAndRejectStaleRevisions()
+    {
+        await fixture.SignInAsync("editor");
+        var service = Service;
+        var original = new HouseholdInput("  辻\U000E0100家𠮷  ", "やまだ", AddressRaw: "一丁目\r\n二番", NoteRaw: "=記録");
+        var create = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, original);
+        var saved = await service.SaveAsync(create);
+        Assert.Equal(1, saved.Revision);
+        var found = Assert.Single(await service.SearchAsync("ﾔﾏﾀﾞ"));
+        Assert.Equal(original, found.Input);
+        var edit = create with { OperationId = Guid.NewGuid(), ExpectedRevision = 1, Reason = "架空の訂正理由", Input = original with { PhoneRaw = "00-0000-0000" } };
+        var updated = await service.SaveAsync(edit);
+        Assert.Equal(2, updated.Revision);
+        Assert.Equal("CONFLICT", (await Assert.ThrowsAsync<UseCaseException>(() => service.SaveAsync(edit with { OperationId = Guid.NewGuid() }).AsTask())).Code);
+        // A retry returns the original result even after a later successful edit.
+        Assert.Equal(saved, await service.SaveAsync(create));
+        Assert.Equal(updated.Revision, (await service.GetAsync(create.HouseholdId))!.Revision);
+        using var db = fixture.Database.OpenContext();
+        Assert.Equal(2, db.Set<AuditEvent>().Count());
+        Assert.Equal(2, db.Set<OperationReceipt>().Count());
+        Assert.Equal(2, db.Set<DatasetMetadata>().Single().ContentChangeSequence);
+        Assert.All(db.Set<AuditEvent>(), audit => Assert.Equal(fixture.EditorId, audit.ActorUserId));
+    }
+
+    [Fact, Trait("Acceptance", "T-ARC-03")]
+    public async Task ConcurrentRetriesCommitOneBusinessChangeAndRejectMismatchedRequestsOrActors()
+    {
+        await fixture.SignInAsync();
+        var service = Service;
+        var request = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, new("架空世帯"));
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tasks = Enumerable.Range(0, 4).Select(_ => Task.Run(async () => { await start.Task; return await service.SaveAsync(request); })).ToArray();
+        start.SetResult();
+        var results = await Task.WhenAll(tasks);
+        Assert.All(results, result => Assert.Equal(results[0], result));
+        Assert.Equal("OPERATION_MISMATCH", (await Assert.ThrowsAsync<UseCaseException>(() => service.SaveAsync(request with { Input = new("別の架空世帯") }).AsTask())).Code);
+        await fixture.SignInAsync("editor");
+        Assert.Equal("OPERATION_MISMATCH", (await Assert.ThrowsAsync<UseCaseException>(() => service.SaveAsync(request).AsTask())).Code);
+        using var db = fixture.Database.OpenContext();
+        Assert.Single(db.Set<Household>()); Assert.Single(db.Set<AuditEvent>()); Assert.Single(db.Set<OperationReceipt>());
+        Assert.Equal(1, db.Set<DatasetMetadata>().Single().ContentChangeSequence);
+    }
+
+    [Fact, Trait("Acceptance", "T-LED-01")]
+    public async Task NoOpUpdateStillReturnsTheActualCommittedRevision()
+    {
+        await fixture.SignInAsync();
+        var service = Service;
+        var create = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, new("架空世帯"));
+        await service.SaveAsync(create);
+        var update = await service.SaveAsync(create with { OperationId = Guid.NewGuid(), ExpectedRevision = 1, Reason = "内容確認" });
+        Assert.Equal(2, update.Revision);
+        Assert.Equal(update.Revision, (await service.GetAsync(create.HouseholdId))!.Revision);
+    }
+
+    [Fact, Trait("Acceptance", "T-LED-01"), Trait("Acceptance", "T-LED-10")]
+    public async Task RepresentativeLinkIsSavedAtomicallyAndPreventsUnconditionalDeletion()
+    {
+        await fixture.SignInAsync();
+        var personId = Guid.NewGuid();
+        using (var db = fixture.Database.OpenContext())
+        {
+            db.Add(new Person { Id = personId, NameRaw = "架空代表者", SearchKey = "架空代表者" });
+            db.SaveChanges();
+        }
+        var service = Service;
+        var create = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, new("架空世帯", RepresentativePersonId: personId));
+        await service.SaveAsync(create);
+        using (var db = fixture.Database.OpenContext())
+        {
+            Assert.Equal(personId, db.Set<Household>().Single().RepresentativePersonId);
+            Assert.Equal(personId, db.Set<PersonHouseholdLink>().Single().PersonId);
+            Assert.Equal(2, db.Set<AuditEvent>().Count());
+            Assert.Equal(1, db.Set<DatasetMetadata>().Single().ContentChangeSequence);
+        }
+        Assert.Equal("HAS_DEPENDENCIES", (await Assert.ThrowsAsync<UseCaseException>(() => service.SetDeletedAsync(new(Guid.NewGuid(), create.HouseholdId, 1, true, "試験削除")).AsTask())).Code);
+        Assert.Equal("REFERENCE_INVALID", (await Assert.ThrowsAsync<UseCaseException>(() => service.SaveAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, new("架空世帯", DistrictId: Guid.NewGuid()))).AsTask())).Code);
+    }
+
+    [Fact, Trait("Acceptance", "T-LED-10"), Trait("Acceptance", "T-AUTH-01")]
+    public async Task AdministratorCanDeleteAndRestoreAnIndependentHouseholdAndViewerCannotWrite()
+    {
+        await fixture.SignInAsync();
+        var service = Service;
+        var id = Guid.NewGuid();
+        await service.SaveAsync(new(Guid.NewGuid(), id, 0, new("架空世帯")));
+        await fixture.SignInAsync("editor");
+        Assert.Equal("ACCESS_DENIED", (await Assert.ThrowsAsync<UseCaseException>(() => service.SetDeletedAsync(new(Guid.NewGuid(), id, 1, true, "架空理由")).AsTask())).Code);
+        await fixture.SignInAsync();
+        var deleted = await service.SetDeletedAsync(new(Guid.NewGuid(), id, 1, true, "誤登録"));
+        Assert.Null(await service.GetAsync(id)); Assert.Empty(await service.SearchAsync());
+        Assert.Equal("誤登録", Assert.Single(await service.SearchAsync(deleted: true)).DeleteReason);
+        var restored = await service.SetDeletedAsync(new(Guid.NewGuid(), id, deleted.Revision, false, "削除の訂正"));
+        Assert.Equal(3, restored.Revision); Assert.False((await service.GetAsync(id))!.IsDeleted);
+        await fixture.SignInAsync("viewer");
+        Assert.Single(await service.SearchAsync());
+        Assert.Equal("ACCESS_DENIED", (await Assert.ThrowsAsync<UseCaseException>(() => service.SaveAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, new("拒否される入力"))).AsTask())).Code);
+        await Assert.ThrowsAsync<UseCaseException>(() => service.SearchAsync(deleted: true).AsTask());
+    }
+
+    [Fact, Trait("Acceptance", "T-ARC-03")]
+    public async Task AuditFailureRollsBackBusinessReceiptAndSequenceAndTheRequestCanBeRetried()
+    {
+        await fixture.SignInAsync();
+        using (var db = fixture.Database.OpenContext())
+            db.Database.ExecuteSqlRaw("CREATE TRIGGER FixtureAuditFailure BEFORE INSERT ON AuditEvent BEGIN SELECT RAISE(ABORT, 'fixture audit failure'); END;");
+        var service = Service;
+        var request = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, new("架空世帯"));
+        Assert.Equal("CONSTRAINT_FAILED", (await Assert.ThrowsAsync<UseCaseException>(() => service.SaveAsync(request).AsTask())).Code);
+        using (var db = fixture.Database.OpenContext())
+        {
+            Assert.Empty(db.Set<Household>()); Assert.Empty(db.Set<OperationReceipt>()); Assert.Empty(db.Set<AuditEvent>());
+            Assert.Equal(0, db.Set<DatasetMetadata>().Single().ContentChangeSequence);
+            db.Database.ExecuteSqlRaw("DROP TRIGGER FixtureAuditFailure;");
+        }
+        Assert.Equal(1, (await service.SaveAsync(request)).Revision);
+    }
+
+    [Fact, Trait("Acceptance", "T-LED-03")]
+    public async Task InvalidUtf16IsRejectedBeforeJsonCanReplaceTheOriginalText()
+    {
+        await fixture.SignInAsync();
+        await Assert.ThrowsAsync<UseCaseException>(() => Service.SaveAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, new("架空世帯", NoteRaw: "\ud800"))).AsTask());
+        using var db = fixture.Database.OpenContext();
+        Assert.Empty(db.Set<Household>()); Assert.Empty(db.Set<OperationReceipt>());
+    }
+
+    public void Dispose() => fixture.Dispose();
+}

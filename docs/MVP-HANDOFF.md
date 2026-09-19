@@ -35,3 +35,5 @@ mainの原concept10ファイルは2026-09-19の再hashで変更0。追加の別P
 2026-09-19追記: PDF実装を0721583で統合。Rootが入口文字のbaseline配置を矩形TopLeftへ修正し、四隅の文字境界をPdfPigで検査。Windows.Data.Pdfで通常/右上入口の画像を実際に生成・目視確認した（artifacts/fleet-mvp/visitor-guide-native-final.png、visitor-guide-edge-native.png）。認証のCommitはinternal化し、通知callback例外を隔離。並列gatewayの失敗回数試験を追加し、solution74件成功・警告0（artifacts/fleet-mvp/auth-review-repro.log）。認証取引の共通実行器を次に実装し、DBの同一取引から最新の権限を取得する。UI/業務CRUD/素材保全/全体export/importは引き続き未完成。
 
 ホストのget_goalは現時点でpausedを返した。過去のactive表記は現在のツール状態を示さない。ゴール自体は全MVPで未完了。再開状態はホスト側で管理され、update_goalではactiveへ変更できない。ユーザーの最新の条件指定に従って実装作業を継続している。
+
+2026-09-19: CSV子revision2を71aec0bで統合（SafeCsvWriter、5件）。RootはWorkspaceExecutor/SqliteWorkspaceTransactionFactory/HouseholdServiceと11件の実DB試験を実装。PDF独立reviewの重なり指摘を選択区画の最終描画で修正し1件追加。solution91件成功・警告0。MVP-TRANSACTIONS.mdに保存境界と未実装を記録。新規追加のAcceptance属性を元試験仕様と照合して修正した。次は固定commitの独立review/verify、実workspaceの初期化/開く/DI、素材保存と業務画面。全MVPは未完了。

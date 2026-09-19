@@ -1,0 +1,55 @@
+using Danka.NET.Application.Common;
+using Danka.NET.Application.Ledger;
+using Danka.NET.Application.Security;
+using Danka.NET.Application.Storage;
+using Danka.NET.Domain.Records;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+
+namespace Danka.NET.Infrastructure.Storage;
+
+internal sealed class SqliteWorkspaceTransaction(DankaDbContext db, IDbContextTransaction transaction, DatasetMetadata metadata) : IWorkspaceTransaction
+{
+    private bool committed;
+    public long ContentChangeSequence => metadata.ContentChangeSequence;
+    public IHouseholdRepository Households { get; } = new SqliteHouseholdRepository(db);
+
+    public async ValueTask<UserAccess?> ReadUserAccessAsync(Guid userId, CancellationToken cancellationToken) =>
+        await db.Set<AppUser>().AsNoTracking().Where(value => value.Id == userId)
+            .Select(value => new UserAccess(value.Id, value.DisplayNameRaw, value.Role, value.Status, value.SecurityVersion))
+            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+
+    public async ValueTask<OperationReceipt?> FindReceiptAsync(Guid operationId, CancellationToken cancellationToken) =>
+        await db.Set<OperationReceipt>().AsNoTracking().SingleOrDefaultAsync(value => value.OperationId == operationId, cancellationToken).ConfigureAwait(false);
+
+    public void Commit(OperationReceipt receipt, IReadOnlyList<AuditEvent> audits, CancellationToken cancellationToken)
+    {
+        if (committed || audits.Count == 0) throw new InvalidOperationException("An active audited transaction is required.");
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            metadata.ContentChangeSequence = checked(metadata.ContentChangeSequence + 1);
+            db.AddRange(audits);
+            db.Add(receipt);
+            db.SaveChanges();
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            committed = true;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new UseCaseException("CONFLICT", "保存先の内容が変更されています。入力を保持したまま最新の内容を確認してください。");
+        }
+        catch (DbUpdateException error) when (error.InnerException is SqliteException { SqliteErrorCode: 19 })
+        {
+            throw new UseCaseException("CONSTRAINT_FAILED", "関連する記録または入力の整合性を確認してください。変更は保存されていません。");
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await transaction.DisposeAsync().ConfigureAwait(false); }
+        finally { await db.DisposeAsync().ConfigureAwait(false); }
+    }
+}

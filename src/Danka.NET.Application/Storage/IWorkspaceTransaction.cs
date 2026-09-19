@@ -1,0 +1,15 @@
+using Danka.NET.Application.Ledger;
+using Danka.NET.Application.Security;
+using Danka.NET.Domain.Records;
+
+namespace Danka.NET.Application.Storage;
+
+/// <summary>One database transaction; repositories share its connection and tracked changes.</summary>
+public interface IWorkspaceTransaction : IAsyncDisposable
+{
+    long ContentChangeSequence { get; }
+    IHouseholdRepository Households { get; }
+    ValueTask<UserAccess?> ReadUserAccessAsync(Guid userId, CancellationToken cancellationToken);
+    ValueTask<OperationReceipt?> FindReceiptAsync(Guid operationId, CancellationToken cancellationToken);
+    void Commit(OperationReceipt receipt, IReadOnlyList<AuditEvent> audits, CancellationToken cancellationToken);
+}

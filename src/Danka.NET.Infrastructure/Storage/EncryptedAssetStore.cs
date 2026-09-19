@@ -12,11 +12,16 @@ public sealed class EncryptedAssetStore : IAssetStore
     private const int MaxPlaintextLength = AuthenticatedEnvelope.MaxPlaintextLength;
     private readonly string directory;
     private readonly DatasetKeys keys;
+    private readonly Action<string, string> promote;
 
-    public EncryptedAssetStore(string assetsDirectory, DatasetKeys keys)
+    public EncryptedAssetStore(string assetsDirectory, DatasetKeys keys) : this(assetsDirectory, keys, static (source, target) => File.Move(source, target, overwrite: false)) { }
+
+    // The internal seam lets failure tests deterministically fail after a real temporary file has been flushed.
+    internal EncryptedAssetStore(string assetsDirectory, DatasetKeys keys, Action<string, string> promote)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(assetsDirectory);
         this.keys = keys ?? throw new ArgumentNullException(nameof(keys));
+        this.promote = promote;
         directory = Path.GetFullPath(assetsDirectory);
         EnsureDirectory();
     }
@@ -51,7 +56,7 @@ public sealed class EncryptedAssetStore : IAssetStore
                     stream.Flush(flushToDisk: true);
                 }
                 cancellationToken.ThrowIfCancellationRequested();
-                try { File.Move(temporaryPath, finalPath, overwrite: false); }
+                try { promote(temporaryPath, finalPath); }
                 catch (IOException) when (PathExists(finalPath)) { throw new UseCaseException("ASSET_EXISTS", "この素材はすでに保存されています。"); }
                 temporaryPath = null;
                 return new StoredAsset(assetId, keys.KeyId, AuthenticatedEnvelope.Profile, snapshot.Length, encrypted.Length,
@@ -145,7 +150,7 @@ public sealed class EncryptedAssetStore : IAssetStore
 
     private static bool IsSha256(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
 
-    private static bool HashesMatch(byte[] value, string expected) => Convert.ToHexString(SHA256.HashData(value)).Equals(expected, StringComparison.Ordinal);
+    private static bool HashesMatch(byte[] value, string expected) => Convert.ToHexString(SHA256.HashData(value)).Equals(expected, StringComparison.OrdinalIgnoreCase);
 
     private static void TryDeleteTemporary(string path)
     {

@@ -1,0 +1,73 @@
+{
+  "Phase": "after",
+  "Timestamp": "2026-09-19T09:03:13.0142910+09:00",
+  "Head": "49949dc65efe0140c3c6f83d8257969ba547815d",
+  "GitStatus": null,
+  "TrackedFileHashCount": 255,
+  "ChangedTrackedFiles": [],
+  "MissingTrackedFiles": [],
+  "Trx": [
+    {
+      "Path": "D:\\gitroot\\danka.net-verification\\artifacts\\verify-transactions\\trx\\h_tky_MY_OMNI_2026-09-19_09_02_13_net10.0.trx",
+      "Total": 24,
+      "Executed": 24,
+      "Passed": 24,
+      "Failed": 0,
+      "NotExecuted": 0,
+      "SHA256": "301103513C820949807508CAD5BAC02208F1FD776C5D0B802FAC0A2DD67E8518"
+    },
+    {
+      "Path": "D:\\gitroot\\danka.net-verification\\artifacts\\verify-transactions\\trx\\h_tky_MY_OMNI_2026-09-19_09_02_16_net10.0.trx",
+      "Total": 19,
+      "Executed": 19,
+      "Passed": 19,
+      "Failed": 0,
+      "NotExecuted": 0,
+      "SHA256": "E0D52779ED1F53B226909B5AE6C1D877389C11EF652DA20B45CCD97F1BEBB9DA"
+    },
+    {
+      "Path": "D:\\gitroot\\danka.net-verification\\artifacts\\verify-transactions\\trx\\h_tky_MY_OMNI_2026-09-19_09_02_20_net10.0.trx",
+      "Total": 4,
+      "Executed": 4,
+      "Passed": 4,
+      "Failed": 0,
+      "NotExecuted": 0,
+      "SHA256": "B8DFF4F42ACA800864176D9F9E8C6472AAA825A78984A868B64A0990F2FBEC6B"
+    },
+    {
+      "Path": "D:\\gitroot\\danka.net-verification\\artifacts\\verify-transactions\\trx\\h_tky_MY_OMNI_2026-09-19_09_02_20_net10.0[1].trx",
+      "Total": 44,
+      "Executed": 44,
+      "Passed": 44,
+      "Failed": 0,
+      "NotExecuted": 0,
+      "SHA256": "5A73CAF03F18EABF1949CCB9C062F13746F847EDC6260158A6477514C93C1446"
+    }
+  ],
+  "Logs": [
+    {
+      "Path": "D:\\gitroot\\danka.net-verification\\artifacts\\verify-transactions\\solution-build.log",
+      "SHA256": "F3574872BC11C70B9813774586F5D96734C24EBD95C06876E4BBD65851EDB0CA"
+    },
+    {
+      "Path": "D:\\gitroot\\danka.net-verification\\artifacts\\verify-transactions\\solution-tests.log",
+      "SHA256": "F6CED74EB4DE2AD915E95F795755CD9D49008CFEACC75C0B8F1CA826246ACCEA"
+    }
+  ],
+  "RunningDotnet": [
+    2256,
+    7508,
+    7836,
+    11572,
+    18756,
+    27264,
+    29076,
+    32516,
+    40620,
+    41308,
+    50108,
+    51692,
+    54924,
+    55860
+  ]
+}

@@ -1,0 +1,11 @@
+# 保存先の初期化と再読込
+
+2026-09-19。WorkspaceBootstrapは選択済みのローカル空フォルダーにだけ新規データセットを作る。明示的な新規操作なしにDBを生成しない。既存のworkspaceでは鍵・schema・DBを修復や上書きで置換しない。UNC/ネットワークドライブとパス内のreparse pointを拒否する。
+
+`workspace.lock`を排他的に開き、WorkspaceHandleが終了まで所有する。二つ目のopenは拒否する。世代フォルダー内にdataset.db、keyring.json、generation.json、assetsを置く。暗号化DBに管理者、寺院設定、保護設定、案内様式設定、作成監査を保存し、DBの検査を終えた後だけworkspace.jsonのpointerを新規確定する。鍵と回復コードの平文をファイルやログに出さない。回復コードは作成結果から一度利用者へ提示する。
+
+初期化に失敗した途中世代は自動的に開かず、その場で自動削除・再初期化もしない。利用者の既存ファイルを消すcleanupは行わない。復旧による既存世代の差替えはまだ未実装で、workspace.jsonに既存値がある時の切替をこの初期化処理で代用しない。
+
+再読込はpointerと世代/鍵束のID・版・暗号方式、現在Windows利用者の鍵包装、DB内DatasetId、schema version、全schema、integrity_check、FK、有効な管理者、必須設定を検査する。schemaはアプリの信頼済みモデルからデータなしのmemory DBで生成した表・索引定義と比較する。取込んだDDLやSQLを実行しない。未対応DBの自動migrationは行わない。
+
+WorkspaceHandleの鍵とファイルlockは、その保存先で開始した全処理が終了した後に破棄する。DI/画面へのライフサイクル接続は次の実装対象。bootstrapの7試験で作成/閉じる/開く、同じIDと原文、鍵包装の回復経路、排他lock、既存ファイル非上書き、欠落/版不一致/余分なtrigger/欠落table/破損鍵の拒否を検査した。全体import/export、素材込みの復旧、画面操作を成功扱いにはしない。

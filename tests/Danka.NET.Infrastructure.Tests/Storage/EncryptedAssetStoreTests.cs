@@ -85,16 +85,15 @@ public sealed class EncryptedAssetStoreTests : IDisposable
     {
         var id = Guid.NewGuid();
         var finalPath = AssetPath(id);
-        using var created = new FileSystemWatcher(directory, ".tmp-*.dasset") { EnableRaisingEvents = true };
-        var finalCreated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        created.Created += (_, _) =>
+        var failing = new EncryptedAssetStore(directory, keys, (temporary, target) =>
         {
-            try { File.WriteAllBytes(finalPath, [1]); finalCreated.TrySetResult(); }
-            catch (Exception exception) { finalCreated.TrySetException(exception); }
-        };
-        var failure = await Assert.ThrowsAsync<UseCaseException>(async () => await store.WriteAsync(id, new byte[8 * 1024 * 1024]));
-        await finalCreated.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(File.Exists(temporary));
+            File.WriteAllBytes(target, [1]);
+            File.Move(temporary, target, overwrite: false);
+        });
+        var failure = await Assert.ThrowsAsync<UseCaseException>(async () => await failing.WriteAsync(id, "fixture"u8.ToArray()));
         Assert.Equal("ASSET_EXISTS", failure.Code);
+        Assert.Equal(new byte[] { 1 }, File.ReadAllBytes(finalPath));
         Assert.Empty(Directory.EnumerateFiles(directory, ".tmp-*.dasset"));
         File.Delete(finalPath);
 

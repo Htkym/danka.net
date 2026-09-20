@@ -113,7 +113,7 @@ public sealed class WorkspaceBootstrapTests : IDisposable
     {
         var created = await bootstrap.CreateAsync(root, Setup);
         using (var db = created.Workspace.Database.OpenContext())
-            db.Database.ExecuteSqlRaw("CREATE TRIGGER UnexpectedFixtureTrigger AFTER INSERT ON Household BEGIN SELECT 1; END;");
+            db.Database.ExecuteSqlRaw("CREATE TRIGGER sqliteXUnexpectedFixtureTrigger AFTER INSERT ON Household BEGIN SELECT 1; END;");
         created.Workspace.Dispose();
         Assert.Equal("SCHEMA_UNSUPPORTED", (await Assert.ThrowsAsync<UseCaseException>(() => bootstrap.OpenAsync(root).AsTask())).Code);
         var ringPath = Path.Combine(created.Workspace.GenerationDirectory, "keyring.json");
@@ -121,7 +121,7 @@ public sealed class WorkspaceBootstrapTests : IDisposable
         using (var keys = KeyProtection.UnlockLocal(ring))
         using (var db = new EncryptedDatasetDatabase(Path.Combine(created.Workspace.GenerationDirectory, "dataset.db"), keys).OpenContext())
         {
-            db.Database.ExecuteSqlRaw("DROP TRIGGER UnexpectedFixtureTrigger; DROP TABLE MaintenanceRun;");
+            db.Database.ExecuteSqlRaw("DROP TRIGGER sqliteXUnexpectedFixtureTrigger; DROP TABLE MaintenanceRun;");
         }
         Assert.Equal("SCHEMA_UNSUPPORTED", (await Assert.ThrowsAsync<UseCaseException>(() => bootstrap.OpenAsync(root).AsTask())).Code);
     }
@@ -148,6 +148,33 @@ public sealed class WorkspaceBootstrapTests : IDisposable
         using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => bootstrap.CreateAsync(root, Setup, cancellation.Token).AsTask());
         Assert.Empty(Directory.EnumerateFileSystemEntries(root));
+    }
+
+    [Fact, Trait("Acceptance", "T-SAFE-11")]
+    public async Task RecoveryKeyMismatchAndInvalidWrappedKeyFormatsFailWithSafeErrors()
+    {
+        var created = await bootstrap.CreateAsync(root, Setup);
+        var generation = created.Workspace.GenerationDirectory;
+        using (var db = created.Workspace.Database.OpenContext())
+        {
+            db.Set<ProtectionSettings>().Single().RecoveryKeyId = Guid.NewGuid();
+            db.SaveChanges();
+        }
+        created.Workspace.Dispose();
+        Assert.Equal("WORKSPACE_INVALID", (await Assert.ThrowsAsync<UseCaseException>(() => bootstrap.OpenAsync(root).AsTask())).Code);
+        var ringPath = Path.Combine(generation, "keyring.json");
+        var ring = JsonSerializer.Deserialize<WrappedKeyRing>(await File.ReadAllTextAsync(ringPath))!;
+        using (var keys = KeyProtection.UnlockLocal(ring))
+        using (var db = new EncryptedDatasetDatabase(Path.Combine(generation, "dataset.db"), keys).OpenContext())
+        {
+            db.Set<ProtectionSettings>().Single().RecoveryKeyId = ring.KeyId;
+            db.SaveChanges();
+        }
+        foreach (var invalid in new[] { ring with { Version = 2 }, ring with { LocalProtectedPayload = [] } })
+        {
+            await File.WriteAllTextAsync(ringPath, JsonSerializer.Serialize(invalid));
+            Assert.Equal("WORKSPACE_INVALID", (await Assert.ThrowsAsync<UseCaseException>(() => bootstrap.OpenAsync(root).AsTask())).Code);
+        }
     }
 
     private async Task<string[]> SnapshotAsync()

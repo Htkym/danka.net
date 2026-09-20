@@ -1,4 +1,5 @@
 using Danka.NET.Application;
+using Danka.NET.Infrastructure;
 using Danka.NET.Presentation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
@@ -14,6 +15,7 @@ public partial class App : Microsoft.UI.Xaml.Application
     {
         var services = new ServiceCollection();
         services.AddDankaApplication();
+        services.AddDankaLocalWorkspace();
         services.AddScoped<ShellViewModel>();
         var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
         var window = new MainWindow(provider);

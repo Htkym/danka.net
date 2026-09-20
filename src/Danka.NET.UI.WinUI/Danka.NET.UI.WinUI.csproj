@@ -51,6 +51,7 @@
   -->
   <ItemGroup>
     <ProjectReference Include="../Danka.NET.Presentation/Danka.NET.Presentation.csproj" />
+    <ProjectReference Include="../Danka.NET.Infrastructure/Danka.NET.Infrastructure.csproj" />
     <ProjectReference Include="$(ZenMvvmRoot)/src/Zen.MVVM.WinUI/Zen.MVVM.WinUI.csproj" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2705" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.5.1" />
@@ -70,7 +71,7 @@
   <PropertyGroup>
     <PublishReadyToRun Condition="'$(Configuration)' == 'Debug'">False</PublishReadyToRun>
     <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">True</PublishReadyToRun>
-    <PublishTrimmed Condition="'$(Configuration)' == 'Debug'">False</PublishTrimmed>
-    <PublishTrimmed Condition="'$(Configuration)' != 'Debug'">True</PublishTrimmed>
+    <!-- The MVP keeps runtime-discovered EF/JSON and WinRT members; trimmed publication is not a supported target. -->
+    <PublishTrimmed>False</PublishTrimmed>
   </PropertyGroup>
 </Project>

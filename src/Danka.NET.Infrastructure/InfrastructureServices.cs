@@ -1,0 +1,28 @@
+using Danka.NET.Application.Ledger;
+using Danka.NET.Application.Security;
+using Danka.NET.Application.Storage;
+using Danka.NET.Infrastructure.Security;
+using Danka.NET.Infrastructure.Storage;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Danka.NET.Infrastructure;
+
+public static class InfrastructureServices
+{
+    public static IServiceCollection AddDankaLocalWorkspace(this IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<PasswordCredentials>();
+        services.AddSingleton<WorkspaceBootstrap>();
+        services.AddSingleton<LocalWorkspaceManager>();
+        services.AddSingleton<IWorkspaceLifecycle>(provider => provider.GetRequiredService<LocalWorkspaceManager>());
+        services.AddSingleton<IWorkspaceTransactionFactory>(provider => provider.GetRequiredService<LocalWorkspaceManager>());
+        services.AddSingleton<IAuthenticationGateway>(provider => provider.GetRequiredService<LocalWorkspaceManager>());
+        services.AddSingleton<IAssetStore>(provider => provider.GetRequiredService<LocalWorkspaceManager>());
+        services.AddSingleton<AuthenticationSession>();
+        services.AddSingleton<IAuthenticationSession>(provider => provider.GetRequiredService<AuthenticationSession>());
+        services.AddTransient<HouseholdService>();
+        return services;
+    }
+}

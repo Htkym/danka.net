@@ -1,0 +1,34 @@
+[
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/WorkspaceBootstrap.cs",
+    "Sha256": "DD6C3ADFB4A76F69F1FFD6CBA6A832304B86F90FDD01E2F24CA4CFF715D2354F"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/DatasetSchemaValidator.cs",
+    "Sha256": "839AF3BCC4D008207E9FD257931EA5275953618903E50E821010592DC437B45D"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/LocalWorkspaceManager.cs",
+    "Sha256": "0960B31981F5C3B512E0F2805E825845FBB378BDC4237A65C3419F7C9701AC66"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/InfrastructureServices.cs",
+    "Sha256": "D9EFFA44F4D523F485DF926CD94DBBB34863DBFA46BF7E0BA1993AABECB6C029"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Storage/IWorkspaceLifecycle.cs",
+    "Sha256": "0CC4EC4AF9C2AE38E8B3985B2F09CDD8CFA0E2BF5AA233E9641EBE8F29DC34A5"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Storage/WorkspaceCreationResult.cs",
+    "Sha256": "4AE2639557C856B46BDF7C5DA8825C8079C35D222DFF7662EC2E7B144B0E18EB"
+  },
+  {
+    "Path": "tests/Danka.NET.Infrastructure.Tests/Storage/WorkspaceBootstrapTests.cs",
+    "Sha256": "A563CF49DB92FA701E894CC5982A488443D5C3FD7566EA34CD417CF04520C81D"
+  },
+  {
+    "Path": "tests/Danka.NET.Infrastructure.Tests/Storage/LocalWorkspaceManagerTests.cs",
+    "Sha256": "6D1420BAA515B201332459C36AFC7F185A60AA4A9F60E98B05A57C475BD4A952"
+  }
+]

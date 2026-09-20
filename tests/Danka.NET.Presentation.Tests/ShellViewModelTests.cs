@@ -1,5 +1,9 @@
 using Danka.NET.Application;
 using Danka.NET.Application.Generated;
+using Danka.NET.Application.Ledger;
+using Danka.NET.Application.Security;
+using Danka.NET.Application.Storage;
+using Danka.NET.Infrastructure;
 using Danka.NET.Presentation;
 using Microsoft.Extensions.DependencyInjection;
 using Zendiator;
@@ -88,12 +92,19 @@ public sealed class ShellViewModelTests
         var services = new ServiceCollection();
         if (handler is not null) services.AddSingleton<IZendiator>(handler);
         services.AddDankaApplication();
+        services.AddDankaLocalWorkspace();
         services.AddTransient<ShellViewModel>();
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
     }
 
     private sealed class ControlledHandler : IZendiator
     {
+        public ValueTask<HouseholdSaveResult> SendAsync(SaveHousehold request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask<HouseholdSaveResult> SendAsync(SetHouseholdDeleted request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask<IReadOnlyList<HouseholdDetails>> SendAsync(GetHouseholds request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask<WorkspaceCreationResult> SendAsync(CreateWorkspace request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask<Unit> SendAsync(OpenWorkspace request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask<UserAccess> SendAsync(SignIn request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Exception? Failure { get; set; }
         public bool Wait { get; set; }
         public int Calls { get; private set; }

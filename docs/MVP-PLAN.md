@@ -38,6 +38,8 @@
 
 ## 固定する実装境界
 
+2026-09-20のユーザー指定により、検証とテストは最小限にする。変更箇所とデータ保全に直結する試験に絞り、同じ全体テストを区切りごとに反復しない。主要な業務がつながった時点で必要な通し確認を行う。独立レビューも変更した境界に限定する。未実施の受入を成功扱いにはしない。
+
 DomainはUI/EF/PDFに依存しない。Applicationの要求はZendiatorを通し、UIはDbContext/鍵を扱わない。Zen.MVVMはUIの通知/コマンド/寿命。標準DIが所有と再利用を管理する。
 親設計のモジュール別Repository/Queryで必要な集合を読み、全DBを万能JSONに閉じ込めたり、全件ロードを前提にしない。
 原文/検索キー/計算結果、人物/世帯/故人/納骨/図形/版を分ける。Unknownを空きや仮日付に変換しない。
@@ -70,3 +72,5 @@ Domainレビューの3件を019985dで修正し、24試験成功。鍵包装1b70
 2026-09-19: Applicationの共通WorkspaceExecutorと実SQLite取引、世帯の登録/編集/検索/削除/復元を追加。MVP-TRANSACTIONS.mdを参照。取引・世帯11件、PDFの重なり1件、CSV安全化5件を追加しsolution91件成功（artifacts/fleet-mvp/household-integrated.log）。PDFの選択区画を最後に描く修正をWindows.Data.Pdfの実画像でも確認した。世帯の人物別名検索とUI接続、その他業務の統合は未完成。
 
 2026-09-19: 世帯保存49949dcは独立レビュー指摘なし、独立91試験/11projectビルド・警告0で受け入れ、origin/mainへpush済み。次の初期化・再読込7件と素材暗号保存5件を統合し、solution103件成功・警告0（artifacts/fleet-mvp/workspace-assets-integrated.log）。素材の最終配置失敗は内部の小さな障害注入点で再現し、時刻やwatcherの配送順に依存しない試験へ変更した。原concept10ファイルはhash変更0。
+
+2026-09-20: 保存先の鍵ID不一致・不正鍵束の例外分類・schema除外条件を修正。LocalWorkspaceManagerが開始済み処理を追跡し終了後に鍵とlockを解放する。対象10件成功、8ファイルの独立限定レビューで追加指摘なし。Zendiator経由の作成/ログイン/世帯保存/検索1件と既存画面4件が成功。ユーザー指定どおり全体テストは反復していない。WinUI構成ルートへInfrastructureを接続し、未対応のtrim公開をMVPの対象から外した。業務入力フォームと全体import/exportは後続。

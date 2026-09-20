@@ -73,7 +73,7 @@ public sealed class WorkspaceBootstrap(PasswordCredentials passwords, TimeProvid
             await WriteNewJsonAsync(Path.Combine(staging, "keyring.json"), created.KeyRing, cancellationToken).ConfigureAwait(false);
             await WriteNewJsonAsync(Path.Combine(staging, "generation.json"),
                 new GenerationManifest(1, keys.DatasetId, keys.KeyId, generationId, 1, EncryptedSqlite.CryptoProfile), cancellationToken).ConfigureAwait(false);
-            await ValidateDatabaseAsync(new(databasePath, keys, clock), cancellationToken).ConfigureAwait(false);
+            await ValidateDatabaseAsync(new(databasePath, keys, clock), keys.KeyId, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             Directory.Move(staging, final);
             // Publish only a fully initialized generation. If interrupted earlier, Open refuses the incomplete workspace.
@@ -115,19 +115,19 @@ public sealed class WorkspaceBootstrap(PasswordCredentials passwords, TimeProvid
             var ring = await ReadJsonAsync<WrappedKeyRing>(Path.Combine(generation, "keyring.json"), cancellationToken).ConfigureAwait(false);
             if (ring.DatasetId != pointer.DatasetId || ring.KeyId != manifest.KeyId) throw InvalidWorkspace();
             keys = KeyProtection.UnlockLocal(ring);
-            await ValidateDatabaseAsync(new(Path.Combine(generation, "dataset.db"), keys, clock), cancellationToken).ConfigureAwait(false);
+            await ValidateDatabaseAsync(new(Path.Combine(generation, "dataset.db"), keys, clock), keys.KeyId, cancellationToken).ConfigureAwait(false);
             var handle = new WorkspaceHandle(root, generation, pointer, keys, ownership, clock);
             keys = null; ownership = null;
             return handle;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or SqliteException or CryptographicException or ArgumentException)
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or SqliteException or CryptographicException or ArgumentException)
         {
             throw InvalidWorkspace();
         }
         finally { keys?.Dispose(); ownership?.Dispose(); }
     }
 
-    private static async ValueTask ValidateDatabaseAsync(EncryptedDatasetDatabase database, CancellationToken cancellationToken)
+    private static async ValueTask ValidateDatabaseAsync(EncryptedDatasetDatabase database, Guid expectedKeyId, CancellationToken cancellationToken)
     {
         await using var db = database.OpenContext();
         DatasetSchemaValidator.Validate(db);
@@ -140,7 +140,7 @@ public sealed class WorkspaceBootstrap(PasswordCredentials passwords, TimeProvid
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
             if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) throw InvalidWorkspace();
         if (!await db.Set<AppUser>().AnyAsync(user => user.Role == UserRole.Administrator && user.Status == UserStatus.Active, cancellationToken).ConfigureAwait(false) ||
-            await db.Set<ProtectionSettings>().CountAsync(cancellationToken).ConfigureAwait(false) != 1 ||
+            await db.Set<ProtectionSettings>().CountAsync(value => value.RecoveryKeyId == expectedKeyId, cancellationToken).ConfigureAwait(false) != 1 ||
             await db.Set<GuideTemplateSettings>().CountAsync(cancellationToken).ConfigureAwait(false) != 1)
             throw InvalidWorkspace();
     }

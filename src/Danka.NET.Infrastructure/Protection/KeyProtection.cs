@@ -85,6 +85,38 @@ public static class KeyProtection
         finally { CryptographicOperations.ZeroMemory(serializedKeys); }
     }
 
+    internal static byte[] WrapPortableKey(Guid datasetId, Guid archiveId, ReadOnlySpan<byte> archiveKey, string recoveryCode)
+    {
+        if (archiveKey.Length != 32) throw new ArgumentException("A 256-bit archive key is required.", nameof(archiveKey));
+        var context = PortableContext(datasetId, archiveId);
+        Span<byte> recoveryKey = stackalloc byte[32];
+        try
+        {
+            ParseRecoveryCode(recoveryCode, recoveryKey);
+            return AuthenticatedEnvelope.Encrypt(archiveKey, recoveryKey, context);
+        }
+        finally { CryptographicOperations.ZeroMemory(recoveryKey); }
+    }
+
+    internal static byte[] UnwrapPortableKey(Guid datasetId, Guid archiveId, ReadOnlySpan<byte> envelope, string recoveryCode)
+    {
+        if (envelope.Length != AuthenticatedEnvelope.EnvelopeLengthForPlaintext(32)) throw new InvalidDataException("Invalid archive key envelope.");
+        var context = PortableContext(datasetId, archiveId);
+        Span<byte> recoveryKey = stackalloc byte[32];
+        try
+        {
+            ParseRecoveryCode(recoveryCode, recoveryKey);
+            return AuthenticatedEnvelope.Decrypt(envelope, recoveryKey, context);
+        }
+        finally { CryptographicOperations.ZeroMemory(recoveryKey); }
+    }
+
+    private static byte[] PortableContext(Guid datasetId, Guid archiveId)
+    {
+        if (datasetId == Guid.Empty || archiveId == Guid.Empty) throw new ArgumentException("Archive identity is required.");
+        return Encoding.UTF8.GetBytes($"Danka.NET/archive-key/v1/{datasetId:D}/{archiveId:D}/PortableExport");
+    }
+
     [SupportedOSPlatform("windows")]
     private static byte[] ProtectLocal(byte[] serializedKeys, byte[] context) =>
         ProtectedData.Protect(serializedKeys, context, DataProtectionScope.CurrentUser);
@@ -124,6 +156,7 @@ public static class KeyProtection
 
     private static void ParseRecoveryCode(string recoveryCode, Span<byte> recoveryKey)
     {
+        ArgumentNullException.ThrowIfNull(recoveryCode);
         var hexDigits = 0;
         var highNibble = 0;
         foreach (var character in recoveryCode)

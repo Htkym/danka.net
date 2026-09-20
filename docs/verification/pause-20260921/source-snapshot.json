@@ -1,0 +1,250 @@
+[
+  {
+    "Path": "src/Danka.NET.Application/Export/ExportMemorialCsv.cs",
+    "Sha256": "560EE8491FA6CEB434ECB81914C6B26C8753FB49B0063FD691D9464D3B4E7DAE"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Export/ExportMemorialCsvHandler.cs",
+    "Sha256": "84C02ECC73CE7CA6FB4EACD2637B036D8570FE47329275344CB46AEFD7AFD776"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Export/MemorialCsvExportResult.cs",
+    "Sha256": "20663E035E0B00FEDDF5C64723DEB804E5E6C4D97DBC7C36239AE201D19B6C98"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Export/MemorialCsvService.cs",
+    "Sha256": "B5B06FEA3A3FF48C7978DA9674188CBE3C7B8EDC4F2EE713D68AA070FC63333A"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Maps/PreviewVisitorGuide.cs",
+    "Sha256": "BA65FB915A5FBCA042E42816AA539E4C8207855B25B6AF7D80F8A15BD6F76614"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Maps/PreviewVisitorGuideHandler.cs",
+    "Sha256": "4494EB298CD50C585734D12A9F1F9135369B5019DCB47329C0392D712135174F"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Maps/VisitorGuidePreview.cs",
+    "Sha256": "C9DFBBD9DA101248F3308275F693E945BC38E7D26D067BF3351BEC1500B25793"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Maps/VisitorGuideService.cs",
+    "Sha256": "44B8B52C410545DC336DD11A3B57227ACD66F7E12272E332127306B1253846C3"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Memorial/MemorialService.cs",
+    "Sha256": "3054437CB316002BFA24A27E69A927A70F62CDB70BCC4E7BACA9CB4602DA5E46"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Storage/IStagedWorkspaceArchive.cs",
+    "Sha256": "2A5AAD6600C2F80E54BA4D5A8D68973D591B8B3B2007AE24E6B2AF605F10D988"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Storage/IWorkspaceArchiveWriter.cs",
+    "Sha256": "25AA6D38D198FFF3FC78FE5DFCCAB2C5B0850BE9D9455595B9DAD774C28380B6"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Storage/WorkspaceArchiveResult.cs",
+    "Sha256": "CB499C79A5284E231AB403348C6F02281C1E909A92F789252B5FB329FDB29E71"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Storage/WorkspaceProtectionService.cs",
+    "Sha256": "46131EC55D22FE214FFB50B584C4A55DDD6F74D8ACB1BE31A4B9456B28D1B5C6"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/InfrastructureServices.cs",
+    "Sha256": "F0A47B3594E6417A010A99F74F8539913573F2AE7B3EDB90BB4EBFB9726D7D36"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Protection/ArchiveHeader.cs",
+    "Sha256": "A6CD2E01BB07F6ABD45A719F450A27711E936180D182826D3AEEFCE4F7DB3C33"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Protection/ArchiveKind.cs",
+    "Sha256": "9F3C8D3ECF7B6D115A47338BA2C60CB207D6417004541C7CD1DB037353371195"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Protection/ArchiveSourceEntry.cs",
+    "Sha256": "4B6DEAB1924124D9273F3742634AE77502DD946706BF5EA085CCD59962191721"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Protection/KeyProtection.cs",
+    "Sha256": "2C78F77AB165EF357FEB0FEB55B62CBF8A942D3B5E1F8445D22133E304A427CB"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Protection/ProtectedArchive.cs",
+    "Sha256": "45D468231D3EFDDE741D77861FFBD21EBE7FE3E9B86C6A2D716407761046BAF4"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/LocalWorkspaceManager.cs",
+    "Sha256": "FD5398786764128CA51EC041841CCDA83DD8B191CD5DCFD18B57BB9D34D34B72"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/OutputFileStore.cs",
+    "Sha256": "BCF04A53E110BCA7BF5EF856678DE044C2BAD0B406485798D270A9A2FA921321"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/PortableColumn.cs",
+    "Sha256": "0EDC8E591DB3A0CA27619BF5ECEAFCF5FA9946F849B6BFAAC7E9B20BE461781F"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/PortableTableCodec.cs",
+    "Sha256": "57D9F8072F4B64FD3289F4E18FDABD4F8559821FD621F121C08DAAE6CE2D1C59"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/PortableTableInventory.cs",
+    "Sha256": "827DE587083A80B8000E83081C59D222C4E8A0DCCE699AF7FA85E3C7CF9667D4"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/SqliteBurialRepository.cs",
+    "Sha256": "560CF190C88A3936D9F5A155A15D45B6C36D39F5C65033172FF7201CAC320FF0"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/SqliteBurialRepository.Search.cs",
+    "Sha256": "85FCB442CB8E95F4445620D94868922EED969B2DC66F791A6E6F975823955A05"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/WorkspaceSnapshot.cs",
+    "Sha256": "726A5D8E4A69147778D4D1CBED131E7C2311ADC1EA160A2B09CDBE384C59922E"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/Burial/BurialEditor.cs",
+    "Sha256": "2CBB4F0768F6954C02ABBDBDC80441FB8420B9291D585E79F627BF3A2EAB1DAC"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/Burial/BurialReferenceOption.cs",
+    "Sha256": "7222920777D489B6DB041D9F0CADF266E7BDC0E8A566A82CAB374FE46866EC62"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/Burial/BurialRightDisplay.cs",
+    "Sha256": "B8CE2BE80C3687A9B0C6942FC30984B13F357409CBF19FF6410224DDBB33729B"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/Burial/IntermentDisplay.cs",
+    "Sha256": "81BB9873748E3925FB96E05CE11309DCBD86BC2F8F06B621C3759AB62A7970C3"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/Deceased/DeceasedEditor.cs",
+    "Sha256": "5883006D33B62D6D410592F06A18A9B115F80EC85B109C587A54FA81BFF6E0DB"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/Deceased/DeceasedHouseholdLinkDisplay.cs",
+    "Sha256": "4089A1D887CA26DDBE97CFAF7A5487C9777AFC789E76BECEC78E30F54E965AD0"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/Deceased/DeceasedPersonLinkDisplay.cs",
+    "Sha256": "490B1641EA13EFBF22891F0BD495D41893AE872A3E784316A6A72E7B7E20981F"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/IWorkspaceFileInteraction.cs",
+    "Sha256": "B0EB984A03382B47BEBB21F72451CEB92950710BD5D0B679B493F6AF928C263C"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/Maps/MapEditor.cs",
+    "Sha256": "CDE6C167FAD0A6372A9AF9B8B93198FE6AD4870CEB059E079F812335CAFBE7A1"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/Maps/MapEditor.Media.cs",
+    "Sha256": "8B2446CE54D32F7CEE6C9905E41E7662189AA938C34A8FAE95B4478EE927CD35"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/Maps/MapShapeEditor.cs",
+    "Sha256": "3A5199D73D8AFB521B5BD7D3FFE23ADBE8F716F9E40E24207D6FCB4C26655EE4"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/Memorial/MemorialEditor.cs",
+    "Sha256": "4EFA3B4A017A5246D1BD45BDF63BAD583C0D9FC980FFF24B487AF5772301BAF5"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/People/PeopleEditor.cs",
+    "Sha256": "39623E694808DF7959644CCBBE51A99A2AB62FB4F8C643C81F53FBDBD292BCC1"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/PickedImage.cs",
+    "Sha256": "991C6E17B1A675C32AA8EA875EEF2910E867843D69AD471DB2CD32E47398C245"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/App.xaml.cs",
+    "Sha256": "185F6BA14E55B224113542879175B155D9963AD42C29F6105117950B7D2BC51E"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/BurialEditorView.xaml",
+    "Sha256": "FACE6823175301C639197B5A54CB0AF2006BA734AF78B6A512C691960BADAF23"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/BurialEditorView.xaml.cs",
+    "Sha256": "4E1586A549A6FAB9F89D40DB5F15C0F31E4C86286358B9EE7A72CA483B03F59E"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/DeceasedEditorView.xaml",
+    "Sha256": "CB42EC54EBAD205C499421409700858BA4895418018210B24AD15380730F394E"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/DeceasedEditorView.xaml.cs",
+    "Sha256": "B19F374226FAC9460D23DF1C66E9A8F2D316D57A3A2116DBF7AB266A8BEFB343"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/MapEditorView.Media.cs",
+    "Sha256": "973938CC5B5D7B8D295E6BAD3BE05527657C14BC47EA128E78A6FF9DA3101FE4"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/MapEditorView.xaml",
+    "Sha256": "2E7E7FC3F55E9998C562FE398675E1839FAF1737D7154B0758E83FB8ACDD2529"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/MapEditorView.xaml.cs",
+    "Sha256": "63ABAFD27D792B99EDE2858079E7AE6203016129F687F410DD81C58430E0824D"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/MemorialEditorView.xaml",
+    "Sha256": "244092644C9493D68F023651AA858CFC7EACF54A6429060800B3E0C563CD3941"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/WorkspaceEditorTemplateSelector.cs",
+    "Sha256": "1A088C40C33846BC39B04A068029F6622EBA0E13DD83B14D28275F1801851407"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/WorkspaceFileInteraction.cs",
+    "Sha256": "5E6EB1AC666E3B6399D7CDE26B3674ADF7BF099202990B16FFDCFA7A81E4823D"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/WorkspaceInteraction.cs",
+    "Sha256": "BF2C6E5C61E4383D9616DE5233F568C3845683DFAAD3876EE7DC71626DFB638B"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/WorkspacePage.xaml",
+    "Sha256": "EAA1C8545881C1EAA103ECCE6F3CE11475B59AC02DD5A2F6D52270D9147A2A17"
+  },
+  {
+    "Path": "tests/Danka.NET.Infrastructure.Tests/Protection/ProtectedArchiveTests.cs",
+    "Sha256": "2E222C0DC257C09077F838C8BD08FBCD96C7903639F79B038D9A0C4A01215EE8"
+  },
+  {
+    "Path": "tests/Danka.NET.Infrastructure.Tests/Storage/BurialServiceTests.cs",
+    "Sha256": "D37FAF280E4F5F2B59F99807C4A6AD765B6D12993EB54F69777B356280694026"
+  },
+  {
+    "Path": "tests/Danka.NET.Infrastructure.Tests/Storage/MemorialCsvServiceTests.cs",
+    "Sha256": "D8439A3FBC970E977917D6542EA027C7ECFA07A2D311217A7CB1742D5340C549"
+  },
+  {
+    "Path": "tests/Danka.NET.Infrastructure.Tests/Storage/OutputFileStoreTests.cs",
+    "Sha256": "5E38A4166DC17EC25F14C5A2FA9CFE5A3098864C5DF8801E5521A8F7C02F7A51"
+  },
+  {
+    "Path": "tests/Danka.NET.Infrastructure.Tests/Storage/PortableTableCodecTests.cs",
+    "Sha256": "F2BD94CB0D032FC7671E7DB9C29026EE80830B52D953A542585CB8C03CBD6963"
+  },
+  {
+    "Path": "tests/Danka.NET.Infrastructure.Tests/Storage/VisitorGuideServiceTests.cs",
+    "Sha256": "111DAEEFE8D64969D161789FC63DA84E4C848EB1A02A2CFDABF95A3C7EAD16E5"
+  },
+  {
+    "Path": "tests/Danka.NET.Infrastructure.Tests/Storage/WorkspaceBootstrapTests.cs",
+    "Sha256": "BFE9BAED669E3BE46B57AE0A046FBF5BEDB1F4FF85BEC9227B7E912FD21928CE"
+  },
+  {
+    "Path": "tests/Danka.NET.Presentation.Tests/WorkspaceViewModelTests.cs",
+    "Sha256": "21634ACB1D5ACD80CA3CBBEE1DD8FC70E6AF9F25DA14825163D1FC40AAAD8A79"
+  }
+]

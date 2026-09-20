@@ -3,6 +3,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Generated;
+using Danka.NET.Application.Export;
 using Danka.NET.Application.Ledger;
 using Danka.NET.Application.Memorial;
 using Danka.NET.Application.Security;
@@ -28,10 +29,14 @@ public sealed partial class MemorialEditor : WorkspaceEditor
     private SaveMemorialRule? pendingSave;
     private SetMemorialRuleStatus? pendingStatus;
     private bool isNewVersion;
+    private readonly IWorkspaceFileInteraction files;
+    private MemorialCandidateBatch? calculatedBatch;
+    private static readonly PropertyChangedEventArgs CanExportCsvChanged = new(nameof(CanExportCsv));
 
-    public MemorialEditor(IZendiator application, IAuthenticationSession session, IDispatcher dispatcher, IWorkspaceInteraction interaction)
+    public MemorialEditor(IZendiator application, IAuthenticationSession session, IDispatcher dispatcher, IWorkspaceInteraction interaction, IWorkspaceFileInteraction files)
         : base(application, session, dispatcher, interaction)
     {
+        this.files = files;
         RuleSetCode = NameRaw = Reason = string.Empty;
         CandidateConditions = string.Empty;
         RuleItems.CollectionChanged += OnRuleItemsChanged;
@@ -52,6 +57,7 @@ public sealed partial class MemorialEditor : WorkspaceEditor
     [Notify(nameof(CanConfirmRule))]
     [Notify(nameof(CanRetireRule))]
     [Notify(nameof(CanCalculate))]
+    [Notify(nameof(CanExportCsv))]
     public partial MemorialRuleDetails? SelectedRule { get; private set; }
     [Observable]
     [Notify(nameof(HasDraft))]
@@ -84,6 +90,7 @@ public sealed partial class MemorialEditor : WorkspaceEditor
     public partial string Reason { get; set; }
     [Observable]
     [Notify(nameof(CanCalculate))]
+    [Notify(nameof(CanExportCsv))]
     public partial int TargetYear { get; set; }
     [Observable] public partial string CandidateConditions { get; private set; }
     [Observable] public partial bool IsApplyingRules { get; private set; }
@@ -95,6 +102,8 @@ public sealed partial class MemorialEditor : WorkspaceEditor
     public bool CanConfirmRule => CanWrite && SelectedRule?.Snapshot.Status == RuleSetStatus.Draft && !HasUnsavedRuleContent() && !string.IsNullOrWhiteSpace(Reason);
     public bool CanRetireRule => CanWrite && SelectedRule?.Snapshot.Status == RuleSetStatus.Confirmed && !string.IsNullOrWhiteSpace(Reason);
     public bool CanCalculate => CanRead && SelectedRule?.Snapshot.Status == RuleSetStatus.Confirmed && TargetYear is > 0 and <= 9999;
+    public bool CanExportCsv => CanRead && Session.Current is { } user && RolePermissions.Allows(user.Role, Permission.ExportMemorialCsv)
+        && calculatedBatch is { } batch && MatchesCalculation(batch);
     public override bool HasDraft => HasDraftContent();
 
     protected override async Task RefreshCoreAsync(SessionLease lease, CancellationToken cancellationToken)
@@ -222,14 +231,33 @@ public sealed partial class MemorialEditor : WorkspaceEditor
 
         Apply(lease, () =>
         {
+            calculatedBatch = batch;
             foreach (var candidate in batch.Candidates.Take(100)) Candidates.Add(candidate);
             foreach (var record in unresolved) UnresolvedRecords.Add(record);
             CandidateConditions = $"規則版: {batch.RuleVersion} / 入力内容連番: {batch.InputContentSequence}";
             StatusText = batch.Candidates.Count > 100 || batch.UnresolvedRecords.Count > 100
-                ? "候補と算定不能一覧は各100件まで表示しています。対象年または規則を絞り込んでください。"
+                ? "候補と算定不能一覧は各100件まで表示しています。CSVには全件を出力します。"
                 : $"候補{batch.Candidates.Count}件、算定不能{batch.UnresolvedRecords.Count}件を表示しています。";
         });
     }, cancellationToken);
+
+    [Command]
+    public Task ExportCsvAsync(CancellationToken cancellationToken = default) => RunAsync(Permission.ExportMemorialCsv, async (lease, token) =>
+    {
+        var batch = calculatedBatch;
+        if (batch is null || !MatchesCalculation(batch)) throw new UseCaseException("MEMORIAL_CALCULATION_REQUIRED", "現在の規則と対象年で再計算してからCSVを保存してください。");
+        if (!await Interaction.ConfirmAsync("個人情報を含むCSVの保存", "氏名・法名・関連世帯などを暗号化しないCSVに出力します。保存先と持ち出しの範囲を確認してください。", token)) return;
+        Session.EnsureCurrent(lease);
+        var destination = await files.ChooseOutputPathAsync($"年忌候補-{batch.TargetYear}", ".csv", token);
+        if (destination is null) return;
+        if (!ReferenceEquals(calculatedBatch, batch) || !MatchesCalculation(batch))
+            throw new UseCaseException("MEMORIAL_CALCULATION_REQUIRED", "算定条件が変更されています。再計算してください。");
+        var result = await Application.SendAsync(new ExportMemorialCsv(batch.RuleSetId, batch.TargetYear, batch.InputContentSequence, destination, true), token);
+        Apply(lease, () => StatusText = $"候補{result.CandidateRows}件、算定不能{result.UnresolvedRows}件をCSVに保存しました。");
+    }, cancellationToken);
+
+    private bool MatchesCalculation(MemorialCandidateBatch batch) => SelectedRule is { } rule && rule.Id == batch.RuleSetId
+        && rule.Snapshot.Status == RuleSetStatus.Confirmed && rule.Snapshot.Version == batch.RuleVersion && TargetYear == batch.TargetYear;
 
     protected override void ClearDraft()
     {
@@ -368,9 +396,11 @@ public sealed partial class MemorialEditor : WorkspaceEditor
 
     private void ClearCandidates()
     {
+        calculatedBatch = null;
         Candidates.Clear();
         UnresolvedRecords.Clear();
         CandidateConditions = string.Empty;
+        OnPropertyChanged(CanExportCsvChanged);
     }
 
     protected override void NotifyCommands()
@@ -384,6 +414,7 @@ public sealed partial class MemorialEditor : WorkspaceEditor
         OnPropertyChanged(HasDraftChanged); OnPropertyChanged(IsDraftEditableChanged); OnPropertyChanged(CanEditDraftChanged);
         OnPropertyChanged(CanEditRuleIdentityChanged); OnPropertyChanged(CanEnterReasonChanged);
         OnPropertyChanged(CanConfirmRuleChanged); OnPropertyChanged(CanRetireRuleChanged); OnPropertyChanged(CanCalculateChanged);
+        OnPropertyChanged(CanExportCsvChanged);
     }
 
     private void OnRuleItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)

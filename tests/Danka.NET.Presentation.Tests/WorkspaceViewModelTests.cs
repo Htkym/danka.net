@@ -9,6 +9,9 @@ using Danka.NET.Infrastructure.Storage;
 using Danka.NET.Presentation;
 using Danka.NET.Presentation.People;
 using Danka.NET.Presentation.Memorial;
+using Danka.NET.Presentation.Burial;
+using Danka.NET.Presentation.Deceased;
+using Danka.NET.Presentation.Maps;
 using Microsoft.Extensions.DependencyInjection;
 using Zen.Mvvm;
 
@@ -154,10 +157,121 @@ public sealed class WorkspaceViewModelTests
         Assert.Equal(ruleId, memorial.SelectedRule.Id); Assert.False(memorial.HasDraft);
         memorial.TargetYear = 2027; await memorial.CalculateCandidatesCommand.ExecuteAsync();
         Assert.Empty(memorial.Candidates); Assert.NotEmpty(memorial.CandidateConditions);
+        Assert.True(memorial.CanExportCsv);
+        memorial.TargetYear = 2028;
+        Assert.False(memorial.CanExportCsv);
+        await Assert.ThrowsAsync<UseCaseException>(() => memorial.ExportCsvCommand.ExecuteAsync());
+        memorial.TargetYear = 2027;
+        fixture.Interaction.OutputPath = Path.Combine(fixture.DirectoryPath, "年忌.csv");
+        await memorial.ExportCsvCommand.ExecuteAsync();
+        Assert.True(File.Exists(fixture.Interaction.OutputPath));
+        Assert.Contains("ResultKind", await File.ReadAllTextAsync(fixture.Interaction.OutputPath));
         Assert.True(await vm.SelectTabAsync(vm.Tabs[0])); Assert.False(memorial.IsActive);
     }
 
-    private sealed class Interaction : IWorkspaceInteraction
+    [Fact]
+    public async Task BurialTabKeepsUncertainSaveAcrossRefreshFailureAndLockWithoutDuplicatingSite()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var vm = fixture.ViewModel;
+        await vm.OpenWorkspaceCommand.ExecuteAsync(); await fixture.SignInAsync("admin");
+        var tab = vm.Tabs.Single(value => value.Editor is BurialEditor);
+        Assert.True(await vm.SelectTabAsync(tab));
+        var burial = (BurialEditor)tab.Editor!;
+        await burial.NewSiteCommand.ExecuteAsync();
+        burial.SiteName = "架空墓地";
+        await burial.NewSiteCommand.ExecuteAsync();
+        Assert.Equal("架空墓地", burial.SiteName); // Cancel is the fixture's unsaved decision.
+        await burial.ReloadWithConfirmationCommand.ExecuteAsync();
+        Assert.Equal("架空墓地", burial.SiteName);
+        fixture.Transactions.FailOnCall = fixture.Transactions.Calls + 3; // Save and GetSites succeed, GetLocations fails.
+        await Assert.ThrowsAsync<IOException>(() => burial.SaveSiteCommand.ExecuteAsync());
+        burial.SiteName = "結果未確認の変更";
+        Assert.Equal("SAVE_STATUS_UNKNOWN", (await Assert.ThrowsAsync<UseCaseException>(() => burial.SaveSiteCommand.ExecuteAsync())).Code);
+        burial.SiteName = "架空墓地";
+        fixture.Transactions.ExpireOnCall = fixture.Transactions.Calls + 1;
+        Assert.Equal("SESSION_EXPIRED", (await Assert.ThrowsAsync<UseCaseException>(() => burial.SaveSiteCommand.ExecuteAsync())).Code);
+        await vm.LockCommand.ExecuteAsync(); await fixture.SignInAsync("admin");
+        Assert.True(await vm.SelectTabAsync(tab));
+        Assert.Equal("架空墓地", burial.SiteName);
+        await burial.SaveSiteCommand.ExecuteAsync();
+        Assert.Single(burial.Sites); Assert.False(burial.HasDraft);
+        Assert.False(burial.CanEditLocation); // Root nodes are never editable as ordinary hierarchy nodes.
+        await burial.NewSpaceCommand.ExecuteAsync();
+        Assert.True(burial.CanEditNumberingScope);
+        burial.SpaceCode = "A-01";
+        await burial.SaveSpaceCommand.ExecuteAsync();
+        Assert.False(burial.CanEditNumberingScope);
+    }
+
+    [Fact]
+    public async Task DeceasedTabCreatesAndRestoresWithoutAllowingSelfRelationshipOrPersonReplacement()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var vm = fixture.ViewModel;
+        await vm.OpenWorkspaceCommand.ExecuteAsync(); await fixture.SignInAsync("admin");
+        var peopleTab = vm.Tabs.Single(value => value.Editor is PeopleEditor);
+        Assert.True(await vm.SelectTabAsync(peopleTab));
+        var people = (PeopleEditor)peopleTab.Editor!;
+        await people.NewPersonCommand.ExecuteAsync(); people.Name = "架空故人"; await people.SaveCommand.ExecuteAsync();
+        var tab = vm.Tabs.Single(value => value.Editor is DeceasedEditor);
+        Assert.True(await vm.SelectTabAsync(tab));
+        var deceased = (DeceasedEditor)tab.Editor!;
+        await deceased.NewDeceasedCommand.ExecuteAsync(); await deceased.SearchPeopleCommand.ExecuteAsync();
+        deceased.SelectPerson(Assert.Single(deceased.PersonOptions));
+        deceased.SecularName = "架空故人"; deceased.DharmaName = "架空法名";
+        deceased.DeathDate.IsPresent = true; deceased.DeathDate.RawText = "没年不詳";
+        await deceased.SearchRelatedPeopleCommand.ExecuteAsync(); Assert.Empty(deceased.RelatedPersonOptions);
+        await deceased.SaveCommand.ExecuteAsync();
+        var id = deceased.SelectedDeceased!.Id;
+        Assert.False(deceased.CanSelectPerson);
+        deceased.Reason = "架空の誤登録"; await deceased.SetDeceasedDeletedCommand.ExecuteAsync();
+        await deceased.ToggleTrashCommand.ExecuteAsync();
+        Assert.True(await deceased.SelectDeceasedAsync(Assert.Single(deceased.DeceasedRecords)));
+        Assert.False(deceased.CanEditDraft);
+        deceased.Reason = "架空の復元"; await deceased.SetDeceasedDeletedCommand.ExecuteAsync();
+        await deceased.ToggleTrashCommand.ExecuteAsync();
+        Assert.Equal(id, Assert.Single(deceased.DeceasedRecords).Id);
+    }
+
+    [Fact]
+    public async Task MapTabRetainsTheDraftSiteAcrossLockAndSelectsItsDuplicate()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var vm = fixture.ViewModel;
+        await vm.OpenWorkspaceCommand.ExecuteAsync(); await fixture.SignInAsync("admin");
+        var burialTab = vm.Tabs.Single(value => value.Editor is BurialEditor);
+        Assert.True(await vm.SelectTabAsync(burialTab));
+        var burial = (BurialEditor)burialTab.Editor!;
+        await burial.NewSiteCommand.ExecuteAsync(); burial.SiteName = "A架空施設"; await burial.SaveSiteCommand.ExecuteAsync();
+        await burial.NewSiteCommand.ExecuteAsync(); burial.SiteName = "B架空施設"; await burial.SaveSiteCommand.ExecuteAsync();
+        var targetSiteId = burial.SelectedSite!.Id;
+        var tab = vm.Tabs.Single(value => value.Editor is MapEditor);
+        Assert.True(await vm.SelectTabAsync(tab));
+        var map = (MapEditor)tab.Editor!;
+        Assert.True(await map.SelectSiteAsync(map.Sites.Single(value => value.Id == targetSiteId)));
+        await map.NewBlankMapCommand.ExecuteAsync(); map.InternalName = "B施設の架空地図";
+        Assert.True(map.CanShowBackgrounds);
+        await map.AddRectangleCommand.ExecuteAsync();
+        var first = Assert.Single(map.Shapes);
+        var width = map.CanvasWidth;
+        Assert.False(map.TryUpdateCanvasSize(width: 1)); Assert.Equal(width, map.CanvasWidth); Assert.True(map.HasError);
+        await map.AddRectangleCommand.ExecuteAsync();
+        var other = map.SelectedShape!.Value.ShapeId;
+        map.SelectShape(first); await map.DuplicateSelectedCommand.ExecuteAsync();
+        var duplicate = map.SelectedShape!.Value.ShapeId;
+        Assert.NotEqual(first.Value.ShapeId, duplicate); Assert.NotEqual(other, duplicate);
+        Assert.Null(map.SelectedShape.Value.BurialSpaceId); Assert.Null(map.SelectedShape.Value.VerificationRecordId);
+        await vm.LockCommand.ExecuteAsync(); Assert.False(map.CanShowBackgrounds);
+        await fixture.SignInAsync("admin");
+        Assert.True(await vm.SelectTabAsync(tab));
+        Assert.True(map.CanShowBackgrounds);
+        Assert.Equal(targetSiteId, map.SelectedSite!.Id); Assert.Equal(3, map.Shapes.Count);
+        await map.SaveCommand.ExecuteAsync();
+        Assert.Equal(targetSiteId, map.SelectedDocument!.BurialSiteId); Assert.False(map.HasDraft);
+    }
+
+    private sealed class Interaction : IWorkspaceInteraction, IWorkspaceFileInteraction
     {
         internal bool Confirm = true, FailRecovery;
         internal bool AcknowledgeRecovery = true;
@@ -165,6 +279,10 @@ public sealed class WorkspaceViewModelTests
         internal int RecoveryCalls;
         internal TaskCompletionSource<string?>? PickerResult;
         internal TaskCompletionSource PickerStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal string? OutputPath;
+        public ValueTask<PickedImage?> ChooseImageAsync(CancellationToken cancellationToken) => new((PickedImage?)null);
+        public ValueTask<string?> ChooseOutputPathAsync(string suggestedName, string extension, CancellationToken cancellationToken) => new(OutputPath);
+        public ValueTask<bool> ConfirmGuideAsync(ReadOnlyMemory<byte> pdf, CancellationToken cancellationToken) => new(false);
         public async ValueTask<string?> ChooseDirectoryAsync(CancellationToken cancellationToken)
         {
             PickerStarted.TrySetResult();
@@ -185,10 +303,11 @@ public sealed class WorkspaceViewModelTests
 
     private sealed class FailingTransactions(LocalWorkspaceManager inner) : IWorkspaceTransactionFactory
     {
-        internal int Calls, FailOnCall;
+        internal int Calls, FailOnCall, ExpireOnCall;
         public ValueTask<IWorkspaceTransaction> BeginAsync(CancellationToken cancellationToken)
         {
             if (++Calls == FailOnCall) throw new IOException("fixture-refresh-failure");
+            if (Calls == ExpireOnCall) throw new UseCaseException("SESSION_EXPIRED", "再ログインしてください。");
             return inner.BeginAsync(cancellationToken);
         }
     }
@@ -210,11 +329,15 @@ public sealed class WorkspaceViewModelTests
             registrations.AddSingleton<IWorkspaceTransactionFactory>(provider => provider.GetRequiredService<FailingTransactions>());
             var interaction = new Interaction();
             registrations.AddSingleton<IWorkspaceInteraction>(interaction);
+            registrations.AddSingleton<IWorkspaceFileInteraction>(interaction);
             registrations.AddSingleton<IDispatcher, InlineDispatcher>();
             if (editors)
             {
                 registrations.AddScoped<WorkspaceEditor, PeopleEditor>();
                 registrations.AddScoped<WorkspaceEditor, MemorialEditor>();
+                registrations.AddScoped<WorkspaceEditor, BurialEditor>();
+                registrations.AddScoped<WorkspaceEditor, DeceasedEditor>();
+                registrations.AddScoped<WorkspaceEditor, MapEditor>();
             }
             var services = registrations.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
             if (seed)

@@ -103,10 +103,11 @@
                 <Grid Grid.Row="3" Grid.Column="1" RowSpacing="8">
                     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                     <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="120" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="120" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                         <TextBlock Text="候補の算定" Style="{ThemeResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
                         <NumberBox Grid.Column="1" Header="対象年" Value="{x:Bind ViewModel.TargetYear, Mode=TwoWay}" ValueChanged="OnNumberChanged" Minimum="1" Maximum="9999" SpinButtonPlacementMode="Inline" AutomationProperties.AutomationId="MemorialTargetYear" />
                         <Button Grid.Column="2" Content="候補を算定" Command="{x:Bind ViewModel.CalculateCandidatesCommand}" IsEnabled="{x:Bind ViewModel.CanCalculate, Mode=OneWay}" VerticalAlignment="Bottom" AutomationProperties.AutomationId="MemorialCalculate" />
+                        <Button Grid.Column="3" Content="CSVを保存" Command="{x:Bind ViewModel.ExportCsvCommand}" IsEnabled="{x:Bind ViewModel.CanExportCsv, Mode=OneWay}" VerticalAlignment="Bottom" AutomationProperties.AutomationId="MemorialExportCsv" />
                     </Grid>
                     <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.CandidateConditions, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <ListView Grid.Row="2" ItemsSource="{x:Bind ViewModel.Candidates}" MaxHeight="260" AutomationProperties.AutomationId="MemorialCandidates">

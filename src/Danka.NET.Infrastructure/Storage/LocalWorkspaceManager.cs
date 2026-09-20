@@ -103,6 +103,15 @@ public sealed class LocalWorkspaceManager(WorkspaceBootstrap bootstrap, Password
         finally { Release(); }
     }
 
+    // A maintenance operation borrows the existing workspace; it never disposes shared keys or services.
+    internal async ValueTask<T> UseWorkspaceAsync<T>(Func<WorkspaceHandle, CancellationToken, ValueTask<T>> action, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var current = Acquire();
+        try { return await action(current, cancellationToken).ConfigureAwait(false); }
+        finally { Release(); }
+    }
+
     private void ReserveOpening()
     {
         lock (gate)

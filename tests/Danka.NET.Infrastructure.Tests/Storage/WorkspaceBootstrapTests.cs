@@ -23,6 +23,49 @@ public sealed class WorkspaceBootstrapTests : IDisposable
 
     public WorkspaceBootstrapTests() => Directory.CreateDirectory(root);
 
+    [Fact, Trait("Acceptance", "T-SAFE-04")]
+    public async Task EncryptedSnapshotKeepsItsCommittedStateWhileTheWorkspaceContinues()
+    {
+        var created = await bootstrap.CreateAsync(root, Setup);
+        using var workspace = created.Workspace;
+        using var gateway = new SqliteAuthenticationGateway(workspace.Database, new PasswordCredentials());
+        using var session = new AuthenticationSession(gateway);
+        await session.SignInAsync("fixture-admin", Password);
+        var service = new HouseholdService(new SqliteWorkspaceTransactionFactory(workspace.Database), session);
+        var id = Guid.NewGuid();
+        await service.SaveAsync(new(Guid.NewGuid(), id, 0, new("保存時点の原文")));
+        string snapshotPath;
+        using (var snapshot = await WorkspaceSnapshot.CreateAsync(workspace, TimeProvider.System, CancellationToken.None))
+        {
+            snapshotPath = snapshot.DatabasePath;
+            var sequence = snapshot.ContentSequence;
+            await service.SaveAsync(new(Guid.NewGuid(), id, 1, new("保存後の変更"), "保存時点の分離試験"));
+            using (var copy = snapshot.Database.OpenContext())
+            {
+                Assert.Equal("保存時点の原文", copy.Set<Household>().Single().DisplayNameRaw);
+                Assert.Equal(sequence, copy.Set<DatasetMetadata>().Single().ContentChangeSequence);
+            }
+            Assert.Empty(snapshot.RecoveryRing.LocalProtectedPayload);
+            using var recovered = KeyProtection.UnlockRecovery(snapshot.RecoveryRing, created.RecoveryCode);
+            Assert.Equal(workspace.DatasetId, recovered.DatasetId);
+            var archiveId = Guid.NewGuid();
+            var archiveKey = RandomNumberGenerator.GetBytes(32);
+            var wrapped = KeyProtection.WrapPortableKey(workspace.DatasetId, archiveId, archiveKey, created.RecoveryCode);
+            var unwrapped = KeyProtection.UnwrapPortableKey(workspace.DatasetId, archiveId, wrapped, created.RecoveryCode);
+            try
+            {
+                Assert.Equal(archiveKey, unwrapped);
+                Assert.Throws<AuthenticationTagMismatchException>(() => KeyProtection.UnwrapPortableKey(workspace.DatasetId, Guid.NewGuid(), wrapped, created.RecoveryCode));
+            }
+            finally { CryptographicOperations.ZeroMemory(archiveKey); CryptographicOperations.ZeroMemory(unwrapped); }
+            Assert.False((await File.ReadAllBytesAsync(snapshotPath)).AsSpan().StartsWith("SQLite format 3"u8));
+            await snapshot.VerifyAssetsAsync(CancellationToken.None);
+        }
+        Assert.False(File.Exists(snapshotPath));
+        using var current = workspace.Database.OpenContext();
+        Assert.Equal("保存後の変更", current.Set<Household>().Single().DisplayNameRaw);
+    }
+
     [Fact, Trait("Acceptance", "T-LED-01"), Trait("Acceptance", "T-AUTH-07"), Trait("Acceptance", "T-SAFE-01")]
     public async Task ExplicitCreateAndReopenPreserveIdsAndEncryptedHouseholdData()
     {

@@ -20,6 +20,11 @@ public sealed class VisitorGuideServiceTests
         var renderer = new InspectingRenderer(data.ShapeId);
         var service = new VisitorGuideService(data.Workspace.Transactions, data.Workspace.Session, data.Assets, renderer, new OutputFileStore());
         var request = new ExportVisitorGuide(data.RevisionId, data.ShapeId, data.Path, GuideConfirmed: true);
+        using (var preview = await service.PreviewAsync(new(data.RevisionId, data.ShapeId)))
+        {
+            Assert.True(preview.PdfBytes.Span.StartsWith("%PDF"u8));
+            Assert.False(File.Exists(data.Path));
+        }
         await service.ExportAsync(request);
         Assert.True(renderer.WasCalled);
         var original = await File.ReadAllBytesAsync(data.Path);

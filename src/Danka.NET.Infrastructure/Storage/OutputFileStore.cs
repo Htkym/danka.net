@@ -8,8 +8,13 @@ namespace Danka.NET.Infrastructure.Storage;
 
 public sealed class OutputFileStore : IOutputFileStore
 {
-    public async ValueTask<IStagedOutputFile> StageAsync(string destination, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken)
+    public ValueTask<IStagedOutputFile> StageAsync(string destination, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken) =>
+        StageStreamAsync(destination, (stream, token) => stream.WriteAsync(bytes, token).AsTask(), cancellationToken);
+
+    internal async ValueTask<IStagedOutputFile> StageStreamAsync(string destination, Func<Stream, CancellationToken, Task> write, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(write);
+        cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(destination) || !Path.IsPathFullyQualified(destination)) throw Invalid();
         string target;
         try { target = Path.GetFullPath(destination); }
@@ -22,7 +27,7 @@ public sealed class OutputFileStore : IOutputFileStore
         var stream = CreateTemporary(temporary);
         try
         {
-            await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+            await write(stream, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             stream.Flush(flushToDisk: true);
             cancellationToken.ThrowIfCancellationRequested();
@@ -50,13 +55,13 @@ public sealed class OutputFileStore : IOutputFileStore
         var nativePath = path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path : path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
         // Keep DELETE access until completion. Every later reader must share deletion, so it cannot strand a rejected output.
         // FILE_FLAG_DELETE_ON_CLOSE is deliberately absent: it cannot be cleared for a successful promotion.
-        var handle = CreateFileW(nativePath, 0x40010000, FileShare.Read | FileShare.Delete, IntPtr.Zero, 1, 0xC0000080, IntPtr.Zero);
+        var handle = CreateFileW(nativePath, 0xC0010000, FileShare.Read | FileShare.Delete, IntPtr.Zero, 1, 0xC0000080, IntPtr.Zero);
         if (handle.IsInvalid)
         {
             var error = Marshal.GetLastWin32Error(); handle.Dispose();
             throw new IOException("The output temporary file could not be created.", new Win32Exception(error));
         }
-        try { return new FileStream(handle, FileAccess.Write, 4096, isAsync: true); }
+        try { return new FileStream(handle, FileAccess.ReadWrite, 4096, isAsync: true); }
         catch { try { DeleteOwned(handle); } finally { handle.Dispose(); } throw; }
     }
 

@@ -66,7 +66,7 @@ public sealed class WorkspaceInteraction(Func<XamlRoot?> getRoot, Func<IntPtr> g
         return await ShowAsync(dialog, result => result == ContentDialogResult.Primary, cancellationToken);
     }
 
-    private ContentDialog Dialog(string title, string message)
+    internal ContentDialog Dialog(string title, string message)
     {
         var root = _getRoot() ?? throw new InvalidOperationException("画面を準備できませんでした。");
         return new ContentDialog
@@ -77,7 +77,7 @@ public sealed class WorkspaceInteraction(Func<XamlRoot?> getRoot, Func<IntPtr> g
         };
     }
 
-    private static async ValueTask<T> ShowAsync<T>(ContentDialog dialog, Func<ContentDialogResult, T> selector, CancellationToken cancellationToken)
+    internal static async ValueTask<T> ShowAsync<T>(ContentDialog dialog, Func<ContentDialogResult, T> selector, CancellationToken cancellationToken)
     {
         await DialogGate.WaitAsync(cancellationToken);
         var dispatcher = dialog.DispatcherQueue;

@@ -3,6 +3,7 @@ using Danka.NET.Application.Common;
 using Danka.NET.Application.Ledger;
 using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Records;
+using Danka.NET.Domain.Text;
 
 namespace Danka.NET.Infrastructure.Tests.Storage;
 
@@ -10,6 +11,37 @@ public sealed class BurialServiceTests : IDisposable
 {
     private readonly WorkspaceFixture fixture = new();
     private BurialService Service => new(fixture.Transactions, fixture.Session, fixture.Clock);
+
+    [Fact, Trait("Acceptance", "T-BUR-08"), Trait("Acceptance", "T-LED-02")]
+    public async Task NameSearchFollowsCurrentRightsAndIntermentsWithoutReturningVoidedRelations()
+    {
+        await fixture.SignInAsync();
+        var service = Service; var site = Guid.NewGuid();
+        await service.SaveSiteAsync(new(Guid.NewGuid(), site, 0, new("検索試験墓地", BurialSiteKind.Cemetery)));
+        var location = Assert.Single(await service.LocationsAsync(site));
+        var space = Guid.NewGuid();
+        await service.SaveSpaceAsync(new(Guid.NewGuid(), space, 0, new(site, location.Id, "A-01", BurialSpaceKind.GravePlot)));
+        var household = new Household { Id = Guid.NewGuid(), DisplayNameRaw = "架空世帯甲", SearchKey = SearchText.Normalize("架空世帯甲") };
+        var holder = new Person { Id = Guid.NewGuid(), NameRaw = "架空保持者", SearchKey = SearchText.Normalize("架空保持者") };
+        var related = new Person { Id = Guid.NewGuid(), NameRaw = "架空関係者", SearchKey = SearchText.Normalize("架空関係者") };
+        var old = new Person { Id = Guid.NewGuid(), NameRaw = "取消済み保持者", SearchKey = SearchText.Normalize("取消済み保持者") };
+        var person = new Person { Id = Guid.NewGuid(), NameRaw = "架空故人本人", SearchKey = SearchText.Normalize("架空故人本人") };
+        var deceased = new DeceasedRecord { Id = Guid.NewGuid(), PersonId = person.Id, SecularNameRaw = "架空過去帳名", SecularSearchKey = SearchText.Normalize("架空過去帳名") };
+        using (var db = fixture.Database.OpenContext())
+        {
+            db.AddRange(household, holder, related, old, person, deceased,
+                new PersonSearchAlias { Id = Guid.NewGuid(), PersonId = holder.Id, TextRaw = "旧字体別名", SearchKey = SearchText.Normalize("旧字体別名") },
+                new DharmaNameRecord { Id = Guid.NewGuid(), PersonId = person.Id, NameRaw = "架空法名", SearchKey = SearchText.Normalize("架空法名") },
+                new DeceasedPersonLink { Id = Guid.NewGuid(), DeceasedRecordId = deceased.Id, RelatedPersonId = related.Id },
+                new BurialRight { Id = Guid.NewGuid(), BurialSpaceId = space, HouseholdId = household.Id, HolderPersonId = holder.Id },
+                new BurialRight { Id = Guid.NewGuid(), BurialSpaceId = space, HolderPersonId = old.Id, Status = CurrentRecordStatus.Voided },
+                new IntermentRecord { Id = Guid.NewGuid(), BurialSpaceId = space, DeceasedRecordId = deceased.Id });
+            await db.SaveChangesAsync();
+        }
+        foreach (var name in new[] { "a-01", "架空世帯甲", "架空保持者", "旧字体別名", "架空過去帳名", "架空法名", "架空関係者" })
+            Assert.Equal(space, Assert.Single(await service.SearchAsync(search: name)).Id);
+        Assert.Empty(await service.SearchAsync(search: "取消済み保持者"));
+    }
 
     [Fact, Trait("Acceptance", "T-BUR-01"), Trait("Acceptance", "T-BUR-02")]
     public async Task LocationTreeAndNumberScopePreserveRawCodeAndRejectMovesDuplicatesAndReuse()

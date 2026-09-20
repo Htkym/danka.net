@@ -10,6 +10,43 @@ namespace Danka.NET.Application.Maps;
 
 public sealed class VisitorGuideService(IWorkspaceTransactionFactory transactions, AuthenticationSession session, IAssetStore assets, IGuidePdfRenderer renderer, IOutputFileStore output)
 {
+    public async ValueTask<VisitorGuidePreview> PreviewAsync(PreviewVisitorGuide request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var lease = session.Capture(Permission.ExportVisitorGuide);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lease.CancellationToken);
+        var token = linked.Token;
+        var selection = new ExportVisitorGuide(request.RevisionId, request.ShapeId, string.Empty, request.IncludeApprovedBackground, request.Entrance, request.ArrowStart, request.ArrowEnd);
+        GuideSnapshot? snapshot = null;
+        byte[]? pdf = null;
+        try
+        {
+            await using (var read = await transactions.BeginAsync(token).ConfigureAwait(false))
+            {
+                var actor = await read.ReadUserAccessAsync(lease.User.UserId, token).ConfigureAwait(false);
+                session.Commit(lease, Permission.ExportVisitorGuide, actor, static () => true);
+                snapshot = await SnapshotAsync(read, selection, true, token).ConfigureAwait(false);
+            }
+            pdf = await Task.Run(() => renderer.Render(snapshot.Guide!, token), token).ConfigureAwait(false);
+            await using var final = await transactions.BeginAsync(token).ConfigureAwait(false);
+            var current = await SnapshotAsync(final, selection, false, token).ConfigureAwait(false);
+            if (current.Identity != snapshot.Identity) throw Changed();
+            var access = await final.ReadUserAccessAsync(lease.User.UserId, token).ConfigureAwait(false);
+            var result = session.Commit(lease, Permission.ExportVisitorGuide, access, () =>
+            {
+                token.ThrowIfCancellationRequested();
+                return new VisitorGuidePreview(pdf);
+            });
+            pdf = null; // The caller owns the verified preview bytes.
+            return result;
+        }
+        finally
+        {
+            if (pdf is not null) CryptographicOperations.ZeroMemory(pdf);
+            if (snapshot?.Guide?.Background is { } background) CryptographicOperations.ZeroMemory(background.Png);
+        }
+    }
+
     public async ValueTask<VisitorGuideExportResult> ExportAsync(ExportVisitorGuide request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);

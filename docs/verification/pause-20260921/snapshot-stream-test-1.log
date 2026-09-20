@@ -1,0 +1,16 @@
+[rtk] /!\ No hook installed — run `rtk init -g` for automatic token savings
+Failed Tests:
+  Danka.NET.Infrastructure.Tests.Storage.WorkspaceBootstrapTests.EncryptedSnapshotKeepsItsCommittedStateWhileTheWorkspaceContinues
+    Error Message:
+    Danka.NET.Application.Common.UseCaseException : 変更理由の入力と文字数を確認してください。
+    Stack Trace:
+    at Danka.NET.Application.Common.InputValidation.Text(String value, String label, Int32 maximum, Boolean required) in D:\gitroot\danka.net\src\Danka.NET.Application\Common\InputValidation.cs:line 12
+    at Danka.NET.Application.Ledger.HouseholdService.SaveAsync(SaveHousehold request, CancellationToken cancellationToken) in D:\gitroot\danka.net\src\Danka.NET.Application\Ledger\HouseholdService.cs:line 21
+    at Danka.NET.Infrastructure.Tests.Storage.WorkspaceBootstrapTests.EncryptedSnapshotKeepsItsCommittedStateWhileTheWorkspaceContinues() in D:\gitroot\danka.net\tests\Danka.NET.Infrastructure.Tests\Storage\WorkspaceBootstrapTests.cs:line 42
+    --- End of stack trace from previous location ---
+    Results File: C:\Users\h_tky\AppData\Local\Temp\rtk_dotnet_testresults_1a0bf719a06bc601\h_tky_MY_OMNI_2026-09-21_00_31_35_net10.0.trx
+    
+
+
+fail dotnet test: 2 passed, 1 failed, 0 skipped, 0 warnings in 1 projects (8.4 s)
+RTK command failed with exit code 1. If diagnostics are insufficient, run the same skill command once with -Raw.

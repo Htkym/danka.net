@@ -1,6 +1,49 @@
 # Danka.NET v0.1 MVP 再開メモ
 
-2026-09-20更新。ゴールはv0.1 MVP全体。ユーザーがresumeを明示し実作業は続行している。get_goalはpausedのままで、提供APIにはresumeがない。完遂前にcompleteへ変更しない。
+2026-09-21更新。ゴールはv0.1 MVP全体。最新指示「一度きりのいいところでとめてください」に従い、実装・検証の区切りで一時停止する。MVPは未完了でありcompleteにしない。ユーザーの次のresumeで、下記の残件から続行する。
+
+## 一時停止のチェックポイント
+
+現在までのコードを停止用checkpointとして保存する。機能完成を表すリリースではない。開始時のmain/originは1402839で、最終checkpointは本メモを含むcommitを `git log -1` で確認する。公開リリースは行わない。concept原本10件のSHA-256は開始時と一致し、未追跡のまま維持した。
+
+追加の最小確認は次のとおり。全体試験や実寺院受入を完了した意味ではない。
+
+- Map media rev2を回収。finally内returnのCS0157をRootがifブロックへ修正したrev3で、map-media-winui-build-2.logが8projects/0errors/0warnings。map-media-ui-test-1.logは1件成功・警告0。背景の可視状態がロックで解除され、同一利用者の再開で復元されることを既存Map fixtureへ追加した。nativeの画像選択・承認・PDFダイアログ操作は未確認。
+- ProtectedArchiveのtry括弧不足をRootが修正。archive-search-test-2.logはアーカイブ3件と関連検索1件、計4件成功・警告0。
+- snapshot-stream-test-1.logではstream出力2件成功、snapshot fixtureが理由未指定で失敗。そのfixtureと、検査用DbContextを開いたままファイルを読む試験を修正し、snapshot-stream-test-3.logでsnapshot1件成功・警告0。製品Snapshot処理は変えていない。
+- PortableTableCodecを回収。テストのDbTransaction cast、Assert.Single analyzer、JSONデコード後の原文比較、SQLite provider初期化を修正。製品側はINSERT parameter名の不足を修正。portable-table-test-4.logで2件成功・警告0。検証内容は30表の列一覧と人物/利用者の行往復、秘密除外、不正行拒否であり、全業務・全素材の復旧ではない。
+- CSV backend2件+Preview1件、CSV画面1件も成功。限定レビューは下記の証跡を参照。
+
+未解消事項を先に扱う。
+
+- Map media review rev3でMedium候補が3件報告された。画像登録commit後・画面Apply前にleaseが失効すると登録結果/同一OperationIdを回収できないこと、不確定保存後に入力を変えると案内された一覧更新ではpending状態を解消できないこと、画面外/極小の背景でも閲覧済みとなること。Rootは停止指示に従いこの修正へは着手せず、再開時に順序を再現して対処する。Highは0件。証跡 artifacts/fleet-mvp/map-media-review-2/review.md、SHAD9B154EAA9098BB65014A396900408FF363DD66FB8689C3ECE98B714D9C09405。Map UI全体を受入完了とはしない。
+- archive-foundation review rev2のMedium指摘: `ProtectedArchive.ReadHeaderAsync` が `ZipArchive.Entries` を全件構築した後で項目数を検査する。大量の中央ディレクトリ項目による過大メモリ消費を、BCLで全件構築する前に拒否する必要がある。まだUI/保存serviceから使っていない。この指摘を直して再確認するまではアーカイブ包装を受入済みにしない。証跡 artifacts/fleet-mvp/archive-foundation-review-1/review.md、SHA18CF3F33B447A54F9402F9CB48828899C645376341C84F9E19C371D90BE9FE0F。
+- PortableTableCodecと関連検索の独立レビューは未実施。全30表に実行データを入れた往復、全地図版・素材・監査の照合も未実施。
+- WorkspaceProtectionService / IWorkspaceArchiveWriter / IStagedWorkspaceArchive / WorkspaceArchiveResult はApplication側の確定前権限検査とportだけを用意した段階。writer実装、DI、Zendiator要求/handler、MaintenanceRun、scheduler、復旧・可搬取込bootstrap、UIをまだ接続していない。未接続portを完了と数えない。
+- 関連検索は既存のBurialService.SearchAsyncから氏名・別名・法名・世帯・故人関係を現在の使用/納骨へたどる。取消済みの関係を除く試験は成功。検索結果から公開図への横断遷移は未実装。
+- 世帯の地区/区分/代表者選択、基本設定、利用者/役割/パスワード管理、監査UI、保全全体、通し受入が残る。
+
+子の結果は全てmainへ回収した。archive/tableのworktreeはRoot修正前の出力なので再コピーしない。進捗の作業経過は下に残すが、この停止チェックポイントを優先する。起動中のnativeアプリはない。停止時に全Fleet作業とRootの実行sessionを終了確認する。
+
+## 2026-09-21 の最新状態
+
+main/originは1402839までpush済み。地図・画像・PDFのbackendとnative codecを含む。下の旧記録にあるstage待ち/c67c7fdは過去状態。現在の追加UI/CSV/保全基盤は未commit。
+
+地図UI rev2は回収・独立レビュー済み。4ファイルsnapshot A7A8AFD242FF0371FAEBC27AF3F99B1E5C0A6BAE9A4466FD490019F5255B9FD6、review 3F77E548F97945D7393554C383F954E526855EC4CB338D8284B0587A1731FF43、指摘なし。map-ledger-winui-build-4.logは8projects/0errors/0warnings、map-editor-test-1.logは1件成功。故人・墓所UIの既存review4と合わせて未commit。これらを古いworktreeから再コピーしない。
+
+年忌CSV backendは回収・DI登録済み。BOM確認テストの型推論エラーだけRootが修正。csv-preview-test-2.logはCSV2件とPreview API1件の計3件成功、警告0、SHA67BAFFF54999A3226CF62A2BE66067EC31F6A66E3471CB03193686EDEEDD6D9C。CSV review rev2は7ファイル固定・指摘なし、review SHA7C463260343856063D2604577BA50CB91EA62EE6D5C09AA32BB1DA34CEA71EC0。CSVボタンは個人情報確認→保存先選択→算定時点連番で全件出力。MemorialEditorにfile portを追加し、対象年/規則の一致を確認する。memorial-csv-ui-test-1.logは1件成功・警告0。PreviewVisitorGuideはファイルを作らず、公開版/権限の再確認後に消去可能なPDFバイトを返す。WorkspaceFileInteractionはWindows.Data.Pdfで1ページを描画し、既存DialogGateで確認する。
+
+export-ui-review rev1は上記12ファイル固定・指摘なし。snapshot 5CE9532BD69D4FF364E50B6B955F832EC2C9975548C2253067E7BE222EA5ED0C、review 55BD8A78583DDFBB1C511C916FCB45756A8DEE3FC27C7D10EF2517A8E2C9D32C。新しいnative確認画面はまだビルド/実操作していない。MapEditorとMemorialEditorのctorはIWorkspaceFileInteractionを追加済み、Presentation fixtureもstub登録済み。
+
+Fleetの実装中作業は次の3件。全員build/test/restore/native/Git禁止、Rootだけ逐次検証。すべてapply_patchは担当treeの絶対パス。
+
+- /root/map_media_v1: D:/gitroot/danka.net-map-media。MapEditor.cs/.Media.cs、MapEditorView.xaml/.cs/.Media.csのみ。背景取込/表示/配置/承認と入口矢印・PDF確認出力。input map-media-input-1.json SHA7FFBE21A2D7C95E1CCF6523D0DE9E9CFB14E5A9628F202EC3BF7F06DA1530508。
+- /root/archive_envelope_v1: D:/gitroot/danka.net-archive-envelope。ProtectedArchive.cs/.Streams.csと限定testsのみ。4MiBのAEADチャンク、認証manifest、ストリームのwriter/reader。Root契約はMVP-ARCHIVE-CONTRACT.md、ArchiveHeader/Kind/SourceEntry。input archive-envelope-input-1.json SHA150C51F832C91100454147DC234E4876168645E34A99F624602E9BDF30B34BA9。
+- /root/portable_tables_v1: D:/gitroot/danka.net-portable-tables。PortableTableCodec.cs/.Read.cs/.Write.csと限定testsのみ。全30表JSONL/3CSV/schema、秘密を除外し原文/ID/時刻を保つparameterized SQL取込。Root契約PortableColumn/PortableTableInventory/ArchiveSourceEntry。input portable-tables-input-1.json SHA4E371CCD36E2B755FDDA6D79655FED9640529D0AEB14624291A30612CADB39D9。AppUserのLockoutUntilUtc等認証状態を除外、取込時全員unparseable hash、CredentialUpdatedAtはUnixEpoch、Rootが選択管理者だけ新passwordを設定する。
+
+RootはWorkspaceSnapshot（SQLite BackupDatabaseの暗号化コピー・時点の素材参照・DPAPI除外の回復包装）、LocalWorkspaceManager.UseWorkspaceAsync（共有鍵を借用し終了まで追跡）、OutputFileStore.StageStreamAsync（readback可能な保持handle、最後だけrename）、KeyProtection.Wrap/UnwrapPortableKeyを追加した。snapshot-stream-test-1.logの集中3件は実行中なので再開時に実exitを見る。現用DBをdrainする新機構は増やさず、SQLiteのonline backupで一貫コピーし、素材は既存の不変ファイルを参照する。公式仕様 https://learn.microsoft.com/dotnet/standard/data/sqlite/backup も確認。バックアップ全体の作成/復旧、Portable bootstrap、scheduler、管理UIは未実装である。
+
+次はMap media回収→一回の統合WinUI build、必要な操作確認。archive/table worker回収→集中試験と独立レビュー→全体保全service/bootstrap/scheduler/UIへ接続する。関連検索、世帯分類、利用者/設定/監査、通し受入も残っている。MVP全体は未完了。
 
 ## 最新の再開位置（23時台後半）
 

@@ -95,10 +95,11 @@ public sealed partial class PeopleEditor : WorkspaceEditor
     {
         CommitStaging();
         var request = GetSaveRequest(BuildInput(), Aliases.ToArray(), HouseholdLinks.ToArray());
+        var retry = saveRequiresConfirmation;
         saveRequiresConfirmation = true;
         LedgerSaveResult result;
         try { result = await Application.SendAsync(request, cancellationToken); }
-        catch (UseCaseException) { ClearFailedSave(request); throw; }
+        catch (UseCaseException) when (!retry) { ClearFailedSave(request); throw; }
         var exact = await Application.SendAsync(new GetPerson(result.Id), cancellationToken)
             ?? throw new UseCaseException("RECORD_NOT_FOUND", "保存した人物を読み直せませんでした。もう一度更新してください。");
         var people = await Application.SendAsync(new GetPeople(SearchText, Deleted: IsTrashVisible, Take: 100), cancellationToken);
@@ -244,9 +245,10 @@ public sealed partial class PeopleEditor : WorkspaceEditor
     {
         var person = SelectedPerson ?? throw new UseCaseException("VALIDATION_FAILED", "対象の人物を選択してください。");
         var request = GetDeleteRequest(person);
+        var retry = deletionRequiresConfirmation;
         deletionRequiresConfirmation = true;
         try { await Application.SendAsync(request, token); }
-        catch (UseCaseException) { ClearFailedDeletion(request); throw; }
+        catch (UseCaseException) when (!retry) { ClearFailedDeletion(request); throw; }
         var people = await Application.SendAsync(new GetPeople(SearchText, Deleted: false, Take: 100), token);
         Apply(lease, () =>
         {

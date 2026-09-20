@@ -156,7 +156,7 @@ public sealed class MemorialService
     private static MemorialRuleDetails ToDetails(MemorialRuleSet row, IReadOnlyList<MemorialRuleItem> items) =>
         new(row.Id, row.Revision, row.RuleSetCode, row.NameRaw, ToSnapshot(row, items), row.ConfirmationNoteRaw);
 
-    private static MemorialRuleSnapshot ToSnapshot(MemorialRuleSet row, IReadOnlyList<MemorialRuleItem> items) =>
+    internal static MemorialRuleSnapshot ToSnapshot(MemorialRuleSet row, IReadOnlyList<MemorialRuleItem> items) =>
         new(row.Id, row.Version, row.EffectiveFromTargetYear, row.EffectiveToTargetYear, row.Status, row.LeapDayPolicy,
             row.ConfirmedByUserId, row.ConfirmedAtUtc, items.Select(value => new MemorialRuleItemSnapshot(value.Id, value.ItemCode, value.Label, value.YearOffset, value.SortOrder, value.IsEnabled)).ToArray());
 

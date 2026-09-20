@@ -9,10 +9,16 @@ public sealed class WorkspaceEditorTemplateSelector : DataTemplateSelector
 {
     public DataTemplate? People { get; set; }
     public DataTemplate? Memorial { get; set; }
+    public DataTemplate? Deceased { get; set; }
+    public DataTemplate? Burial { get; set; }
+    public DataTemplate? Map { get; set; }
     protected override DataTemplate? SelectTemplateCore(object item) => item switch
     {
         PeopleEditor => People,
         MemorialEditor => Memorial,
+        Danka.NET.Presentation.Deceased.DeceasedEditor => Deceased,
+        Danka.NET.Presentation.Burial.BurialEditor => Burial,
+        Danka.NET.Presentation.Maps.MapEditor => Map,
         _ => base.SelectTemplateCore(item)
     };
     protected override DataTemplate? SelectTemplateCore(object item, DependencyObject container) => SelectTemplateCore(item);

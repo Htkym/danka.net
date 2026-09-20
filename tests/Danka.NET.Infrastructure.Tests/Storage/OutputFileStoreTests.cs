@@ -5,6 +5,32 @@ namespace Danka.NET.Infrastructure.Tests.Storage;
 public sealed class OutputFileStoreTests
 {
     [Fact]
+    public async Task StreamingOutputIsReadableBeforePromotionAndFailureRemovesItsTemporaryFile()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "Danka.NET.OutputTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path = Path.Combine(directory, "archive.dankabackup");
+            var bytes = new byte[65537]; Random.Shared.NextBytes(bytes);
+            var store = new OutputFileStore();
+            await using (var staged = await store.StageStreamAsync(path, async (stream, token) =>
+            {
+                await stream.WriteAsync(bytes, token); stream.Position = 0;
+                var copy = new byte[bytes.Length]; await stream.ReadExactlyAsync(copy, token);
+                Assert.Equal(bytes, copy); Assert.False(File.Exists(path));
+            }, default)) staged.Complete();
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+            await Assert.ThrowsAsync<IOException>(() => store.StageStreamAsync(Path.Combine(directory, "failed.dankabackup"), async (stream, token) =>
+            {
+                await stream.WriteAsync(bytes, token); throw new IOException("fixture verification failure");
+            }, default).AsTask());
+            Assert.Equal(path, Assert.Single(Directory.GetFiles(directory)));
+        }
+        finally { Directory.Delete(directory, true); } // Fixture owns this unique directory.
+    }
+
+    [Fact]
     public async Task StagedHandleRejectsReadersThatWouldPreventCleanup()
     {
         var directory = Path.Combine(Path.GetTempPath(), "Danka.NET.OutputTests", Guid.NewGuid().ToString("N"));

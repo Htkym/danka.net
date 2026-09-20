@@ -1,0 +1,63 @@
+<UserControl
+    x:Class="Danka.NET.UI.WinUI.DeceasedEditorView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:deceased="using:Danka.NET.Presentation.Deceased"
+    xmlns:ledger="using:Danka.NET.Application.Ledger"
+    xmlns:local="using:Danka.NET.UI.WinUI">
+    <ContentControl IsEnabled="{x:Bind local:DeceasedEditorView.IsAvailable(ViewModel.IsBusy), Mode=OneWay}">
+        <Grid ColumnSpacing="24">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="340" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+            <Grid RowSpacing="8">
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Grid Grid.Row="1" ColumnSpacing="8">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <AutoSuggestBox PlaceholderText="俗名・法名・読みを検索" Text="{x:Bind ViewModel.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="DeceasedSearch" />
+                    <Button Grid.Column="1" Content="検索" Command="{x:Bind ViewModel.RefreshCommand}" AutomationProperties.AutomationId="SearchDeceased" />
+                    <Button Grid.Column="2" Content="ごみ箱" Command="{x:Bind ViewModel.ToggleTrashCommand}" AutomationProperties.AutomationId="ToggleDeceasedTrash" />
+                </Grid>
+                <ListView Grid.Row="2" ItemsSource="{x:Bind ViewModel.DeceasedRecords}" SelectionChanged="OnDeceasedSelectionChanged" AutomationProperties.AutomationId="DeceasedList">
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="ledger:DeceasedDetails">
+                            <StackPanel Padding="8" Spacing="2"><TextBlock Text="{x:Bind Input.SecularNameRaw, Mode=OneTime}" /><TextBlock Text="{x:Bind Input.DharmaNameRaw, Mode=OneTime}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></StackPanel>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Grid>
+            <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel MaxWidth="760" Spacing="12">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><TextBlock Text="過去帳の登録・編集" Style="{ThemeResource SubtitleTextBlockStyle}" /><StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"><Button Content="新規" Command="{x:Bind ViewModel.NewDeceasedCommand}" AutomationProperties.AutomationId="NewDeceased" /><Button Content="取り消す" Command="{x:Bind ViewModel.CancelEditCommand}" AutomationProperties.AutomationId="CancelDeceasedEdit" /><Button Content="削除・復元" Command="{x:Bind ViewModel.SetDeceasedDeletedCommand}" Visibility="{x:Bind local:DeceasedEditorView.BoolToVisibility(ViewModel.IsAdministrator), Mode=OneWay}" AutomationProperties.AutomationId="SetDeceasedDeleted" /></StackPanel></Grid>
+                    <InfoBar IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}" Severity="Error" Title="操作できませんでした" Message="{x:Bind ViewModel.ErrorText, Mode=OneWay}" IsClosable="False" />
+                    <ContentControl IsEnabled="{x:Bind ViewModel.CanEditDraft, Mode=OneWay}">
+                        <StackPanel Spacing="12">
+                            <TextBlock Text="故人本人" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                            <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><AutoSuggestBox PlaceholderText="既存の人物を検索" Text="{x:Bind ViewModel.PersonSearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="DeceasedPersonSearch" /><Button Grid.Column="1" Content="人物を検索" Command="{x:Bind ViewModel.SearchPeopleCommand}" AutomationProperties.AutomationId="SearchDeceasedPeople" /></Grid>
+                            <ComboBox Header="人物" ItemsSource="{x:Bind ViewModel.PersonOptions}" SelectedItem="{x:Bind ViewModel.SelectedPerson, Mode=OneWay}" SelectionChanged="OnPersonSelectionChanged" IsEnabled="{x:Bind ViewModel.CanSelectPerson, Mode=OneWay}" DisplayMemberPath="Input.NameRaw" AutomationProperties.AutomationId="DeceasedPerson" />
+                            <TextBox Header="俗名" Text="{x:Bind ViewModel.SecularName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="DeceasedSecularName" />
+                            <TextBox Header="俗名の読み" Text="{x:Bind ViewModel.SecularReading, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="DeceasedSecularReading" />
+                            <TextBox Header="法名・戒名" Text="{x:Bind ViewModel.DharmaName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="DeceasedDharmaName" />
+                            <TextBox Header="法名・戒名の読み" Text="{x:Bind ViewModel.DharmaReading, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="DeceasedDharmaReading" />
+                            <TextBlock Text="没年月日（必須）" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                            <local:HistoricalDateView DataContext="{x:Bind ViewModel.DeathDate, Mode=OneWay}" />
+                            <StackPanel Orientation="Horizontal" Spacing="8"><TextBox Width="180" Header="享年などの表記" Text="{x:Bind ViewModel.RecordedAgeLabel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="DeceasedAgeLabel" /><TextBox Width="180" Header="年齢の原記載" Text="{x:Bind ViewModel.RecordedAgeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="DeceasedAgeText" /></StackPanel>
+                            <TextBox Header="備考" Text="{x:Bind ViewModel.Note, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" AutomationProperties.AutomationId="DeceasedNote" />
+                            <TextBlock Text="世帯との関係" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                            <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><AutoSuggestBox PlaceholderText="世帯名を検索" Text="{x:Bind ViewModel.HouseholdSearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="DeceasedHouseholdSearch" /><Button Grid.Column="1" Content="世帯を検索" Command="{x:Bind ViewModel.SearchHouseholdsCommand}" AutomationProperties.AutomationId="SearchDeceasedHouseholds" /></Grid>
+                            <ComboBox Header="世帯" ItemsSource="{x:Bind ViewModel.HouseholdOptions}" SelectedItem="{x:Bind ViewModel.SelectedHouseholdOption, Mode=OneWay}" SelectionChanged="OnHouseholdOptionSelectionChanged" DisplayMemberPath="Input.DisplayNameRaw" AutomationProperties.AutomationId="DeceasedHousehold" />
+                            <ListView ItemsSource="{x:Bind ViewModel.HouseholdLinkRows}" SelectionChanged="OnHouseholdLinkSelectionChanged" MaxHeight="160" AutomationProperties.AutomationId="DeceasedHouseholdLinks"><ListView.ItemTemplate><DataTemplate x:DataType="deceased:DeceasedHouseholdLinkDisplay"><StackPanel Padding="6"><TextBlock Text="{x:Bind Label, Mode=OneTime}" /><TextBlock Text="{x:Bind Input.RelationshipRaw, Mode=OneTime}" /><TextBlock Text="{x:Bind Input.NoteRaw, Mode=OneTime}" Style="{ThemeResource CaptionTextBlockStyle}" /></StackPanel></DataTemplate></ListView.ItemTemplate></ListView>
+                            <StackPanel Orientation="Horizontal" Spacing="8"><TextBox Width="200" Header="続柄" Text="{x:Bind ViewModel.HouseholdRelationship, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="DeceasedHouseholdRelationship" /><TextBox Width="220" Header="関係の備考" Text="{x:Bind ViewModel.HouseholdRelationshipNote, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="DeceasedHouseholdRelationshipNote" /><Button VerticalAlignment="Bottom" Content="追加・更新" Command="{x:Bind ViewModel.AddOrUpdateHouseholdLinkCommand}" AutomationProperties.AutomationId="AddDeceasedHouseholdLink" /><Button VerticalAlignment="Bottom" Content="解除" Command="{x:Bind ViewModel.RemoveHouseholdLinkCommand}" AutomationProperties.AutomationId="RemoveDeceasedHouseholdLink" /></StackPanel>
+                            <TextBlock Text="人物との関係" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                            <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions><AutoSuggestBox PlaceholderText="関係者を検索" Text="{x:Bind ViewModel.RelatedPersonSearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="DeceasedRelatedPersonSearch" /><Button Grid.Column="1" Content="人物を検索" Command="{x:Bind ViewModel.SearchRelatedPeopleCommand}" AutomationProperties.AutomationId="SearchDeceasedRelatedPeople" /></Grid>
+                            <ComboBox Header="関係者" ItemsSource="{x:Bind ViewModel.RelatedPersonOptions}" SelectedItem="{x:Bind ViewModel.SelectedRelatedPersonOption, Mode=OneWay}" SelectionChanged="OnRelatedPersonOptionSelectionChanged" DisplayMemberPath="Input.NameRaw" AutomationProperties.AutomationId="DeceasedRelatedPerson" />
+                            <ListView ItemsSource="{x:Bind ViewModel.RelatedPersonRows}" SelectionChanged="OnRelatedPersonSelectionChanged" MaxHeight="160" AutomationProperties.AutomationId="DeceasedRelatedPeople"><ListView.ItemTemplate><DataTemplate x:DataType="deceased:DeceasedPersonLinkDisplay"><StackPanel Padding="6"><TextBlock Text="{x:Bind Label, Mode=OneTime}" /><TextBlock Text="{x:Bind Input.RelationshipRaw, Mode=OneTime}" /><TextBlock Text="{x:Bind Input.RoleLabelRaw, Mode=OneTime}" /><TextBlock Text="{x:Bind Input.NoteRaw, Mode=OneTime}" Style="{ThemeResource CaptionTextBlockStyle}" /></StackPanel></DataTemplate></ListView.ItemTemplate></ListView>
+                            <StackPanel Orientation="Horizontal" Spacing="8"><TextBox Width="150" Header="続柄" Text="{x:Bind ViewModel.RelatedPersonRelationship, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="DeceasedRelatedPersonRelationship" /><TextBox Width="150" Header="役割" Text="{x:Bind ViewModel.RelatedPersonRole, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="DeceasedRelatedPersonRole" /><TextBox Width="180" Header="備考" Text="{x:Bind ViewModel.RelatedPersonNote, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="DeceasedRelatedPersonNote" /><Button VerticalAlignment="Bottom" Content="追加・更新" Command="{x:Bind ViewModel.AddOrUpdateRelatedPersonCommand}" AutomationProperties.AutomationId="AddDeceasedRelatedPerson" /><Button VerticalAlignment="Bottom" Content="解除" Command="{x:Bind ViewModel.RemoveRelatedPersonCommand}" AutomationProperties.AutomationId="RemoveDeceasedRelatedPerson" /></StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="8"><Button Content="保存" Command="{x:Bind ViewModel.SaveCommand}" AutomationProperties.AutomationId="SaveDeceased" /></StackPanel>
+                        </StackPanel>
+                    </ContentControl>
+                    <TextBox Header="変更・削除・復元の理由" Text="{x:Bind ViewModel.Reason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="DeceasedReason" IsEnabled="{x:Bind ViewModel.CanWrite, Mode=OneWay}" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </ContentControl>
+</UserControl>

@@ -6,12 +6,18 @@
     xmlns:local="using:Danka.NET.UI.WinUI"
     xmlns:people="using:Danka.NET.Presentation.People"
     xmlns:memorial="using:Danka.NET.Presentation.Memorial"
+    xmlns:deceased="using:Danka.NET.Presentation.Deceased"
+    xmlns:burial="using:Danka.NET.Presentation.Burial"
+    xmlns:maps="using:Danka.NET.Presentation.Maps"
     Loaded="OnLoaded"
     Unloaded="OnUnloaded">
     <Page.Resources>
         <DataTemplate x:Key="PeopleEditorTemplate" x:DataType="people:PeopleEditor"><local:PeopleEditorView /></DataTemplate>
         <DataTemplate x:Key="MemorialEditorTemplate" x:DataType="memorial:MemorialEditor"><local:MemorialEditorView /></DataTemplate>
-        <local:WorkspaceEditorTemplateSelector x:Key="EditorTemplates" People="{StaticResource PeopleEditorTemplate}" Memorial="{StaticResource MemorialEditorTemplate}" />
+        <DataTemplate x:Key="DeceasedEditorTemplate" x:DataType="deceased:DeceasedEditor"><local:DeceasedEditorView /></DataTemplate>
+        <DataTemplate x:Key="BurialEditorTemplate" x:DataType="burial:BurialEditor"><local:BurialEditorView /></DataTemplate>
+        <DataTemplate x:Key="MapEditorTemplate" x:DataType="maps:MapEditor"><local:MapEditorView /></DataTemplate>
+        <local:WorkspaceEditorTemplateSelector x:Key="EditorTemplates" People="{StaticResource PeopleEditorTemplate}" Memorial="{StaticResource MemorialEditorTemplate}" Deceased="{StaticResource DeceasedEditorTemplate}" Burial="{StaticResource BurialEditorTemplate}" Map="{StaticResource MapEditorTemplate}" />
     </Page.Resources>
     <Grid Padding="24" RowSpacing="16">
         <Grid.RowDefinitions>

@@ -19,13 +19,20 @@ public partial class App : Microsoft.UI.Xaml.Application
         var services = new ServiceCollection();
         services.AddDankaApplication();
         services.AddDankaLocalWorkspace();
+        services.AddSingleton<Danka.NET.Application.Assets.IMapImageCodec, MapImageCodec>();
         MainWindow? window = null;
         services.AddSingleton<IDispatcher>(new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()));
-        services.AddSingleton<IWorkspaceInteraction>(new WorkspaceInteraction(() => window?.Content?.XamlRoot,
-            () => window is null ? throw new InvalidOperationException("Window is unavailable.") : WinRT.Interop.WindowNative.GetWindowHandle(window)));
+        var interaction = new WorkspaceInteraction(() => window?.Content?.XamlRoot,
+            () => window is null ? throw new InvalidOperationException("Window is unavailable.") : WinRT.Interop.WindowNative.GetWindowHandle(window));
+        services.AddSingleton<IWorkspaceInteraction>(interaction);
+        services.AddSingleton<IWorkspaceFileInteraction>(new WorkspaceFileInteraction(
+            () => window is null ? throw new InvalidOperationException("Window is unavailable.") : WinRT.Interop.WindowNative.GetWindowHandle(window), interaction));
         services.AddScoped<WorkspaceViewModel>();
         services.AddScoped<WorkspaceEditor, Danka.NET.Presentation.People.PeopleEditor>();
         services.AddScoped<WorkspaceEditor, Danka.NET.Presentation.Memorial.MemorialEditor>();
+        services.AddScoped<WorkspaceEditor, Danka.NET.Presentation.Deceased.DeceasedEditor>();
+        services.AddScoped<WorkspaceEditor, Danka.NET.Presentation.Burial.BurialEditor>();
+        services.AddScoped<WorkspaceEditor, Danka.NET.Presentation.Maps.MapEditor>();
         var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
         window = new MainWindow(provider);
         _window = window;

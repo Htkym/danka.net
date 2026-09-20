@@ -1,0 +1,6 @@
+🔎 Resolving project...
+🔎 Danka.NET.UI.WinUI.csproj  ·  Release | x64
+Launching packaged application...
+✅ 21C4EF77-3453-47E3-9308-09EF46D53F2E_1z32rh13vfry6 launched (PID: 31304)
+Full debug log: 
+C:\Users\h_tky\AppData\Local\Temp\winapp-dumps\debug-31304-20260920-223208.log

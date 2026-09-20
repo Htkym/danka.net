@@ -1,51 +1,47 @@
-# v0.1 MVP 再開メモ
+# Danka.NET v0.1 MVP 再開メモ
 
-2026-09-20更新。ゴールはDanka.NETのv0.1 MVP全体。部分実装だけでcompleteにしない。ユーザーはresumeを明示したので実作業は続行中だが、get_goalはpausedのまま。提供されたgoal APIにresume機能はなく、ホスト側での状態変更が必要。activeに変更したとは報告しない。
+2026-09-20更新。ゴールはv0.1 MVP全体。ユーザーがresumeを明示し実作業は続行している。get_goalはpausedのままで、提供APIにはresumeがない。完遂前にcompleteへ変更しない。
 
-## 維持する指定
+## 固定事項
 
-- 正式名Danka.NET、solution danka.net.slnx。PDF依存はMIT / Apache 2.0 / 自作のみ。
-- 別PCは不要。同PCの隔離import/exportで原文・ID・関連・全地図版・素材・監査を保持する。寺院見本の担当者は未定。
-- 検証は最小限。変更箇所・保全に直結する試験だけを行い、全体試験を反復しない。
-- Fleet、実装、進捗メモ、検証済みソースのcommit/pushは許可済み。公開リリースは対象外。
-- conceptの10原本は未追跡のまま保全し、変更/add/deleteしない。開始hashはartifacts/fleet-mvp/baseline.json。
+正式名Danka.NET、solution danka.net.slnx。PDF依存はMIT/Apache2.0/自作だけ。別PCは不要、同PCの隔離import/exportで原文/ID/全関連/全地図版/素材/監査を保持する。実寺院見本の担当は未定。検証は最小限、変更境界の少数試験と必要な実UIに絞る。Fleet、ソース編集、privatecommit/pushは許可済み、公開リリースは除外。concept10原本は未追跡のまま保全しadd/deleteしない。hash baselineはartifacts/fleet-mvp/baseline.json。
 
-## Gitと作業状態
+現環境はdanger-full-access / approval never。sandbox_permissionsを付けない。.NETはPATHの10.0.300。全worktreeがD:/gitroot/zen.mvvm出力を共有するので、dotnet build/test/restoreはRootだけが逐次実行する。非自明build/testはrtk-dotnet-verify。実UIはwinapp run --debug-outputでattached起動し、直接exeやdetached起動をしない。
 
-main HEAD6165b81、origin/mainはfc0f9bbまでpush済み。今回の人物・故人・墓所・年忌・初期画面の変更は未コミット。git statusを必ず再確認する。現環境はdanger-full-access / approval neverであり、sandbox_permissionsを付けない。
+## Gitと完了済みの境界
 
-## 実装と証拠
+Danka main/originは06040e36e1921bbd7ddd286d643eb68e5e1dacbdまでpush済み。この後の人物/年忌UI34filesは検証してstage済み、これからcommit/pushする。git statusを必ず再確認する。Zen.MVVM main/originは64e836fへpush済み。
 
-既存のDomain、正規化30表、暗号化SQLite3MC/WAL、鍵束/回復鍵、認証・セッション、業務/監査/receipt/変更連番の同時確定、世帯CRUD、素材暗号保存、WorkspaceBootstrap、寿命追跡、PDF描画器、CSV安全化は前の記録を参照。
+既存のDomain、暗号化SQLite/WAL/素材、30表、認証/セッション、業務/監査/receipt/連番の同時確定、世帯/人物/故人/墓所/年忌Backendは前のMVP-PLAN/証跡を参照。初期設定/ログイン/世帯UIはf5d5634、共通WorkspaceEditorは963a7ba、GetPerson/GetDeceased exactqueryはd5b0bf6。
 
-今回追加した人物/故人のCRUD・別名・多世帯/関係者・法名・部分日付は、3件のfocused test成功（artifacts/fleet-mvp/people-tests-2.log）。独立レビューの法名の読み欠落、別名の読み別重複判定を修正し、再レビュー指摘なし。review snapshot2 SHA56706C0A0D352671AFECFEFE73A5069F976B95BD7C4FBF0AAE57397434025B5C。
+06040e3でSchema2の明示更新を追加。管理者認証後、旧1を別の暗号化世代へコピーし2表を再構築、全schema/FK/integrity/素材検査後にpointerをFile.Replace。元の世代と旧pointerを保持する。旧世代の認証カウンター/監査は通常更新するが、業務行は変えない。確認履歴はSourceRevisionId→MapRevisionのFKへ変え、図形削除後も残す。WorkspaceUpgradeTests2件成功・独立限定レビュー指摘なし。docs/verification/schema-upgrade-20260920。
 
-墓所の施設/階層/番号範囲・区画・現在使用者・現在納骨の初期登録/訂正/無効化を追加。2件成功（burial-tests-3.log）、訂正を管理者限定へ修正後の対象1件成功（burial-tests-4.log）。独立再レビュー指摘なし、snapshot2 SHA6BE76755A1CE0A80043BBCD4ADC2CBC9BE3E2506D4B095373017BD819150A44F。番号の再利用禁止、空きと現在関係の矛盾、2つ目の現在納骨を拒否する。UIは未接続。
+Zen.MVVM 64e836fは継承CanExecuteと複数Observableから共通Notify先への衝突を修正。対象2件成功、独立レビュー指摘なし。静的述語は従来どおり使える。argsは実APIでPropertyChangedEventArgsを渡す。
 
-年忌の規則保存/確認/廃止・候補計算はFleet担当からmainへコピー済み。MemorialServiceとZendiator入口、DIを追加。子の2件成功ログmemorial-child-test.log（SHA EC0F32263EB42E65F7D6B4C0869F3BDF748DACE8B9D8D09E9CB3B1855F58BD4F）。Rootレビュー・統合検証、CSVとUIは未完了。
+## 人物/年忌UIの統合
 
-初期設定/開く/ログイン/世帯編集画面はmainへコピーし、App/MainWindowをWorkspacePage/WorkspaceViewModelへ接続した。旧準備画面MainPage/ShellViewModel/GetWorkspaceStatusとその4試験を削除。新UIテストへ置き換える途中。ロック時の未保存入力保持・異なる利用者の破棄確認・実行中の追跡・変更前lease照合を修正中。回復コードは表示確認までメモリーで保持し、表示失敗時の再試行ボタンと終了時の表示を追加。Rootの最新UI変更は未ビルド/未テスト。子のUIビルドは成功したがWMC1506が2件あり、最新変更後の実ビルドで確認する。
+PeopleEditor/HistoricalDateEditorとMemorialEditorをmainへ回収し、WorkspaceViewModelのTabs/ActiveEditor、DataTemplateSelector、Appscoped登録へ接続。GetHousehold exactqueryも追加。親が個別EditorのActivate/Deactivate/CanLeaveと利用者交代Resetを管理する。個別Viewは二重に生命周期を動かさない。
 
-## Fleet
+共通WorkspaceEditorのprotectedvirtual NotifyCommandsがCanRead/CanWriteの変更を通知し、派生がコマンドと算出状態を再評価する。手動通知はcached PropertyChangedEventArgs。Observablepartialはpublic、初期化子禁止でctor初期化、Notifyは一属性一対象。
 
-/root/workspace_ui: 完了・凍結、D:/gitroot/danka.net-ui。最初にmainへ書いたため、後半は専用worktreeへ移し、4ファイルだけ回収済み。追加のsource変更はRoot mainが所有する。
-/root/memorial_service: 完了・凍結、D:/gitroot/danka.net-memorial。Application/MemorialのIMemorialRepository以外の新ファイルとMemorialServiceTestsだけ回収。コピーされた他のdirty baselineを取り込まない。
-/root/workspace_boundary_review: 人物/墓所の限定レビュー完了。/root/portable_contract: 完全可搬形式の調査完了。現在のlive状態は再確認する。close APIなし。
+人物rev2と年忌rev2の独立レビューで4件/5件を修正済み。対象3試験はeditor-integration-test-3.logで成功。人物入力訂正、確定後再読込失敗の同一操作再試行、未保存切替拒否/破棄/再表示、管理者trashから一般入力者復帰、年忌規則保存/確定を実DI/暗号化保存で確認。
 
-## 次の手順
+WinUIはledger-editors-winui-build-6.logで8project/0error/0warning。最初のnativePID53268はテンプレートrootへのDataContext={x:Bind}自己書戻しでstack overflow。dotnet tool exec dotnet-dumpのmanaged stackで特定し、そのバインドを外して修正。PID31304で既存fixtureのopen/login→人物切替/新規/保存→年忌切替/新規→通常終了exit0。現在appは起動していない。証跡docs/verification/ledger-editors-20260920。最後の寸法/共通日付見出し変更はbuildのみでUIを反復していない。
 
-新WorkspaceViewModelの実DIを使う少数の試験、WinUIビルド/起動、UIと年忌の限定レビューを完了し、今回のまとまりをcommit/pushする。メモを更新してから次のUI・地図・保全へ進む。人物/故人/年忌/墓所の画面、地区・区分と代表者選択、地図編集/照合/公開/安全PDF、管理者設定・監査、自動バックアップ・完全可搬export/import・安全世代切替は残作業。全MVPの受入は未完了。
+UIデモ保存先artifacts/fleet-mvp/editor-smoke-workspaceは架空寺院/架空人物のみ。native初回のdumpには試験資格情報があり得るためコミットしない。クラッシュ調査補助winappPID52416は終了し、元のattachedsession58653はexit1、修復後session27183はexit0。
 
-可搬形式の調査では全30表・全素材・全版を対象とし、通常exportから認証秘密を除外、backupは保護された認証情報を保持する。既存AuthenticatedEnvelopeは64MiB上限。標準ZipArchiveの各entryを既存AEADで暗号化し、認証manifestで集合/名前/長さ/hashを束ねる案をRootが検討中だが未実装・未確定。DatasetId/業務ID保持、新KeyIdで素材再暗号化、import利用者の資格情報再設定、安全なpointer置換の契約を実装前に固定する。
+## 残る並列作業
 
-## 直近の追加更新
+各childは必ず絶対パスをapply_patchへ渡し、exec_commandのworkdirを毎回指定する。Set-Locationは次のツールに永続しない。以前のgenerator/map担当は誤ってmainへ相対パッチを書いた。Rootが事前clean/所有範囲を確認して保全し、mapの2ファイルは専用treeへ移して再開済み。
 
-年忌13ファイルの独立レビューは指摘なし（snapshot SHA3A377FDEB1EE04E57A90C00062E1A9F0631823298FE3FE9B8D5D7B7EE8186858）。
+- /root/map_service rev2: D:/gitroot/danka.net-map-service、HEAD06040e3、branchfleet/map-service。実装完了凍結、まだmainへ回収していない。新MapService partial5files/MapContentDigest/8handlers/3tests。Root API/repo input snapshot SHA94E5A5222037791FBC17F957B9B1DDBB414CF397B1A563717DCD1EB8EB62E514、service review snapshot SHA0D033D234CFB432C5F30C6E1B349237A4E08DC7B0670F00D366A024A23E0B305。/root/workspace_ui_reviewが限定レビュー中。既出: Query.csにCommon using欠落、SaveDraftが承認済み非nullApprovalIdを常に拒否、監査afterが実際に無効化したVerificationIdを反映していない。Root修正/対象試験/公開切替rollback試験を追加して受け入れる。
+- /root/deceased_ui_v1: D:/gitroot/danka.net-deceased-ui、HEAD06040e3。新Presentation/Deceased3filesとDeceasedEditorView2files完了凍結、未回収/未ビルド。Rootownedcommoninput SHA8AD867E2C1A7FF7271A574EB98F3273763BC59807DCDAC8D70C561943C5B1E0A。個人選択、法名、没日、複数世帯/関係者、admintrash。APIには故人専用aliasesがないので作っていない。RootはDI/Templatesを追加する。
+- /root/burial_ui_v1: D:/gitroot/danka.net-burial-ui、HEAD06040e3。新Presentation/Burial/**とBurialEditorView2filesを実装中。Rootownedcommon+GetBurialSpace input SHA792A9E6EB7C783B07F672AC7C16051D52F86CB2FBFE6369BA90B448FAE20E51E。全員dotnet/build/restore/test/launchは禁止。Root統合確認だけ行う。
 
-UIは実起動PID45560、Release x64のビルド0警告/0エラー、初期フォーム・作成入力拒否・終了の確認を行った。デバッグログに例外の初回通知とRPC_E_WRONG_THREADが一行あるが、スタックもコードとの対応もなく、具体的な不具合とは断定していない。通常終了exit0。UIレビューで回復コードEsc、前利用者の検索語、保存後の一覧失敗の再試行、フィルター外の保存内容消失を修正。現在3試験成功（workspace-ui-tests-3.log）、UI再レビューrevision3待ち。IWorkspaceInteraction.ShowRecoveryCodeAsyncはboolを返し、Primary操作のみ記録済みとする。最新sourceの最終WinUIビルドはworkspace-ui-build-4.logへ出力中。前の--no-restoreビルドは他の試験でZen.WinUIのRID assetsが変わってNETSDK1047になったため、restore込みへ変更した。
+mainにはMap DTO/IMapRepository/SqliteMapRepository/transaction転送と、墓所GetBurialSpace exactqueryが未commitである。Mapの8requestはhandler未実装だとZEN0001になるため、専用map-service treeだけに置き、serviceと一緒に回収する。Rootの既存DTO/共通schema/DIをchildの旧版で上書きしない。
 
-地図の確認履歴→現在MapShapeの複合FKは、確認済み下書き図形の削除を阻害する。実装時には確認履歴を残したまま、このFKをSourceRevisionId→MapRevisionの参照へ変更する必要がある。既存DB向けの安全なschema移行と一緒に扱い、既存DBを削除して済ませない。確認記録を作る権限はEditDraftMap（管理者/入力者）、公開と来訪者背景承認は管理者。Researcher /root/portable_contractのmap-integrity-contract結果参照。まだschema変更はしていない。
+## 次に完了する作業
 
-UI再レビューrevision3は4件すべて解消しHigh/Medium指摘なし。最終WinUIビルド8project/0error/0warning（workspace-ui-build-4.log）。回復コードの説明文と墓所試験のAcceptance属性だけをその後訂正。証跡と注意点はdocs/verification/mvp-ledger-ui-20260920/README.md。今回のまとまりをcommit/pushする段階。
+現在stageの人物/年忌UIをcommit/push。Mapserviceを回収・修正・focused検証、故人/墓所UIの回収・DI/Templates・少数統合試験。続けて地図編集UI/素材登録・安全背景/公開/案内PDF確定、関連からの墓所検索、地区/区分/代表者選択、管理者設定/利用者/監査、年忌CSV、自動backup、完全可搬export/importと隔離復旧を完成させる。全MVPはまだ未完了。
 
-f5d56343d5fe81a000322ca0b9f80164595912deをmainへcommit/push済み。次の画面実装の共通WorkspaceEditorを追加し、個別画面の編集スコープ/セッションlease/非同期後のApply/未保存確認を共通化。対象1試験と独立レビューrevision2に問題なし。現在mainではWorkspaceViewModelに登録済みWorkspaceEditorのタブ選択をつなぎ、WorkspacePageに表示先を追加中。親の既存3試験は通ったが、WinUIの新しいタブ構成は未ビルドで、具体的な個別画面と一緒に統合確認する。子は個別UserControlでActivate/Deactivateを二重に行わず、親が順序を管理する。
+可搬方針案: backupは暗号化DB/全素材/包装鍵束を保持、通常exportは全30表/全版をJSONL等で出し資格情報/OS鍵包装を除外する。DatasetIdと業務IDを保持し、importは新KeyIdで素材再暗号化。既存AEADは64MiB上限なので標準ZipArchiveの各entryを保護し認証manifestで集合/名前/長さ/hashを束ねる案。まだ未実装。import後の資格情報再設定と履歴ID保持の契約を実装前に固定する。

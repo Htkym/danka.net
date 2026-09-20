@@ -24,6 +24,8 @@ public partial class App : Microsoft.UI.Xaml.Application
         services.AddSingleton<IWorkspaceInteraction>(new WorkspaceInteraction(() => window?.Content?.XamlRoot,
             () => window is null ? throw new InvalidOperationException("Window is unavailable.") : WinRT.Interop.WindowNative.GetWindowHandle(window)));
         services.AddScoped<WorkspaceViewModel>();
+        services.AddScoped<WorkspaceEditor, Danka.NET.Presentation.People.PeopleEditor>();
+        services.AddScoped<WorkspaceEditor, Danka.NET.Presentation.Memorial.MemorialEditor>();
         var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
         window = new MainWindow(provider);
         _window = window;

@@ -1,0 +1,42 @@
+[
+  {
+    "Path": "src/Danka.NET.Presentation/WorkspaceEditor.cs",
+    "Sha256": "2091D0BED14B89889F33B76A28099E74EDBA67443BCA0C9FE8FA540E3F6122F6"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/HistoricalDateEditor.cs",
+    "Sha256": "43FD2A477C79A7CD3424149468A3C7A02CBE221CC44D811A4F880C534F20ABB4"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/People/PeopleEditor.cs",
+    "Sha256": "7CE706F165B708200B0B87FA9ECDFFE73DF9E5C4DD744A3101AA67DB637E5EC4"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/People/HouseholdLinkDisplay.cs",
+    "Sha256": "925119310F8CB4DED8A1E70805C7451876E3E5395D0F13B0F62790039E16FCC8"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/HistoricalDateView.xaml",
+    "Sha256": "35CB4290E08B9D4A2D3B50B42BE5B3B3B3E6C5CAA9F5A1FA46E86A2BC0827E9C"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/HistoricalDateView.xaml.cs",
+    "Sha256": "28960111D0A31FDE1DACE3FF5D42D1A7216D70486C92A83A5511789ABD19139F"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/PeopleEditorView.xaml",
+    "Sha256": "6BD77CAD98857BFF6A2372553D82DB0BC92EFF22B2846841394982E06E517BE1"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/PeopleEditorView.xaml.cs",
+    "Sha256": "D676ED17529B00C512B74EBA46A2EE176507875308CBE1AE47235DA01B203E0D"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Ledger/GetHousehold.cs",
+    "Sha256": "B98160107731D91254459261C4A3576BA07F1AA4EEED911163C8CBB6604748E8"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Ledger/GetHouseholdHandler.cs",
+    "Sha256": "AE30A2A87578768B2C42607C75CDD4C0AC86CC149E7BDDCA5BAC9366DCED7BDD"
+  }
+]

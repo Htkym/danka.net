@@ -31,13 +31,15 @@ public sealed partial class WorkspaceViewModel : Screen
     private string? _pendingRecoveryCode;
 
     public WorkspaceViewModel(IZendiator application, IAuthenticationSession session, IWorkspaceLifecycle lifecycle,
-        IDispatcher dispatcher, IWorkspaceInteraction interaction)
+        IDispatcher dispatcher, IWorkspaceInteraction interaction, IEnumerable<WorkspaceEditor>? editors = null)
     {
         _application = application;
         _session = session;
         _lifecycle = lifecycle;
         _dispatcher = dispatcher;
         _interaction = interaction;
+        Tabs = [new("世帯", null), .. (editors ?? []).Select(editor => new WorkspaceTab(editor.Title, editor))];
+        SelectedTab = Tabs[0];
         Households = [];
         WorkspaceDirectory = string.Empty;
         TempleName = string.Empty;
@@ -59,6 +61,9 @@ public sealed partial class WorkspaceViewModel : Screen
     }
 
     public ObservableCollection<HouseholdDetails> Households { get; }
+    public IReadOnlyList<WorkspaceTab> Tabs { get; }
+    [Observable, Notify(nameof(ActiveEditor))] public partial WorkspaceTab SelectedTab { get; private set; }
+    public WorkspaceEditor? ActiveEditor => SelectedTab.Editor;
 
     [Observable] public partial string WorkspaceDirectory { get; set; }
     [Observable] public partial string TempleName { get; set; }
@@ -79,6 +84,7 @@ public sealed partial class WorkspaceViewModel : Screen
     [Observable] public partial string SearchText { get; set; }
     [Observable] public partial bool IsBusy { get; private set; }
     [Observable] public partial bool HasPendingRecoveryCode { get; private set; }
+    [Observable] public partial bool NeedsUpgrade { get; private set; }
     [Observable] public partial bool IsWorkspaceOpen { get; private set; }
     [Observable] public partial bool IsSignedIn { get; private set; }
     [Observable] public partial bool IsSignInVisible { get; private set; }
@@ -93,10 +99,10 @@ public sealed partial class WorkspaceViewModel : Screen
     public bool IsPrivateVisible => IsWorkspaceOpen && IsSignedIn;
     public bool IsSetupVisible => !IsWorkspaceOpen;
     public bool HasError => !string.IsNullOrEmpty(ErrorText);
-    public bool HasDraft => IsEditing && HasDraftContent();
+    public bool HasDraft => ActiveEditor?.HasDraft ?? (IsEditing && HasDraftContent());
     public bool CanUseCommands => _activation is { Token.IsCancellationRequested: false };
 
-    protected override ValueTask OnActivatedAsync(ActivationScope scope, CancellationToken cancellationToken)
+    protected override async ValueTask OnActivatedAsync(ActivationScope scope, CancellationToken cancellationToken)
     {
         _activation = scope;
         IsWorkspaceOpen = _lifecycle.IsOpen;
@@ -107,15 +113,15 @@ public sealed partial class WorkspaceViewModel : Screen
         scope.Add(Disposable.Create(CancelCommands));
         RefreshSessionState();
         NotifyCommands();
-        return ValueTask.CompletedTask;
+        if (ActiveEditor is { } editor && _session.Current is not null) await editor.ActivateAsync();
     }
 
-    protected override ValueTask OnDeactivatedAsync()
+    protected override async ValueTask OnDeactivatedAsync()
     {
         _activation = null;
         CancelCommands();
         NotifyCommands();
-        return ValueTask.CompletedTask;
+        if (ActiveEditor is { } editor) await editor.DeactivateAsync();
     }
 
     public override async ValueTask<bool> CanLeaveAsync(CancellationToken cancellationToken = default)
@@ -132,6 +138,46 @@ public sealed partial class WorkspaceViewModel : Screen
     public void RecordActivity()
     {
         if (IsPrivateVisible) _session.RecordActivity();
+    }
+
+    public async Task<bool> SelectTabAsync(WorkspaceTab? tab, CancellationToken cancellationToken = default)
+    {
+        if (tab is null || !Tabs.Contains(tab)) return false;
+        if (tab == SelectedTab) return true;
+        var lease = _session.Capture(Permission.Read);
+        var accepted = false;
+        await RunAsync(async token =>
+        {
+            _session.EnsureCurrent(lease);
+            if (!await ResolveUnsavedAsync(token)) return;
+            var previous = ActiveEditor;
+            try
+            {
+                if (tab.Editor is { } next)
+                {
+                    await next.ActivateAsync();
+                    await next.RefreshAsync(token);
+                }
+                else
+                {
+                    var selectedId = SelectedHousehold?.Id;
+                    await LoadHouseholdsCoreAsync(token);
+                    LoadDraft(Households.FirstOrDefault(value => value.Id == selectedId));
+                }
+                _session.EnsureCurrent(lease);
+                if (previous is not null) await previous.DeactivateAsync();
+                _session.EnsureCurrent(lease);
+                SelectedTab = tab;
+                accepted = true;
+            }
+            catch
+            {
+                if (tab.Editor is not null) await tab.Editor.DeactivateAsync();
+                if (previous is not null && _session.Current?.UserId == lease.User.UserId) await previous.ActivateAsync();
+                throw;
+            }
+        }, cancellationToken);
+        return accepted;
     }
 
     public async Task<bool> SelectHouseholdAsync(HouseholdDetails? household, CancellationToken cancellationToken = default)
@@ -194,11 +240,24 @@ public sealed partial class WorkspaceViewModel : Screen
     {
         if (string.IsNullOrWhiteSpace(WorkspaceDirectory)) throw new UseCaseException("VALIDATION_FAILED", "保存先フォルダーを選択してください。");
         ClearError();
-        await _application.SendAsync(new OpenWorkspace(WorkspaceDirectory), token);
-        token.ThrowIfCancellationRequested();
+        try { await _application.SendAsync(new OpenWorkspace(WorkspaceDirectory), token); }
+        catch (UseCaseException error) when (error.Code == "WORKSPACE_UPGRADE_REQUIRED") { NeedsUpgrade = true; throw; }
         IsWorkspaceOpen = _lifecycle.IsOpen;
+        NeedsUpgrade = false;
         UpdateVisibility();
         StatusText = "保存先を開きました。ログインしてください。";
+    }, cancellationToken);
+
+    [Command(CanExecute = nameof(CanUseCommands))]
+    private Task UpgradeWorkspaceAsync(CancellationToken cancellationToken) => RunAsync(async token =>
+    {
+        if (!await _interaction.ConfirmAsync("保存形式を更新しますか。", "元の世代を残し、別の世代で更新と整合性確認を行います。管理者の利用者名とパスワードを入力してから進めてください。", token)) return;
+        try { await _application.SendAsync(new UpgradeWorkspace(WorkspaceDirectory, AdministratorLogin, SetupPassword), token); }
+        finally { SetupPassword = SetupPasswordConfirmation = string.Empty; }
+        IsWorkspaceOpen = _lifecycle.IsOpen;
+        NeedsUpgrade = false;
+        UpdateVisibility();
+        StatusText = "保存形式を更新しました。以前の世代も保存先に残っています。ログインしてください。";
     }, cancellationToken);
 
     [Command(CanExecute = nameof(CanUseCommands))]
@@ -227,12 +286,18 @@ public sealed partial class WorkspaceViewModel : Screen
             }
             _session.EnsureCurrent(lease);
             DiscardDraft();
+            foreach (var tab in Tabs) tab.Editor?.Reset();
             SearchText = string.Empty;
             IsTrashVisible = false;
         }
         _session.EnsureCurrent(lease);
         ShowSignedInUser(user);
-        await LoadHouseholdsCoreAsync(token);
+        if (ActiveEditor is { } editor)
+        {
+            await editor.ActivateAsync();
+            await editor.RefreshAsync(token);
+        }
+        else await LoadHouseholdsCoreAsync(token);
         }
         finally { _signInTransition = false; }
     }, cancellationToken);
@@ -331,6 +396,7 @@ public sealed partial class WorkspaceViewModel : Screen
 
     private async Task<bool> ResolveUnsavedAsync(CancellationToken token)
     {
+        if (ActiveEditor is not null) return await ActiveEditor.CanLeaveAsync(token);
         if (!HasDraft) return true;
         var lease = _session.Current is null ? null : _session.Capture(Permission.Read);
         var decision = await _interaction.ConfirmUnsavedAsync(CanSave, token);
@@ -495,6 +561,7 @@ public sealed partial class WorkspaceViewModel : Screen
     {
         ChooseDirectoryCommand.Cancel(); CreateWorkspaceCommand.Cancel(); OpenWorkspaceCommand.Cancel(); SignInCommand.Cancel();
         ShowRecoveryCodeCommand.Cancel();
+        UpgradeWorkspaceCommand.Cancel();
         GetHouseholdsCommand.Cancel(); ToggleTrashCommand.Cancel(); NewHouseholdCommand.Cancel(); CancelEditCommand.Cancel();
         SaveHouseholdCommand.Cancel(); SetHouseholdDeletedCommand.Cancel(); LockCommand.Cancel();
     }
@@ -502,6 +569,7 @@ public sealed partial class WorkspaceViewModel : Screen
     {
         ChooseDirectoryCommand.NotifyCanExecuteChanged(); CreateWorkspaceCommand.NotifyCanExecuteChanged(); OpenWorkspaceCommand.NotifyCanExecuteChanged();
         ShowRecoveryCodeCommand.NotifyCanExecuteChanged();
+        UpgradeWorkspaceCommand.NotifyCanExecuteChanged();
         SignInCommand.NotifyCanExecuteChanged(); GetHouseholdsCommand.NotifyCanExecuteChanged(); ToggleTrashCommand.NotifyCanExecuteChanged();
         NewHouseholdCommand.NotifyCanExecuteChanged(); CancelEditCommand.NotifyCanExecuteChanged(); SaveHouseholdCommand.NotifyCanExecuteChanged();
         SetHouseholdDeletedCommand.NotifyCanExecuteChanged(); LockCommand.NotifyCanExecuteChanged();

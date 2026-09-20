@@ -7,6 +7,8 @@ using Danka.NET.Domain.Records;
 using Danka.NET.Infrastructure;
 using Danka.NET.Infrastructure.Storage;
 using Danka.NET.Presentation;
+using Danka.NET.Presentation.People;
+using Danka.NET.Presentation.Memorial;
 using Microsoft.Extensions.DependencyInjection;
 using Zen.Mvvm;
 
@@ -99,10 +101,67 @@ public sealed class WorkspaceViewModelTests
         Assert.Equal("00-0000-0000", vm.HouseholdPhone);
     }
 
+    [Fact]
+    public async Task PeopleTabKeepsFailedInputAndRefusesNavigationUntilDraftIsResolved()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var vm = fixture.ViewModel;
+        await vm.OpenWorkspaceCommand.ExecuteAsync(); await fixture.SignInAsync("admin");
+        var tab = vm.Tabs.Single(value => value.Editor is PeopleEditor);
+        Assert.True(await vm.SelectTabAsync(tab));
+        var people = (PeopleEditor)tab.Editor!;
+        await people.NewPersonCommand.ExecuteAsync();
+        await Assert.ThrowsAsync<UseCaseException>(() => people.SaveCommand.ExecuteAsync());
+        people.Name = "架空人物\U000E0100";
+        people.BirthDate.IsPresent = true; people.BirthDate.RawText = "旧暦某月";
+        await people.SaveCommand.ExecuteAsync();
+        Assert.Equal("旧暦某月", Assert.Single(people.People).Input.BirthDate!.RawText);
+        people.Note = "再読込失敗後も保持する原文"; people.Reason = "架空訂正";
+        fixture.Transactions.FailOnCall = fixture.Transactions.Calls + 2;
+        await Assert.ThrowsAsync<IOException>(() => people.SaveCommand.ExecuteAsync());
+        await people.SaveCommand.ExecuteAsync();
+        Assert.Equal(2, people.SelectedPerson!.Revision); Assert.False(people.HasDraft);
+        people.AliasText = "追加前の別名";
+        Assert.True(people.HasDraft);
+        Assert.False(await vm.SelectTabAsync(vm.Tabs[0])); Assert.Same(people, vm.ActiveEditor); Assert.True(people.IsActive);
+        fixture.Interaction.Unsaved = UnsavedDecision.Discard;
+        Assert.True(await vm.SelectTabAsync(vm.Tabs[0])); Assert.False(people.IsActive);
+        Assert.True(await vm.SelectTabAsync(tab)); Assert.True(people.IsActive);
+        await people.ToggleTrashCommand.ExecuteAsync();
+        await vm.LockCommand.ExecuteAsync(); await fixture.SignInAsync("editor");
+        Assert.False(people.IsTrashVisible); Assert.True(people.CanWrite);
+    }
+
+    [Fact]
+    public async Task MemorialTabCreatesAndConfirmsAnExplicitRuleWithoutLosingSelection()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var vm = fixture.ViewModel;
+        await vm.OpenWorkspaceCommand.ExecuteAsync(); await fixture.SignInAsync("admin");
+        var tab = vm.Tabs.Single(value => value.Editor is MemorialEditor);
+        Assert.True(await vm.SelectTabAsync(tab));
+        var memorial = (MemorialEditor)tab.Editor!;
+        Assert.False(memorial.HasDraft);
+        await memorial.NewRuleCommand.ExecuteAsync();
+        memorial.RuleSetCode = "FIXTURE"; memorial.NameRaw = "架空規則"; memorial.EffectiveFromTargetYear = 2020;
+        await memorial.AddRuleItemCommand.ExecuteAsync();
+        var item = Assert.Single(memorial.RuleItems); item.ItemCode = "FIRST"; item.Label = "一周忌"; item.YearOffset = 1;
+        await memorial.SaveCommand.ExecuteAsync();
+        var ruleId = memorial.SelectedRule!.Id;
+        memorial.Reason = "架空条件を確認";
+        await memorial.ConfirmRuleCommand.ExecuteAsync();
+        Assert.Equal(Danka.NET.Domain.Memorial.RuleSetStatus.Confirmed, memorial.SelectedRule!.Snapshot.Status);
+        Assert.Equal(ruleId, memorial.SelectedRule.Id); Assert.False(memorial.HasDraft);
+        memorial.TargetYear = 2027; await memorial.CalculateCandidatesCommand.ExecuteAsync();
+        Assert.Empty(memorial.Candidates); Assert.NotEmpty(memorial.CandidateConditions);
+        Assert.True(await vm.SelectTabAsync(vm.Tabs[0])); Assert.False(memorial.IsActive);
+    }
+
     private sealed class Interaction : IWorkspaceInteraction
     {
         internal bool Confirm = true, FailRecovery;
         internal bool AcknowledgeRecovery = true;
+        internal UnsavedDecision Unsaved = UnsavedDecision.Cancel;
         internal int RecoveryCalls;
         internal TaskCompletionSource<string?>? PickerResult;
         internal TaskCompletionSource PickerStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -111,7 +170,7 @@ public sealed class WorkspaceViewModelTests
             PickerStarted.TrySetResult();
             return PickerResult is null ? null : await PickerResult.Task; // Deliberately ignores cancellation; lifetime must drain it.
         }
-        public ValueTask<UnsavedDecision> ConfirmUnsavedAsync(bool canSave, CancellationToken cancellationToken) => new(UnsavedDecision.Cancel);
+        public ValueTask<UnsavedDecision> ConfirmUnsavedAsync(bool canSave, CancellationToken cancellationToken) => new(Unsaved);
         public ValueTask<bool> ConfirmAsync(string title, string message, CancellationToken cancellationToken) => new(Confirm);
         public ValueTask<bool> ShowRecoveryCodeAsync(string recoveryCode, CancellationToken cancellationToken)
         {
@@ -142,13 +201,21 @@ public sealed class WorkspaceViewModelTests
         internal IAuthenticationSession Session => services.GetRequiredService<IAuthenticationSession>();
         internal FailingTransactions Transactions => services.GetRequiredService<FailingTransactions>();
 
-        internal static async Task<UiFixture> CreateAsync(bool seed)
+        internal static async Task<UiFixture> CreateAsync(bool seed, bool editors = false)
         {
             var directory = Path.Combine(Path.GetTempPath(), "Danka.NET.UiFixtures", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             var registrations = new ServiceCollection().AddDankaApplication().AddDankaLocalWorkspace();
             registrations.AddSingleton<FailingTransactions>();
             registrations.AddSingleton<IWorkspaceTransactionFactory>(provider => provider.GetRequiredService<FailingTransactions>());
+            var interaction = new Interaction();
+            registrations.AddSingleton<IWorkspaceInteraction>(interaction);
+            registrations.AddSingleton<IDispatcher, InlineDispatcher>();
+            if (editors)
+            {
+                registrations.AddScoped<WorkspaceEditor, PeopleEditor>();
+                registrations.AddScoped<WorkspaceEditor, MemorialEditor>();
+            }
             var services = registrations.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
             if (seed)
             {
@@ -161,9 +228,9 @@ public sealed class WorkspaceViewModelTests
                     db.SaveChanges();
                 }
             }
-            var scope = services.CreateAsyncScope(); var interaction = new Interaction();
+            var scope = services.CreateAsyncScope();
             var vm = new WorkspaceViewModel(scope.ServiceProvider.GetRequiredService<IZendiator>(), services.GetRequiredService<IAuthenticationSession>(),
-                services.GetRequiredService<IWorkspaceLifecycle>(), new InlineDispatcher(), interaction) { WorkspaceDirectory = directory };
+                services.GetRequiredService<IWorkspaceLifecycle>(), new InlineDispatcher(), interaction, scope.ServiceProvider.GetServices<WorkspaceEditor>()) { WorkspaceDirectory = directory };
             await vm.ActivateAsync();
             return new(services, scope, directory, vm, interaction);
         }

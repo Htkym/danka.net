@@ -1,0 +1,45 @@
+Loading core dump: C:/Users/h_tky/AppData/Local/Temp/winapp-dumps/crash-53268-20260920-222549.dmp ...
+OS Thread Id: 0x47bc (0)
+        Child SP               IP Call Site
+000000BB96886140 00007ffc08e3c7fc [InlinedCallFrame: 000000bb96886140] 
+000000BB96886140 00007ffb0f855a35 [InlinedCallFrame: 000000bb96886140] 
+000000BB968860E0 00007FFB0F855A35 WinRT.IObjectReference.As(System.Guid)
+000000BB96886270 00007FFABBAABFB1 Microsoft.UI.Xaml.DataContextChangedEventArgs..ctor(WinRT.IObjectReference)
+000000BB968862E0 00007FFABB7D063D ABI.Microsoft.UI.Xaml.DataContextChangedEventArgsRcwFactoryAttribute.CreateInstance(WinRT.IInspectable)
+000000BB96886320 00007FFB0F852811 WinRT.DefaultComWrappers.CreateObject(IntPtr)
+000000BB96886580 00007FFB0F84CFC8 System.Runtime.InteropServices.ComWrappers.TryGetOrCreateObjectForComInstanceInternal(IntPtr, IntPtr, System.Runtime.InteropServices.CreateObjectFlags, System.Object, System.Object, System.Object ByRef) [/_/src/runtime/src/libraries/System.Private.CoreLib/src/System/Runtime/InteropServices/ComWrappers.cs @ 1162]
+000000BB96886720 00007FFB0F84DEF1 WinRT.ComWrappersSupport.CreateRcwForComObject[[System.__Canon, System.Private.CoreLib]](IntPtr, Boolean)
+000000BB968867B0 00007FFB0F84BA75 WinRT.MarshalInspectable`1[[System.__Canon, System.Private.CoreLib]].FromAbi(IntPtr)
+000000BB96886870 00007FFABBC85880 WinRT.GenericTypeInstantiations.Windows_Foundation_TypedEventHandler_2_Microsoft_UI_Xaml_FrameworkElement__Microsoft_UI_Xaml_DataContextChangedEventArgs.Do_Abi_Invoke(IntPtr, IntPtr, IntPtr)
+000000BB96887410 00007ffc08fb308b [InlinedCallFrame: 000000bb96887410] 
+000000BB96887410 00007ffabb7e62c1 [InlinedCallFrame: 000000bb96887410] 
+000000BB968873B0 00007FFABB7E62C1 ABI.Microsoft.UI.Xaml.IFrameworkElementMethods.set_DataContext(WinRT.IObjectReference, System.Object)
+000000BB968874D0 00007FFB3604032D Danka.NET.UI.WinUI.PeopleEditorView+PeopleEditorView_obj1_Bindings.Update_ViewModel(Danka.NET.Presentation.People.PeopleEditor, Int32)
+000000BB96887520 00007FFB3604014B Danka.NET.UI.WinUI.PeopleEditorView+PeopleEditorView_obj1_Bindings.Update_(Danka.NET.UI.WinUI.PeopleEditorView, Int32)
+000000BB96887560 00007FFB3603FCFB Danka.NET.UI.WinUI.PeopleEditorView+PeopleEditorView_obj1_Bindings.Update()
+000000BB96887590 00007FFB10C28204 ILStubClass.IL_STUB_MulticastDelegate_Invoke(System.__Canon, System.__Canon)
+000000BB968875E0 00007FFB0EB726E9 ABI.Windows.Foundation.TypedEventHandlerMethods`4[[System.__Canon, System.Private.CoreLib],[System.IntPtr, System.Private.CoreLib],[System.__Canon, System.Private.CoreLib],[System.IntPtr, System.Private.CoreLib]].Abi_Invoke(IntPtr, System.__Canon, System.__Canon)
+000000BB96887630 00007FFABBC85896 WinRT.GenericTypeInstantiations.Windows_Foundation_TypedEventHandler_2_Microsoft_UI_Xaml_FrameworkElement__Microsoft_UI_Xaml_DataContextChangedEventArgs.Do_Abi_Invoke(IntPtr, IntPtr, IntPtr)
+000000BB968881D0 00007ffc08fb308b [InlinedCallFrame: 000000bb968881d0] 
+000000BB968881D0 00007ffabb7e62c1 [InlinedCallFrame: 000000bb968881d0] 
+000000BB96888170 00007FFABB7E62C1 ABI.Microsoft.UI.Xaml.IFrameworkElementMethods.set_DataContext(WinRT.IObjectReference, System.Object)
+000000BB96888290 00007FFB360426CC Danka.NET.UI.WinUI.WorkspacePage+WorkspacePage_obj5_Bindings.DataContextChangedHandler(Microsoft.UI.Xaml.FrameworkElement, Microsoft.UI.Xaml.DataContextChangedEventArgs)
+000000BB968882C0 00007FFB10C28204 ILStubClass.IL_STUB_MulticastDelegate_Invoke(System.__Canon, System.__Canon)
+000000BB96888310 00007FFB0EB726E9 ABI.Windows.Foundation.TypedEventHandlerMethods`4[[System.__Canon, System.Private.CoreLib],[System.IntPtr, System.Private.CoreLib],[System.__Canon, System.Private.CoreLib],[System.IntPtr, System.Private.CoreLib]].Abi_Invoke(IntPtr, System.__Canon, System.__Canon)
+000000BB96888360 00007FFABBC85896 WinRT.GenericTypeInstantiations.Windows_Foundation_TypedEventHandler_2_Microsoft_UI_Xaml_FrameworkElement__Microsoft_UI_Xaml_DataContextChangedEventArgs.Do_Abi_Invoke(IntPtr, IntPtr, IntPtr)
+000000BB96888F00 00007ffc08fb308b [InlinedCallFrame: 000000bb96888f00] 
+000000BB96888F00 00007ffabb7e62c1 [InlinedCallFrame: 000000bb96888f00] 
+000000BB96888EA0 00007FFABB7E62C1 ABI.Microsoft.UI.Xaml.IFrameworkElementMethods.set_DataContext(WinRT.IObjectReference, System.Object)
+000000BB96888FC0 00007FFB360426CC Danka.NET.UI.WinUI.WorkspacePage+WorkspacePage_obj5_Bindings.DataContextChangedHandler(Microsoft.UI.Xaml.FrameworkElement, Microsoft.UI.Xaml.DataContextChangedEventArgs)
+000000BB96888FF0 00007FFB10C28204 ILStubClass.IL_STUB_MulticastDelegate_Invoke(System.__Canon, System.__Canon)
+000000BB96889040 00007FFB0EB726E9 ABI.Windows.Foundation.TypedEventHandlerMethods`4[[System.__Canon, System.Private.CoreLib],[System.IntPtr, System.Private.CoreLib],[System.__Canon, System.Private.CoreLib],[System.IntPtr, System.Private.CoreLib]].Abi_Invoke(IntPtr, System.__Canon, System.__Canon)
+000000BB96889090 00007FFABBC85896 WinRT.GenericTypeInstantiations.Windows_Foundation_TypedEventHandler_2_Microsoft_UI_Xaml_FrameworkElement__Microsoft_UI_Xaml_DataContextChangedEventArgs.Do_Abi_Invoke(IntPtr, IntPtr, IntPtr)
+000000BB96889C30 00007ffc08fb308b [InlinedCallFrame: 000000bb96889c30] 
+000000BB96889C30 00007ffabb7e62c1 [InlinedCallFrame: 000000bb96889c30] 
+000000BB96889BD0 00007FFABB7E62C1 ABI.Microsoft.UI.Xaml.IFrameworkElementMethods.set_DataContext(WinRT.IObjectReference, System.Object)
+000000BB96889CF0 00007FFB360426CC Danka.NET.UI.WinUI.WorkspacePage+WorkspacePage_obj5_Bindings.DataContextChangedHandler(Microsoft.UI.Xaml.FrameworkElement, Microsoft.UI.Xaml.DataContextChangedEventArgs)
+000000BB96889D20 00007FFB10C28204 ILStubClass.IL_STUB_MulticastDelegate_Invoke(System.__Canon, System.__Canon)
+000000BB96889D70 00007FFB0EB726E9 ABI.Windows.Foundation.TypedEventHandlerMethods`4[[System.__Canon, System.Private.CoreLib],[System.IntPtr, System.Private.CoreLib],[System.__Canon, System.Private.CoreLib],[System.IntPtr, System.Private.CoreLib]].Abi_Invoke(IntPtr, System.__Canon, System.__Canon)
+000000BB96889DC0 00007FFABBC85896 WinRT.GenericTypeInstantiations.Windows_Foundation_TypedEventHandler_2_Microsoft_UI_Xaml_FrameworkElement__Microsoft_UI_Xaml_DataContextChangedEventArgs.Do_Abi_Invoke(IntPtr, IntPtr, IntPtr)
+000000BB9688A960 00007ffc08fb308b [InlinedCallFrame: 000000bb9688a960] 
+000000BB9688A960 00007ffabb7e62c1 [InlinedCallFrame: 000000bb9688a960] 

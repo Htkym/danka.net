@@ -10,6 +10,8 @@ namespace Danka.NET.Presentation;
 [ViewModel]
 public abstract partial class WorkspaceEditor : Screen
 {
+    private static readonly System.ComponentModel.PropertyChangedEventArgs CanReadChanged = new(nameof(CanRead));
+    private static readonly System.ComponentModel.PropertyChangedEventArgs CanWriteChanged = new(nameof(CanWrite));
     private readonly IDispatcher dispatcher;
     private readonly SemaphoreSlim gate = new(1, 1);
     private ActivationScope? activation;
@@ -165,5 +167,9 @@ public abstract partial class WorkspaceEditor : Screen
         failure?.Throw();
     }
 
-    private void NotifyCommands() { RefreshCommand.NotifyCanExecuteChanged(); SaveCommand.NotifyCanExecuteChanged(); }
+    protected virtual void NotifyCommands()
+    {
+        OnPropertyChanged(CanReadChanged); OnPropertyChanged(CanWriteChanged);
+        RefreshCommand.NotifyCanExecuteChanged(); SaveCommand.NotifyCanExecuteChanged();
+    }
 }

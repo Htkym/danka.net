@@ -17,6 +17,8 @@ public sealed partial class WorkspacePage : Page
 
     public static Visibility BoolToVisibility(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
     public static bool IsAvailable(bool busy) => !busy;
+    public static Visibility EditorVisibility(WorkspaceEditor? editor) => BoolToVisibility(editor is not null);
+    public static Visibility HouseholdVisibility(WorkspaceEditor? editor) => BoolToVisibility(editor is null);
     public static Visibility SetupVisibility(bool workspaceOpen) => BoolToVisibility(!workspaceOpen);
     public static Visibility SignInVisibility(bool workspaceOpen, bool signedIn) => BoolToVisibility(workspaceOpen && !signedIn);
     public static bool IsPrivate(bool workspaceOpen, bool signedIn) => workspaceOpen && signedIn;
@@ -45,6 +47,17 @@ public sealed partial class WorkspacePage : Page
             list.SelectedItem = ViewModel.SelectedHousehold;
         }
         catch { if (sender is ListView list) list.SelectedItem = ViewModel.SelectedHousehold; }
+    }
+
+    private async void OnTabSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DataContext is not WorkspaceViewModel model || sender is not ComboBox tabs) return;
+        try
+        {
+            if (await model.SelectTabAsync(tabs.SelectedItem as WorkspaceTab)) return;
+        }
+        catch { /* The workspace retains the current section and exposes a safe error. */ }
+        tabs.SelectedItem = model.SelectedTab;
     }
 
     private void OnInputChanged(object sender, RoutedEventArgs e) => (DataContext as WorkspaceViewModel)?.RecordActivity();

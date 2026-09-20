@@ -4,8 +4,15 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:application="using:Danka.NET.Application.Ledger"
     xmlns:local="using:Danka.NET.UI.WinUI"
+    xmlns:people="using:Danka.NET.Presentation.People"
+    xmlns:memorial="using:Danka.NET.Presentation.Memorial"
     Loaded="OnLoaded"
     Unloaded="OnUnloaded">
+    <Page.Resources>
+        <DataTemplate x:Key="PeopleEditorTemplate" x:DataType="people:PeopleEditor"><local:PeopleEditorView /></DataTemplate>
+        <DataTemplate x:Key="MemorialEditorTemplate" x:DataType="memorial:MemorialEditor"><local:MemorialEditorView /></DataTemplate>
+        <local:WorkspaceEditorTemplateSelector x:Key="EditorTemplates" People="{StaticResource PeopleEditorTemplate}" Memorial="{StaticResource MemorialEditorTemplate}" />
+    </Page.Resources>
     <Grid Padding="24" RowSpacing="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -19,8 +26,8 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel Spacing="4">
-                <TextBlock Text="利用準備と世帯" Style="{ThemeResource TitleTextBlockStyle}" />
-                <TextBlock Text="保存先を選び、ログイン後に世帯を登録・編集します。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock Text="Danka.NET" Style="{ThemeResource TitleTextBlockStyle}" />
+                <TextBlock Text="保存先を選び、ログインして台帳を開きます。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </StackPanel>
             <Button Grid.Column="1" Content="ロック" Command="{x:Bind ViewModel.LockCommand}" Visibility="{x:Bind local:WorkspacePage.PrivateVisibility(ViewModel.IsWorkspaceOpen, ViewModel.IsSignedIn), Mode=OneWay}" AutomationProperties.AutomationId="Lock" />
         </Grid>
@@ -45,6 +52,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="12">
                     <Button Content="新規作成" Command="{x:Bind ViewModel.CreateWorkspaceCommand, Mode=OneTime}" AutomationProperties.AutomationId="CreateWorkspace" />
                     <Button Content="既存の保存先を開く" Command="{x:Bind ViewModel.OpenWorkspaceCommand, Mode=OneTime}" AutomationProperties.AutomationId="OpenWorkspace" />
+                    <Button Content="保存形式を更新" Command="{x:Bind ViewModel.UpgradeWorkspaceCommand}" Visibility="{x:Bind local:WorkspacePage.BoolToVisibility(ViewModel.NeedsUpgrade), Mode=OneWay}" AutomationProperties.AutomationId="UpgradeWorkspace" />
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>
@@ -61,7 +69,11 @@
         </ScrollViewer>
 
         <ContentControl x:Name="PrivateWorkspace" Grid.Row="2" x:Load="{x:Bind local:WorkspacePage.IsPrivate(ViewModel.IsWorkspaceOpen, ViewModel.IsSignedIn), Mode=OneWay}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsEnabled="{x:Bind local:WorkspacePage.IsAvailable(ViewModel.IsBusy), Mode=OneWay}">
-        <Grid ColumnSpacing="24">
+        <Grid RowSpacing="16">
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+            <ComboBox Header="表示する台帳" ItemsSource="{x:Bind ViewModel.Tabs}" SelectedItem="{x:Bind ViewModel.SelectedTab, Mode=OneWay}" DisplayMemberPath="Title" SelectionChanged="OnTabSelectionChanged" MinWidth="240" AutomationProperties.AutomationId="WorkspaceTab" />
+            <ContentControl x:Name="EditorHost" Grid.Row="1" Content="{x:Bind ViewModel.ActiveEditor, Mode=OneWay}" ContentTemplateSelector="{StaticResource EditorTemplates}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Visibility="{x:Bind local:WorkspacePage.EditorVisibility(ViewModel.ActiveEditor), Mode=OneWay}" />
+        <Grid Grid.Row="1" ColumnSpacing="24" Visibility="{x:Bind local:WorkspacePage.HouseholdVisibility(ViewModel.ActiveEditor), Mode=OneWay}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="360" />
                 <ColumnDefinition Width="*" />
@@ -112,6 +124,7 @@
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
+        </Grid>
         </Grid>
         </ContentControl>
     </Grid>

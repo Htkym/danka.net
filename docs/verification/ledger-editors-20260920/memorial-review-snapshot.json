@@ -1,0 +1,22 @@
+[
+  {
+    "Path": "src/Danka.NET.Presentation/Memorial/MemorialEditor.cs",
+    "Sha256": "8FC8889AF2A5C28E569C299238C0D605D6979E82A64DE942893B019209B2FFAE"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/Memorial/MemorialRuleItemEditor.cs",
+    "Sha256": "2F35851EB746D6DC2AF37DF84AA56F1CC965CC3BCDC266EDD7B889BCF2B177DE"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/Memorial/MemorialUnresolvedDisplay.cs",
+    "Sha256": "54247DD7556456477A80809FE7FCD0394EE29935109F7DF4ADB33177B99AA3B0"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/MemorialEditorView.xaml",
+    "Sha256": "C4CD57C0A15FC9BFC538BF7074CE09B3529807184A929E57FF5EDDB99C802ED3"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/MemorialEditorView.xaml.cs",
+    "Sha256": "822E106C10C815008574B1DA68035620895180EFFE1A6416A4FFE66782E98C68"
+  }
+]

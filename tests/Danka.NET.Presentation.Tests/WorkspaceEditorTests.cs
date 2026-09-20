@@ -21,11 +21,15 @@ public sealed class WorkspaceEditorTests
         {
             await session.SignInAsync("fixture", "fixture");
             await using var editor = new Editor(scope.ServiceProvider.GetRequiredService<IZendiator>(), session);
+            var availableStates = new List<bool>();
+            editor.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(editor.CanWrite)) availableStates.Add(editor.CanWrite); };
             await editor.ActivateAsync();
+            Assert.Contains(true, availableStates);
             Assert.True(editor.CanRead); Assert.True(editor.CanWrite);
             var refresh = editor.RefreshCommand.ExecuteAsync();
             await editor.Started.Task;
             session.Lock();
+            Assert.Contains(false, availableStates);
             var deactivation = editor.DeactivateAsync();
             Assert.False(deactivation.IsCompleted);
             editor.Finished.SetResult();

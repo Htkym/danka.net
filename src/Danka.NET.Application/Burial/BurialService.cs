@@ -28,6 +28,13 @@ public sealed partial class BurialService
         executor.ReadAsync<IReadOnlyList<LocationDetails>>(Permission.Read, async (transaction, token) =>
             (await transaction.Burials.LocationsAsync(siteId, token).ConfigureAwait(false)).Select(row => new LocationDetails(row.Id, row.Revision, row.BurialSiteId, row.ParentId, row.Kind, row.NameRaw, row.CodeRaw, row.SortOrder)).ToArray(), cancellationToken);
 
+    public ValueTask<BurialSpaceDetails?> GetAsync(Guid id, CancellationToken cancellationToken = default) =>
+        executor.ReadAsync<BurialSpaceDetails?>(Permission.Read, async (transaction, token) =>
+        {
+            var row = await transaction.Burials.FindSpaceAsync(id, token).ConfigureAwait(false);
+            return row is null || row.IsDeleted ? null : await DetailsAsync(transaction.Burials, row, token).ConfigureAwait(false);
+        }, cancellationToken);
+
     public ValueTask<IReadOnlyList<BurialSpaceDetails>> SearchAsync(Guid? siteId = null, Guid? locationId = null, string? search = null,
         bool deleted = false, int skip = 0, int take = 100, CancellationToken cancellationToken = default)
     {

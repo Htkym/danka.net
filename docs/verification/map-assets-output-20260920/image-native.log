@@ -1,0 +1,67 @@
+🔎 Resolving project...
+🔎 Danka.NET.WinUI.Tests.csproj  ·  Release | x64
+🔧 Building Danka.NET.WinUI.Tests.csproj (Release | x64)...
+   dotnet build 
+D:\gitroot\danka.net\tests\Danka.NET.WinUI.Tests\Danka.NET.WinUI.Tests.csproj -c
+Release -r win-x64 -v minimal -tl:off
+  復元対象のプロジェクトを決定しています...
+  復元対象のすべてのプロジェクトは最新です。
+  Zen.MVVM -> D:\gitroot\zen.mvvm\src\Zen.MVVM\bin\Release\net10.0\Zen.MVVM.dll
+  Danka.NET.Domain -> 
+D:\gitroot\danka.net\src\Danka.NET.Domain\bin\Release\net10.0\Danka.NET.Domain.d
+ll
+  Zen.MVVM.WinUI -> 
+D:\gitroot\zen.mvvm\src\Zen.MVVM.WinUI\bin\Release\net10.0-windows10.0.26100.0\w
+in-x64\Zen.MVVM.WinUI.dll
+  Danka.NET.Application -> 
+D:\gitroot\danka.net\src\Danka.NET.Application\bin\Release\net10.0\Danka.NET.App
+lication.dll
+  Danka.NET.WinUI.Tests -> 
+D:\gitroot\danka.net\tests\Danka.NET.WinUI.Tests\bin\Release\net10.0-windows10.0
+.26100.0\win-x64\Danka.NET.WinUI.Tests.dll
+WINAPPSDKGENERATEPROJECTPRIFILE : warning : PRI257: 0xdef00522 - Resources found
+for language(s) 'cs,de,es,fr,it,ja,ko,pl,pt-br,ru,tr,zh-hans,zh-hant' but no 
+resources found for default language(s): 'en-US'. Change the default language or
+qualify resources with the default language. 
+http://go.microsoft.com/fwlink/?LinkId=231899 
+[D:\gitroot\danka.net\tests\Danka.NET.WinUI.Tests\Danka.NET.WinUI.Tests.csproj]
+WINAPPSDKGENERATEPROJECTPRIFILE : warning : PRI263: 0xdef01051 - No default or 
+neutral resource given for 'Files/MSTest.TestAdapter.resources.dll'. The 
+application may throw an exception for certain user configurations when 
+retrieving the resources. 
+[D:\gitroot\danka.net\tests\Danka.NET.WinUI.Tests\Danka.NET.WinUI.Tests.csproj]
+WINAPPSDKGENERATEPROJECTPRIFILE : warning : PRI263: 0xdef01051 - No default or 
+neutral resource given for 'Files/MSTestAdapter.PlatformServices.resources.dll'.
+The application may throw an exception for certain user configurations when 
+retrieving the resources. 
+[D:\gitroot\danka.net\tests\Danka.NET.WinUI.Tests\Danka.NET.WinUI.Tests.csproj]
+
+ビルドに成功しました。
+
+WINAPPSDKGENERATEPROJECTPRIFILE : warning : PRI257: 0xdef00522 - Resources found
+for language(s) 'cs,de,es,fr,it,ja,ko,pl,pt-br,ru,tr,zh-hans,zh-hant' but no 
+resources found for default language(s): 'en-US'. Change the default language or
+qualify resources with the default language. 
+http://go.microsoft.com/fwlink/?LinkId=231899 
+[D:\gitroot\danka.net\tests\Danka.NET.WinUI.Tests\Danka.NET.WinUI.Tests.csproj]
+WINAPPSDKGENERATEPROJECTPRIFILE : warning : PRI263: 0xdef01051 - No default or 
+neutral resource given for 'Files/MSTest.TestAdapter.resources.dll'. The 
+application may throw an exception for certain user configurations when 
+retrieving the resources. 
+[D:\gitroot\danka.net\tests\Danka.NET.WinUI.Tests\Danka.NET.WinUI.Tests.csproj]
+WINAPPSDKGENERATEPROJECTPRIFILE : warning : PRI263: 0xdef01051 - No default or 
+neutral resource given for 'Files/MSTestAdapter.PlatformServices.resources.dll'.
+The application may throw an exception for certain user configurations when 
+retrieving the resources. 
+[D:\gitroot\danka.net\tests\Danka.NET.WinUI.Tests\Danka.NET.WinUI.Tests.csproj]
+    3 個の警告
+    0 エラー
+
+経過時間 00:01:05.61
+✅ Built Danka.NET.WinUI.Tests in 66.0s
+Launching packaged application...
+✅ DE6F91B5-33EC-413B-82AF-2894890EEAB1_1z32rh13vfry6 launched (PID: 51728)
+First-chance exception: CLR Exception (0xE0434352) at 0x7FFC8BFD41CA
+First-chance exception: CLR Exception (0xE0434352) at 0x7FFC8BFD41CA
+Full debug log: 
+C:\Users\h_tky\AppData\Local\Temp\winapp-dumps\debug-51728-20260920-233053.log

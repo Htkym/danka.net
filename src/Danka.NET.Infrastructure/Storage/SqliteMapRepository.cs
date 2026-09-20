@@ -1,0 +1,36 @@
+using Danka.NET.Application.Maps;
+using Danka.NET.Domain.Records;
+using Microsoft.EntityFrameworkCore;
+
+namespace Danka.NET.Infrastructure.Storage;
+
+internal sealed class SqliteMapRepository(DankaDbContext db) : IMapRepository
+{
+    public async ValueTask<IReadOnlyList<MapDocument>> DocumentsAsync(Guid? siteId, CancellationToken token) =>
+        await db.Set<MapDocument>().Where(value => value.Status == MapDocumentStatus.Active && (siteId == null || value.BurialSiteId == siteId))
+            .OrderBy(value => value.InternalNameRaw).ThenBy(value => value.Id).Take(100).ToArrayAsync(token).ConfigureAwait(false);
+    public async ValueTask<MapDocument?> FindDocumentAsync(Guid id, CancellationToken token) => await db.Set<MapDocument>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
+    public async ValueTask<MapRevision?> FindRevisionAsync(Guid id, CancellationToken token) => await db.Set<MapRevision>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
+    public async ValueTask<IReadOnlyList<MapRevision>> RevisionsAsync(Guid documentId, CancellationToken token) =>
+        await db.Set<MapRevision>().Where(value => value.MapDocumentId == documentId).OrderByDescending(value => value.Version).ToArrayAsync(token).ConfigureAwait(false);
+    public async ValueTask<IReadOnlyList<MapShape>> ShapesAsync(Guid revisionId, CancellationToken token) =>
+        await db.Set<MapShape>().Where(value => value.MapRevisionId == revisionId).OrderBy(value => value.DisplayOrder).ThenBy(value => value.ShapeId).ToArrayAsync(token).ConfigureAwait(false);
+    public async ValueTask<MapVerificationRecord?> FindVerificationAsync(Guid id, CancellationToken token) => await db.Set<MapVerificationRecord>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
+    public async ValueTask<AssetDescriptor?> FindAssetAsync(Guid id, CancellationToken token) => await db.Set<AssetDescriptor>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
+    public async ValueTask<VisitorBackgroundApproval?> FindApprovalAsync(Guid id, CancellationToken token) => await db.Set<VisitorBackgroundApproval>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
+    public void Add(MapDocument value) => db.Add(value);
+    public void Add(MapRevision value) => db.Add(value);
+    public void Add(MapShape value) => db.Add(value);
+    public void Add(MapVerificationRecord value) => db.Add(value);
+    public void Add(AssetDescriptor value) => db.Add(value);
+    public void Add(VisitorBackgroundApproval value) => db.Add(value);
+    public void Update(MapDocument value) => db.Entry(value).Property(row => row.Revision).IsModified = true;
+    public void Update(MapRevision value) => db.Entry(value).Property(row => row.Revision).IsModified = true;
+    public void Remove(MapShape value) => db.Remove(value);
+    public async ValueTask SupersedeAsync(MapRevision value, CancellationToken token)
+    {
+        if (value.Status != MapRevisionStatus.Published) throw new InvalidOperationException("Only the current published revision may be superseded.");
+        value.Status = MapRevisionStatus.Superseded;
+        await db.SaveChangesAsync(token).ConfigureAwait(false);
+    }
+}

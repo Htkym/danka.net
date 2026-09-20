@@ -27,6 +27,11 @@ public static class InfrastructureServices
         services.AddTransient<DeceasedService>();
         services.AddTransient<Danka.NET.Application.Burial.BurialService>();
         services.AddTransient<Danka.NET.Application.Memorial.MemorialService>();
+        services.AddTransient<Danka.NET.Application.Maps.MapService>();
+        services.AddTransient<Danka.NET.Application.Assets.MapImageService>();
+        services.AddSingleton<IOutputFileStore, OutputFileStore>();
+        services.AddSingleton<Danka.NET.Application.Maps.IGuidePdfRenderer, Danka.NET.Infrastructure.Pdf.GuidePdfRenderer>();
+        services.AddTransient<Danka.NET.Application.Maps.VisitorGuideService>();
         return services;
     }
 }

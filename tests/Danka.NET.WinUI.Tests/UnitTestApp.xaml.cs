@@ -3,7 +3,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting.AppContainer;
 
 namespace Danka.NET.WinUI.Tests;
 
-public partial class UnitTestApp : Application
+public partial class UnitTestApp : Microsoft.UI.Xaml.Application
 {
     public static UnitTestAppWindow TestWindow { get; private set; } = null!;
     public UnitTestApp() => InitializeComponent();

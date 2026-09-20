@@ -2,6 +2,21 @@
 
 2026-09-20更新。ゴールはv0.1 MVP全体。ユーザーがresumeを明示し実作業は続行している。get_goalはpausedのままで、提供APIにはresumeがない。完遂前にcompleteへ変更しない。
 
+## 最新の再開位置（23時台後半）
+
+画像nativeはimage-codec-native-2.log、image-native-tests/image-codec-2.trxで実行完了。PID51728、exit0、total1/passed1、MSTest既存PRI警告3件。PNG透明色/JPEG EXIF向き/metadata/PDF拒否/取消を実測した。最初のテストAppのApplication名前空間衝突は完全修飾して修正。起動プロセスは終了済み。
+
+PDFはvisitor-guide-service-test-3.logの7件成功。OutputFileStoreをDELETE権限付きWindowsハンドルの保持とFileDispositionInfoによる回収へ変更し、削除共有を拒否する読み手を防ぐ。独立review2指摘なし。snapshotDC7811EF67FC6A0D189A1AA7493788B7B1C6E7B55B8F613A63A22762C88B8DE2、review459EE8BBDB4F85B91DF37785330B6E2D57DA47B7BA02E671056C9C948604B694。
+
+墓所はworker rev2を回収後Rootでさらに修正。pendingは確認済みbaselineのApplyまで保持し、ロックでも維持。結果不明の変更payloadを拒否し、再送中SESSION_EXPIREDでもpendingを消さない。人物/故人の同じ既存catchも初回拒否だけpendingを解除する。故人は削除済みCanEditDraft=falseとし理由欄を外へ移した。StackPanel.IsEnabledは3か所をContentControlへ移した。burial-deceased-editor-test-4.logは3件成功・警告0。review4指摘なし、snapshotE4D5A20C9D0F6F1D4267B32A9EFA6DF576F05BFF24D75F2FD2107D96E3FC6934、review0FD5B7271656212BD6CB59F242A8DC30596B4AC57FACC310E1C6364004E8BF73。SESSION_EXPIREDは取引factoryからの故障注入で、実role変更試験とは区別する。
+
+地図UI rev1をmainへ回収しApp/Templates登録済み。reviewは5指摘: ロック後施設/版/Shapesを失う、小さなCanvas入力で同期例外、100文書外の再読込不可、複製後選択違い、同じ番号範囲の表示不足。RootがGetMapDocument exactqueryを追加し、worker /root/map_ui_v1がD:/gitroot/danka.net-map-uiでrev2修正中。新input artifacts/fleet-mvp/map-ui-input-2.json SHA1226052DB72E714286166D0B8F38D11D3E01DE68B5163B870AF7081154EE1A72。review329FD0A1FAFD98513B5F104B82835452216F09AD0B14952869F539BD725BE537。map-ledger-winui-build-3.logはMapViewのsender(object).CapturePointer/ReleasePointerCapture、KeyRoutedEventArgs.KeyModifiers不存在の3直接エラー。workerへ修正指示済み。HistoricalDateView不明/WMC9999はC#パス失敗に伴う可能性があるため先に3件を直す。
+
+RootはIWorkspaceFileInteraction/PickedImage/WinUI.WorkspaceFileInteractionを追加。新WindowsAppSDK pickersでPNG/JPEG選択と出力先path選択を実装し、App登録済み。MapEditorへの画像import/背景preview/承認/PDF preview-confirm-export接続はまだ書いていない。ファイルportは現在UIビルドのC#直接エラーなしだが実picker未実行。新SavePickerはpathだけ返し、OutputFileStoreが新規作成する。
+
+/root/portable_contract_v2が読み取り専用でbackup/完全可搬形式/隔離importの最小契約案を調査中。出力先artifacts/fleet-mvp/portable-contract-2/proposal.md。Rootが最終契約と実装を担当する。子名portable_contractは既存のため新suffixで割当した。native/build/testの未終了sessionは再開時に照合する。
+
+次は地図rev2回収・UI再ビルド、画像/案内PDF UI、CSV、関連検索、管理、全体保全。MVP未完了。地図/画像/PDF backendとcodec nativeをdocs/verification/map-assets-output-20260920へ記録し、74ファイルをstageした段階（ログはignoreのため個別force addする）。commit/push結果はgitから確認する。concept10filesはhash変更0、stage対象外。
 ## 固定事項
 
 正式名Danka.NET、solution danka.net.slnx。PDF依存はMIT/Apache2.0/自作だけ。別PCは不要、同PCの隔離import/exportで原文/ID/全関連/全地図版/素材/監査を保持する。実寺院見本の担当は未定。検証は最小限、変更境界の少数試験と必要な実UIに絞る。Fleet、ソース編集、privatecommit/pushは許可済み、公開リリースは除外。concept10原本は未追跡のまま保全しadd/deleteしない。hash baselineはartifacts/fleet-mvp/baseline.json。
@@ -10,7 +25,7 @@
 
 ## Gitと完了済みの境界
 
-Danka main/originは06040e36e1921bbd7ddd286d643eb68e5e1dacbdまでpush済み。この後の人物/年忌UI34filesは検証してstage済み、これからcommit/pushする。git statusを必ず再確認する。Zen.MVVM main/originは64e836fへpush済み。
+Danka main/originはc67c7fdまでpush済み。人物/年忌UI34filesはこのcommitに含まれる。現在はMap/画像/PDF Applicationと故人/墓所UIの統合が未commit。git statusを必ず再確認する。Zen.MVVM main/originは64e836fへpush済み。
 
 既存のDomain、暗号化SQLite/WAL/素材、30表、認証/セッション、業務/監査/receipt/連番の同時確定、世帯/人物/故人/墓所/年忌Backendは前のMVP-PLAN/証跡を参照。初期設定/ログイン/世帯UIはf5d5634、共通WorkspaceEditorは963a7ba、GetPerson/GetDeceased exactqueryはd5b0bf6。
 
@@ -30,18 +45,29 @@ WinUIはledger-editors-winui-build-6.logで8project/0error/0warning。最初のn
 
 UIデモ保存先artifacts/fleet-mvp/editor-smoke-workspaceは架空寺院/架空人物のみ。native初回のdumpには試験資格情報があり得るためコミットしない。クラッシュ調査補助winappPID52416は終了し、元のattachedsession58653はexit1、修復後session27183はexit0。
 
-## 残る並列作業
+## 2026-09-20 23時台の追加実装
 
-各childは必ず絶対パスをapply_patchへ渡し、exec_commandのworkdirを毎回指定する。Set-Locationは次のツールに永続しない。以前のgenerator/map担当は誤ってmainへ相対パッチを書いた。Rootが事前clean/所有範囲を確認して保全し、mapの2ファイルは専用treeへ移して再開済み。
+MapServiceはmainに回収しRootが4指摘を修正。承認済み背景の再保存、無効化後の実照合IDの監査、派生元とPNGヘッダー/寸法検査、Canvasを含む承認配置hashを実装。部分uniqueindexの公開切替は旧Publishedを同一取引内でSupersededへflushし、新公開とpointerを更新する。途中失敗で全rollbackして同じ要求を再試行できる。MapServiceTests4件成功: artifacts/fleet-mvp/map-service-test-2.log。独立review2指摘なし、snapshot633568969E22BF6A15F3A3653A63D19813D5D85E6C8F7781FFB118ADBB04D5B5、review94045FF86EC4E6703FFEE4366D9040BCE4EF84D007D3AF3BDE923589012F5F8F。PNGヘッダー検査だけを完全decodeと呼ばない。後述PDFから共用する3helperだけprivateからinternalへ変更した。
 
-- /root/map_service rev2: D:/gitroot/danka.net-map-service、HEAD06040e3、branchfleet/map-service。実装完了凍結、まだmainへ回収していない。新MapService partial5files/MapContentDigest/8handlers/3tests。Root API/repo input snapshot SHA94E5A5222037791FBC17F957B9B1DDBB414CF397B1A563717DCD1EB8EB62E514、service review snapshot SHA0D033D234CFB432C5F30C6E1B349237A4E08DC7B0670F00D366A024A23E0B305。/root/workspace_ui_reviewが限定レビュー中。既出: Query.csにCommon using欠落、SaveDraftが承認済み非nullApprovalIdを常に拒否、監査afterが実際に無効化したVerificationIdを反映していない。Root修正/対象試験/公開切替rollback試験を追加して受け入れる。
-- /root/deceased_ui_v1: D:/gitroot/danka.net-deceased-ui、HEAD06040e3。新Presentation/Deceased3filesとDeceasedEditorView2files完了凍結、未回収/未ビルド。Rootownedcommoninput SHA8AD867E2C1A7FF7271A574EB98F3273763BC59807DCDAC8D70C561943C5B1E0A。個人選択、法名、没日、複数世帯/関係者、admintrash。APIには故人専用aliasesがないので作っていない。RootはDI/Templatesを追加する。
-- /root/burial_ui_v1: D:/gitroot/danka.net-burial-ui、HEAD06040e3。新Presentation/Burial/**とBurialEditorView2filesを実装中。Rootownedcommon+GetBurialSpace input SHA792A9E6EB7C783B07F672AC7C16051D52F86CB2FBFE6369BA90B448FAE20E51E。全員dotnet/build/restore/test/launchは禁止。Root統合確認だけ行う。
+画像Application/AssetsとWinUI/MapImageCodecを追加。入力bytesをawait前に複製、PNG/JPEG64MiB/16M画素/各辺16384上限、WinRT nativeでEXIF向き/sRGBを反映し画素から白背景の不透明PNGを新規作成。元bytes/filenameを暗号素材として保持し、派生素材はDerivativeOf/hash/寸法を記録する。大きいbytesはWorkspaceExecutorのJSONへ入れずhash等を渡す。receiptチェック後だけAssetIdを採番し、DB失敗時の未参照暗号素材は無確認削除しない。MapImageServiceTests2件成功: map-image-service-test-2.log。独立review指摘なし: snapshot4CFE314FA7F7216EE7E99D767418CC0C6E84FB87144548F9C921EE4629E4390D、review77C5DD66F84677F8C4A36C3D2C8F65EA779200CCBDC495AE4B7AAA64760EAD8D。nativecodecは未コンパイル/未実行。ホストはIMapImageCodecを登録。未登録時Read可/Import設定エラー。
 
-mainにはMap DTO/IMapRepository/SqliteMapRepository/transaction転送と、墓所GetBurialSpace exactqueryが未commitである。Mapの8requestはhandler未実装だとZEN0001になるため、専用map-service treeだけに置き、serviceと一緒に回収する。Rootの既存DTO/共通schema/DIをchildの旧版で上書きしない。
+故人rev2をmainへ回収。ごみ箱選択は許可済み一覧DTOを使い、既存本人選択を無効化、関係者の本人除外/拒否と一覧更新中の書戻し抑止を追加。独立review2指摘なし: snapshotD09E4EC5F249D2633F4AA152721857FF5D82B198250202FA8F74998938101F2E、review2B91B82D07D0F2E88C42BEDD7FE758DB5869B5ABE20AF3B8433C0206112256D2。App/WorkspacePage/TemplateSelectorへ故人/墓所を登録したが、統合build1は墓所の下記不具合で失敗。故人nativeは未実行。
 
-## 次に完了する作業
+VisitorGuideService/ExportVisitorGuideとIOutputFileStore/OutputFileStoreをRootが実装。最初と最終のDB writer内で公開版/図形照合/区画確認/制限/背景承認/最新権限を検査。PDF生成はwriter外、最終File.Moveはsession gateとDB writerを保持し上書きなし。失敗時は自分の一時出力を消す。専用DTOの図形IDは今回の仮IDで、内部IDを渡さない。利用者の案内確認boolを要求。試験初回はテストのGrayAlpha PNGがPDFsharpで読めず、既存のRGB PNG fixtureへ差替えた。visitor-guide-service-test-2.logの実行結果を確認する。独立レビューはこれから。UI出力操作は後続。
 
-現在stageの人物/年忌UIをcommit/push。Mapserviceを回収・修正・focused検証、故人/墓所UIの回収・DI/Templates・少数統合試験。続けて地図編集UI/素材登録・安全背景/公開/案内PDF確定、関連からの墓所検索、地区/区分/代表者選択、管理者設定/利用者/監査、年忌CSV、自動backup、完全可搬export/importと隔離復旧を完成させる。全MVPはまだ未完了。
+## Fleetの所有範囲
 
-可搬方針案: backupは暗号化DB/全素材/包装鍵束を保持、通常exportは全30表/全版をJSONL等で出し資格情報/OS鍵包装を除外する。DatasetIdと業務IDを保持し、importは新KeyIdで素材再暗号化。既存AEADは64MiB上限なので標準ZipArchiveの各entryを保護し認証manifestで集合/名前/長さ/hashを束ねる案。まだ未実装。import後の資格情報再設定と履歴ID保持の契約を実装前に固定する。
+各childは必ず絶対パスをapply_patchへ渡し、exec_commandのworkdirを毎回指定する。Set-Locationは次のツールに永続しない。全workerはbuild/test/restore/launch/Git禁止、Rootだけが逐次検証する。close APIはない。
+
+- /root/burial_ui_fix rev2: D:/gitroot/danka.net-burial-ui HEAD06040e3。Presentation/Burial4filesとBurialEditorView2filesを修正中。元入力snapshot editor-input-snapshot.json SHA792A9E6EB7C783B07F672AC7C16051D52F86CB2FBFE6369BA90B448FAE20E51E。review1 3A1D0BAF9B84757BDE65AC0853572B1318EF7D54CA19698C177AF04EA13329AFは、23個の未生成OnXChanged partialによるCS0759、pendingを再利用しない二重登録、未保存確認を経ない新規/Refresh、不変項目/非選択/削除済みフォームの編集許可を指摘。mainにはrev1があり、修正後だけ回収する。
+- /root/map_ui_v1 rev1: D:/gitroot/danka.net-map-ui HEADc67c7fd branchfleet/map-ui。新Presentation/Maps/**とMapEditorView2filesのみ。受入済みMap API/input snapshot artifacts/fleet-mvp/map-ui-input.json SHAE00FA7A6304B2168A04B53AF60A77680AAF8F638085BB47C65763CF457301E64。白紙/版選択/矩形/drag1操作/数値resize/link/duplicate/undo/panzoom/fit/照合/公開。画像import/preview/PDFの将来APIを推測して実装せず、Rootがあとで接続する。既存Background値は保持する。
+- /root/workspace_ui_review: 故人rev2と画像review完了。次にPDFレビューを割当可能。
+- /root/schema_upgrade_review: Maprev2と墓所rev1review完了。墓所fixrev2後の独立再レビューを依頼する。
+
+## 次に進める作業
+
+墓所fixを回収して故人/墓所/画像WinUIを一度buildし、少数の保存再試行/未保存/画面確認を実施。PDF失敗試験の結果を確認して独立review。地図UIを回収し、画像filepicker/preview/承認/出力確認を接続する。進捗とconcept保全hashを記録し検証した範囲をprivatecommit/pushする。原concept10filesをstageしない。
+
+その後、関連者名からの墓所/公開図検索、地区/区分/代表者選択、管理者設定/利用者/監査、年忌CSV、自動backup、完全可搬export/importと隔離復旧を完成させる。MVP全体は未完了。実寺院UATは担当未定で架空fixtureと区別する。
+
+可搬方針案: backupは暗号化DB/全素材/包装鍵束を保持、通常exportは全30表/全版をJSONL等で出し資格情報/OS鍵包装を除外。DatasetIdと業務IDを保持しimportは新KeyIdで素材再暗号化。既存AEADの64MiB上限に合わせZip各entryを保護し、認証manifestで集合/名前/長さ/hashを束ねる案。未実装。import後の資格情報再設定と履歴ID保持の契約を先に固定する。

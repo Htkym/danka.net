@@ -1,0 +1,147 @@
+using Danka.NET.Application.Burial;
+using Danka.NET.Application.Common;
+using Danka.NET.Application.Maps;
+using Danka.NET.Application.Storage;
+using Danka.NET.Domain.Maps;
+using Danka.NET.Domain.Records;
+using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace Danka.NET.Infrastructure.Tests.Storage;
+
+public sealed class MapServiceTests : IDisposable
+{
+    private readonly WorkspaceFixture fixture = new();
+    private MapService Service => new(fixture.Transactions, fixture.Session, new UnusedAssetStore(), fixture.Clock);
+
+    [Fact, Trait("Acceptance", "T-MAP-01"), Trait("Acceptance", "T-MAP-02")]
+    public async Task FirstDraftUsesLocalCoordinatesAndRejectsDuplicateShapeAndSpaceLinks()
+    {
+        await fixture.SignInAsync();
+        var (siteId, spaceId) = await AddSiteAndSpaceAsync();
+        var documentId = Guid.NewGuid(); var revisionId = Guid.NewGuid(); var shapeId = Guid.NewGuid();
+        var request = new SaveMapDraft(Guid.NewGuid(), documentId, 0, revisionId, 0, siteId, "架空墓地図", new(100, 100, [new(shapeId, new(10, 10, 20, 20), spaceId, null, 0)]));
+        var saved = await Service.SaveDraftAsync(request);
+        Assert.Equal(1, saved.DocumentRevision); Assert.Equal(1, saved.Revision);
+        var details = await Service.RevisionAsync(revisionId);
+        await using var db = fixture.Database.OpenContext();
+        Assert.Equal(CoordinateUnit.LocalUnit, (await db.Set<MapRevision>().SingleAsync(value => value.Id == revisionId)).CoordinateUnit);
+        var duplicate = request with { OperationId = Guid.NewGuid(), ExpectedDocumentRevision = saved.DocumentRevision, ExpectedRevision = saved.Revision,
+            Content = request.Content with { Shapes = [request.Content.Shapes[0], new(Guid.NewGuid(), new(40, 40, 10, 10), spaceId, null, 1)] }, Reason = "重複" };
+        Assert.Equal("VALIDATION_FAILED", (await Assert.ThrowsAsync<UseCaseException>(() => Service.SaveDraftAsync(duplicate).AsTask())).Code);
+        Assert.Single(details!.Content.Shapes);
+    }
+
+    [Fact, Trait("Acceptance", "T-MAP-06"), Trait("Acceptance", "T-MAP-07")]
+    public async Task ChangedDraftGeometryClearsButRetainsAppendOnlyVerificationEvidence()
+    {
+        await fixture.SignInAsync();
+        var (siteId, spaceId) = await AddSiteAndSpaceAsync();
+        var documentId = Guid.NewGuid(); var revisionId = Guid.NewGuid(); var shapeId = Guid.NewGuid();
+        var saved = await Service.SaveDraftAsync(new(Guid.NewGuid(), documentId, 0, revisionId, 0, siteId, "架空墓地図", new(100, 100, [new(shapeId, new(10, 10, 20, 20), spaceId, null, 0)])));
+        var verified = await Service.VerifyShapeAsync(new(Guid.NewGuid(), revisionId, saved.Revision, shapeId, Danka.NET.Domain.Dates.VerificationStatus.Confirmed, "現地で確認"));
+        var before = await Service.RevisionAsync(revisionId);
+        var updated = new SaveMapDraft(Guid.NewGuid(), documentId, saved.DocumentRevision, revisionId, verified.Revision, siteId, "架空墓地図",
+            before!.Content with { Shapes = [before.Content.Shapes[0] with { Bounds = new(11, 10, 20, 20) }] }, Reason: "位置訂正");
+        var changed = await Service.SaveDraftAsync(updated);
+        var after = await Service.RevisionAsync(revisionId);
+        Assert.Null(after!.Content.Shapes[0].VerificationRecordId);
+        using (var auditDb = fixture.Database.OpenContext())
+        using (var audit = JsonDocument.Parse(auditDb.Set<AuditEvent>().Single(value => value.OperationId == updated.OperationId && value.EntityType == nameof(MapRevision)).BeforeAfterJson))
+            Assert.Equal(JsonValueKind.Null, audit.RootElement.GetProperty("changes").GetProperty("after").GetProperty("Shapes")[0].GetProperty("VerificationRecordId").ValueKind);
+        await Service.SaveDraftAsync(updated with { OperationId = Guid.NewGuid(), ExpectedDocumentRevision = changed.DocumentRevision, ExpectedRevision = changed.Revision,
+            Content = updated.Content with { Shapes = [] }, Reason = "誤登録図形の削除" });
+        Assert.Empty((await Service.RevisionAsync(revisionId))!.Content.Shapes);
+        await using var db = fixture.Database.OpenContext();
+        Assert.Single(await db.Set<MapVerificationRecord>().ToArrayAsync());
+    }
+
+    [Fact, Trait("Acceptance", "T-MAP-09")]
+    public async Task EditorCannotPublishDraft()
+    {
+        await fixture.SignInAsync();
+        var (siteId, _) = await AddSiteAndSpaceAsync();
+        var revisionId = Guid.NewGuid();
+        var saved = await Service.SaveDraftAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, revisionId, 0, siteId, "架空墓地図", new(100, 100, [])));
+        await fixture.SignInAsync("editor");
+        Assert.Equal("ACCESS_DENIED", (await Assert.ThrowsAsync<UseCaseException>(() => Service.PublishAsync(new(Guid.NewGuid(), revisionId, saved.Revision, "内部運用")).AsTask())).Code);
+    }
+
+    [Fact, Trait("Acceptance", "T-MAP-10"), Trait("Acceptance", "T-MAP-11"), Trait("Acceptance", "T-PDF-02")]
+    public async Task ApprovedBackgroundRoundTripsAndPublicationSwapRollsBackBeforeRetry()
+    {
+        await fixture.SignInAsync();
+        var (siteId, _) = await AddSiteAndSpaceAsync();
+        var store = new FixturePngStore();
+        var service = new MapService(fixture.Transactions, fixture.Session, store, fixture.Clock);
+        var original = NewImage(AssetKind.OriginalImage); var visitor = NewImage(AssetKind.VisitorMapImage);
+        visitor.DerivativeOfAssetId = original.Id; visitor.MetadataPolicy = MetadataPolicy.ReencodedWithoutMetadata;
+        using (var db = fixture.Database.OpenContext()) { db.AddRange(original, visitor); db.SaveChanges(); }
+        var doc = Guid.NewGuid(); var firstId = Guid.NewGuid();
+        var content = new MapDraftInput(100, 100, [], VisitorBackground: new(visitor.Id, 1, -0d, 0));
+        var first = await service.SaveDraftAsync(new(Guid.NewGuid(), doc, 0, firstId, 0, siteId, "架空図", content));
+        var approved = await service.ApproveVisitorBackgroundAsync(new(Guid.NewGuid(), firstId, first.Revision, "架空背景の確認"));
+        content = (await service.RevisionAsync(firstId))!.Content;
+        var saved = await service.SaveDraftAsync(new(Guid.NewGuid(), doc, first.DocumentRevision, firstId, approved.Revision, siteId, "架空図", content, Reason: "同じ内容の保存"));
+        Assert.Equal(content.VisitorBackgroundApprovalId, (await service.RevisionAsync(firstId))!.Content.VisitorBackgroundApprovalId);
+        var published = await service.PublishAsync(new(Guid.NewGuid(), firstId, saved.Revision, "台帳だけの区画は保留"));
+        var firstDigest = (await service.RevisionAsync(firstId))!.ContentDigest;
+        var secondId = Guid.NewGuid();
+        var second = await service.SaveDraftAsync(new(Guid.NewGuid(), doc, published.DocumentRevision, secondId, 0, siteId, "架空図", content, firstId));
+        var publish = new PublishMap(Guid.NewGuid(), secondId, second.Revision, "台帳だけの区画は保留");
+        using (var db = fixture.Database.OpenContext())
+            db.Database.ExecuteSqlRaw("CREATE TRIGGER fixture_fail_pointer BEFORE UPDATE OF PublishedRevisionId ON MapDocument BEGIN SELECT RAISE(ABORT, 'fixture'); END;");
+        Assert.Equal("CONSTRAINT_FAILED", (await Assert.ThrowsAsync<UseCaseException>(() => service.PublishAsync(publish).AsTask())).Code);
+        Assert.Equal(MapRevisionStatus.Published, (await service.RevisionAsync(firstId))!.Status);
+        Assert.Equal(MapRevisionStatus.Draft, (await service.RevisionAsync(secondId))!.Status);
+        using (var db = fixture.Database.OpenContext())
+        {
+            Assert.Equal(firstId, db.Set<MapDocument>().Single().PublishedRevisionId);
+            Assert.False(db.Set<OperationReceipt>().Any(value => value.OperationId == publish.OperationId));
+            db.Database.ExecuteSqlRaw("DROP TRIGGER fixture_fail_pointer;");
+        }
+        var replacement = await service.PublishAsync(publish);
+        Assert.Equal(MapRevisionStatus.Superseded, (await service.RevisionAsync(firstId))!.Status);
+        Assert.Equal(firstDigest, (await service.RevisionAsync(firstId))!.ContentDigest);
+        var thirdId = Guid.NewGuid();
+        var third = await service.SaveDraftAsync(new(Guid.NewGuid(), doc, replacement.DocumentRevision, thirdId, 0, siteId, "架空図", content with { CanvasWidth = 101 }, secondId));
+        Assert.Null((await service.RevisionAsync(thirdId))!.Content.VisitorBackgroundApprovalId);
+        using (var db = fixture.Database.OpenContext()) { db.Set<AssetDescriptor>().Single(value => value.Id == visitor.Id).DerivativeOfAssetId = null; db.SaveChanges(); }
+        Assert.Equal("MAP_ASSET_INVALID", (await Assert.ThrowsAsync<UseCaseException>(() => service.ApproveVisitorBackgroundAsync(new(Guid.NewGuid(), thirdId, third.Revision, "不正素材拒否")).AsTask())).Code);
+    }
+
+    private static AssetDescriptor NewImage(AssetKind kind)
+    {
+        var id = Guid.NewGuid(); var hash = Convert.ToHexString(SHA256.HashData(FixturePngStore.Png));
+        return new() { Id = id, StorageObjectId = id.ToString("N") + ".dasset", Kind = kind, MediaType = "image/png", WidthPx = 1, HeightPx = 1,
+            PlaintextLength = FixturePngStore.Png.Length, StoredLength = 200, PlaintextSha256 = hash, CiphertextSha256 = new('A', 64), CryptoProfileId = "fixture", KeyId = Guid.NewGuid() };
+    }
+
+    // Cryptographic asset I/O is independently covered by EncryptedAssetStoreTests; this test isolates the publication transaction.
+    private sealed class FixturePngStore : IAssetStore
+    {
+        internal static readonly byte[] Png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nQEAAAAASUVORK5CYII=");
+        public ValueTask<StoredAsset> WriteAsync(Guid assetId, ReadOnlyMemory<byte> plaintext, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask<byte[]> ReadAsync(StoredAsset asset, CancellationToken cancellationToken = default) => new(Png.ToArray());
+    }
+
+    private async Task<(Guid SiteId, Guid SpaceId)> AddSiteAndSpaceAsync()
+    {
+        var siteId = Guid.NewGuid();
+        var burial = new BurialService(fixture.Transactions, fixture.Session, fixture.Clock);
+        await burial.SaveSiteAsync(new(Guid.NewGuid(), siteId, 0, new("架空墓地", BurialSiteKind.Cemetery)));
+        var root = Assert.Single(await burial.LocationsAsync(siteId));
+        var spaceId = Guid.NewGuid();
+        await burial.SaveSpaceAsync(new(Guid.NewGuid(), spaceId, 0, new(siteId, root.Id, "A-01", BurialSpaceKind.GravePlot)));
+        return (siteId, spaceId);
+    }
+
+    public void Dispose() => fixture.Dispose();
+
+    private sealed class UnusedAssetStore : IAssetStore
+    {
+        public ValueTask<StoredAsset> WriteAsync(Guid assetId, ReadOnlyMemory<byte> plaintext, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask<byte[]> ReadAsync(StoredAsset asset, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+}

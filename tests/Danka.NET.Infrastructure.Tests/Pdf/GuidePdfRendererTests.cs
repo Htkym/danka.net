@@ -157,7 +157,7 @@ public sealed class GuidePdfRendererTests
             Entrance: new MapPoint(2, 70), ArrowStart: new MapPoint(5, 65), ArrowEnd: new MapPoint(35, 45));
     }
 
-    private static byte[] CreatePngWithText(string text)
+    internal static byte[] CreatePngWithText(string text)
     {
         using var output = new MemoryStream();
         output.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);

@@ -18,6 +18,12 @@ internal sealed class WorkspaceFixture : IDisposable
     internal EncryptedDatasetDatabase Database { get; }
     internal AuthenticationSession Session { get; }
     internal SqliteWorkspaceTransactionFactory Transactions { get; }
+    internal EncryptedAssetStore CreateAssetStore()
+    {
+        var assets = Path.Combine(directory, "assets");
+        Directory.CreateDirectory(assets);
+        return new(assets, keys);
+    }
 
     internal WorkspaceFixture()
     {

@@ -1,0 +1,15 @@
+{
+  "taskId": "editor-lifetime-review",
+  "taskRevision": 2,
+  "head": "f5d56343d5fe81a000322ca0b9f80164595912de",
+  "files": [
+    {
+      "path": "src/Danka.NET.Presentation/WorkspaceEditor.cs",
+      "sha256": "C579855630C0C3BE9072C69D53399155455C542CB54A08BF2F097DE996D2D7BF"
+    },
+    {
+      "path": "tests/Danka.NET.Presentation.Tests/WorkspaceEditorTests.cs",
+      "sha256": "D696BCD740D97EC6A0E1E7AA4F9317823A069D8911BDA6B500353F815DFFDFC0"
+    }
+  ]
+}

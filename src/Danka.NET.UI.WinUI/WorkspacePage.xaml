@@ -1,0 +1,118 @@
+<Page
+    x:Class="Danka.NET.UI.WinUI.WorkspacePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:application="using:Danka.NET.Application.Ledger"
+    xmlns:local="using:Danka.NET.UI.WinUI"
+    Loaded="OnLoaded"
+    Unloaded="OnUnloaded">
+    <Grid Padding="24" RowSpacing="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="4">
+                <TextBlock Text="利用準備と世帯" Style="{ThemeResource TitleTextBlockStyle}" />
+                <TextBlock Text="保存先を選び、ログイン後に世帯を登録・編集します。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+            <Button Grid.Column="1" Content="ロック" Command="{x:Bind ViewModel.LockCommand}" Visibility="{x:Bind local:WorkspacePage.PrivateVisibility(ViewModel.IsWorkspaceOpen, ViewModel.IsSignedIn), Mode=OneWay}" AutomationProperties.AutomationId="Lock" />
+        </Grid>
+
+        <InfoBar Grid.Row="1" IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}" IsClosable="False" Severity="Error"
+                 Title="処理を完了できませんでした" Message="{x:Bind ViewModel.ErrorText, Mode=OneWay}" AutomationProperties.LiveSetting="Polite" />
+
+        <ScrollViewer Grid.Row="2" Visibility="{x:Bind local:WorkspacePage.SetupVisibility(ViewModel.IsWorkspaceOpen), Mode=OneWay}" IsEnabled="{x:Bind local:WorkspacePage.IsAvailable(ViewModel.IsBusy), Mode=OneWay}">
+            <StackPanel MaxWidth="680" Spacing="16">
+                <TextBlock Text="保存先の初期化" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                <TextBlock Text="新しい保存先には空のローカルフォルダーを選択してください。既存の保存先は開いてからログインします。" TextWrapping="Wrap" />
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Button Content="保存先フォルダーを選ぶ" Command="{x:Bind ViewModel.ChooseDirectoryCommand}" AutomationProperties.AutomationId="ChooseWorkspaceDirectory" />
+                    <TextBlock Text="{x:Bind ViewModel.WorkspaceDirectory, Mode=OneWay}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="430" />
+                </StackPanel>
+                <TextBox Header="寺院名" Text="{x:Bind ViewModel.TempleName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="TempleName" />
+                <TextBox Header="管理者の利用者名" Text="{x:Bind ViewModel.AdministratorLogin, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="AdministratorLogin" />
+                <TextBox Header="管理者名" Text="{x:Bind ViewModel.AdministratorName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="AdministratorName" />
+                <PasswordBox Header="管理者パスワード" Password="{x:Bind ViewModel.SetupPassword, Mode=TwoWay}" PasswordChanged="OnPasswordChanged" AutomationProperties.AutomationId="SetupPassword" />
+                <PasswordBox Header="確認用パスワード" Password="{x:Bind ViewModel.SetupPasswordConfirmation, Mode=TwoWay}" PasswordChanged="OnPasswordChanged" AutomationProperties.AutomationId="SetupPasswordConfirmation" />
+                <ToggleSwitch Header="デモ用の保存先として作成する" IsOn="{x:Bind ViewModel.IsDemo, Mode=TwoWay}" Toggled="OnInputChanged" AutomationProperties.AutomationId="DemoWorkspace" />
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Button Content="新規作成" Command="{x:Bind ViewModel.CreateWorkspaceCommand, Mode=OneTime}" AutomationProperties.AutomationId="CreateWorkspace" />
+                    <Button Content="既存の保存先を開く" Command="{x:Bind ViewModel.OpenWorkspaceCommand, Mode=OneTime}" AutomationProperties.AutomationId="OpenWorkspace" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <ScrollViewer Grid.Row="2" Visibility="{x:Bind local:WorkspacePage.BoolToVisibility(ViewModel.IsSignInVisible), Mode=OneWay}" IsEnabled="{x:Bind local:WorkspacePage.IsAvailable(ViewModel.IsBusy), Mode=OneWay}">
+            <StackPanel MaxWidth="480" Spacing="16">
+                <TextBlock Text="ログイン" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                <Button Content="回復コードを記録する" Command="{x:Bind ViewModel.ShowRecoveryCodeCommand}" Visibility="{x:Bind local:WorkspacePage.BoolToVisibility(ViewModel.HasPendingRecoveryCode), Mode=OneWay}" />
+                <TextBlock Text="保存先を開きました。管理者または登録済みの利用者でログインしてください。" TextWrapping="Wrap" />
+                <TextBox Header="利用者名" Text="{x:Bind ViewModel.LoginName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="LoginName" />
+                <PasswordBox Header="パスワード" Password="{x:Bind ViewModel.LoginPassword, Mode=TwoWay}" PasswordChanged="OnPasswordChanged" AutomationProperties.AutomationId="LoginPassword" />
+                <Button Content="ログイン" Command="{x:Bind ViewModel.SignInCommand}" AutomationProperties.AutomationId="SignIn" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <ContentControl x:Name="PrivateWorkspace" Grid.Row="2" x:Load="{x:Bind local:WorkspacePage.IsPrivate(ViewModel.IsWorkspaceOpen, ViewModel.IsSignedIn), Mode=OneWay}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsEnabled="{x:Bind local:WorkspacePage.IsAvailable(ViewModel.IsBusy), Mode=OneWay}">
+        <Grid ColumnSpacing="24">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="360" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid RowSpacing="12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Grid Grid.Row="1" ColumnSpacing="8">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                    <AutoSuggestBox PlaceholderText="世帯を検索" Text="{x:Bind ViewModel.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnSearchChanged" AutomationProperties.AutomationId="HouseholdSearch" />
+                    <Button Grid.Column="1" Content="検索" Command="{x:Bind ViewModel.GetHouseholdsCommand}" AutomationProperties.AutomationId="SearchHouseholds" />
+                    <Button Grid.Column="2" Content="{x:Bind local:WorkspacePage.TrashButtonText(ViewModel.IsTrashVisible), Mode=OneWay}" Command="{x:Bind ViewModel.ToggleTrashCommand}" AutomationProperties.AutomationId="ToggleTrash" />
+                </Grid>
+                <ListView Grid.Row="2" ItemsSource="{x:Bind ViewModel.Households}" SelectionChanged="OnHouseholdSelectionChanged" AutomationProperties.AutomationId="HouseholdList">
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="application:HouseholdDetails">
+                            <StackPanel Padding="8" Spacing="2">
+                                <TextBlock Text="{x:Bind Input.DisplayNameRaw}" />
+                                <TextBlock Text="{x:Bind Input.ReadingRaw}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Grid>
+
+            <ScrollViewer Grid.Column="1">
+                <StackPanel MaxWidth="620" Spacing="12">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <TextBlock Text="世帯の登録・編集" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                        <Button Grid.Column="1" Content="新規の世帯" Command="{x:Bind ViewModel.NewHouseholdCommand}" AutomationProperties.AutomationId="NewHousehold" />
+                    </Grid>
+                    <TextBox Header="世帯名" Text="{x:Bind ViewModel.HouseholdName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="HouseholdName" />
+                    <TextBox Header="読み" Text="{x:Bind ViewModel.HouseholdReading, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="HouseholdReading" />
+                    <TextBox Header="郵便番号" Text="{x:Bind ViewModel.HouseholdPostalCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="HouseholdPostcode" />
+                    <TextBox Header="住所" Text="{x:Bind ViewModel.HouseholdAddress, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="HouseholdAddress" />
+                    <TextBox Header="電話番号" Text="{x:Bind ViewModel.HouseholdPhone, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="HouseholdPhone" />
+                    <TextBox Header="備考" Text="{x:Bind ViewModel.HouseholdNote, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" AutomationProperties.AutomationId="HouseholdNote" />
+                    <TextBox Header="変更理由" Text="{x:Bind ViewModel.HouseholdReason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="HouseholdReason" />
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Button Content="保存" Command="{x:Bind ViewModel.SaveHouseholdCommand}" AutomationProperties.AutomationId="SaveHousehold" />
+                        <Button Content="編集を取り消す" Command="{x:Bind ViewModel.CancelEditCommand}" AutomationProperties.AutomationId="CancelHouseholdEdit" />
+                        <Button Content="{x:Bind local:WorkspacePage.DeleteButtonText(ViewModel.SelectedHousehold), Mode=OneWay}" Command="{x:Bind ViewModel.SetHouseholdDeletedCommand}" Visibility="{x:Bind local:WorkspacePage.BoolToVisibility(ViewModel.IsAdministrator), Mode=OneWay}" AutomationProperties.AutomationId="SetHouseholdDeleted" />
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+        </ContentControl>
+    </Grid>
+</Page>

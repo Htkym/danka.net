@@ -9,6 +9,9 @@ public interface IWorkspaceTransaction : IAsyncDisposable
 {
     long ContentChangeSequence { get; }
     IHouseholdRepository Households { get; }
+    IPeopleRepository People { get; }
+    Danka.NET.Application.Memorial.IMemorialRepository Memorials { get; }
+    Danka.NET.Application.Burial.IBurialRepository Burials { get; }
     ValueTask<UserAccess?> ReadUserAccessAsync(Guid userId, CancellationToken cancellationToken);
     ValueTask<OperationReceipt?> FindReceiptAsync(Guid operationId, CancellationToken cancellationToken);
     void Commit(OperationReceipt receipt, IReadOnlyList<AuditEvent> audits, CancellationToken cancellationToken);

@@ -15,7 +15,7 @@ public sealed partial class MainWindow : Window
     private readonly ServiceProvider _services;
     private readonly FrameNavigationHost _host;
     private readonly NavigationService _navigation;
-    private readonly NavigationRoute<ShellViewModel, object?> _home;
+    private readonly NavigationRoute<WorkspaceViewModel, object?> _home;
     private bool _closing, _closed;
 
     [DllImport("user32.dll")]
@@ -32,7 +32,7 @@ public sealed partial class MainWindow : Window
         AppWindow.Resize(new SizeInt32((int)(1120 * scale), (int)(760 * scale)));
         _host = new FrameNavigationHost(RootFrame);
         _navigation = new NavigationService(_host);
-        _home = ScreenRegistration.Create<MainPage, ShellViewModel, object?>(services.GetRequiredService<IServiceScopeFactory>());
+        _home = ScreenRegistration.Create<WorkspacePage, WorkspaceViewModel, object?>(services.GetRequiredService<IServiceScopeFactory>());
         AppWindow.Closing += OnClosing;
     }
 
@@ -51,6 +51,11 @@ public sealed partial class MainWindow : Window
         _closing = true;
         try
         {
+            if (_navigation.CurrentEntry?.ViewModel is IScreen screen && !await screen.CanLeaveAsync())
+            {
+                _closing = false;
+                return;
+            }
             await _navigation.DisposeAsync();
             _host.Dispose();
             await _services.DisposeAsync();
@@ -60,7 +65,16 @@ public sealed partial class MainWindow : Window
         catch
         {
             _closing = false;
-            RootFrame.Content = new TextBlock { Text = "処理の終了を確認できませんでした。もう一度終了操作をしてください。", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(32) };
+            // Keep the current page and its unsaved input when closing is rejected or fails.
+            try
+            {
+                await new ContentDialog
+                {
+                    XamlRoot = RootFrame.XamlRoot, Title = "終了できませんでした",
+                    Content = "入力と処理の状態を確認して、もう一度終了操作をしてください。", CloseButtonText = "閉じる"
+                }.ShowAsync();
+            }
+            catch { /* A window that is already departing may no longer show a dialog. */ }
         }
     }
 }

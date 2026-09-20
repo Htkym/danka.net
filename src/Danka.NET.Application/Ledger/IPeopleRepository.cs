@@ -1,0 +1,29 @@
+using Danka.NET.Domain.Records;
+
+namespace Danka.NET.Application.Ledger;
+
+public interface IPeopleRepository
+{
+    ValueTask<Person?> FindPersonAsync(Guid id, CancellationToken token);
+    ValueTask<DeceasedRecord?> FindDeceasedAsync(Guid id, CancellationToken token);
+    ValueTask<bool> HasDeceasedAsync(Guid personId, Guid exceptId, CancellationToken token);
+    ValueTask<IReadOnlyList<Person>> SearchPeopleAsync(string key, Guid? householdId, bool deleted, int skip, int take, CancellationToken token);
+    ValueTask<IReadOnlyList<DeceasedRecord>> SearchDeceasedAsync(string key, Guid? householdId, bool deleted, int skip, int take, CancellationToken token);
+    ValueTask<IReadOnlyList<PersonSearchAlias>> AliasesAsync(Guid personId, CancellationToken token);
+    ValueTask<IReadOnlyList<PersonHouseholdLink>> PersonHouseholdsAsync(Guid personId, CancellationToken token);
+    ValueTask<IReadOnlyList<DeceasedHouseholdLink>> DeceasedHouseholdsAsync(Guid deceasedId, CancellationToken token);
+    ValueTask<IReadOnlyList<DeceasedPersonLink>> DeceasedPeopleAsync(Guid deceasedId, CancellationToken token);
+    ValueTask<DharmaNameRecord?> CurrentDharmaNameAsync(Guid personId, CancellationToken token);
+    ValueTask<bool> IsRepresentativeAsync(Guid personId, Guid householdId, CancellationToken token);
+    ValueTask<bool> HasPersonDependenciesAsync(Guid personId, CancellationToken token);
+    ValueTask<bool> HasDeceasedDependenciesAsync(Guid deceasedId, CancellationToken token);
+    void Add(Person person);
+    void Add(PersonSearchAlias alias);
+    void Add(PersonHouseholdLink link);
+    void Add(DeceasedRecord deceased);
+    void Add(DeceasedHouseholdLink link);
+    void Add(DeceasedPersonLink link);
+    void Add(DharmaNameRecord name);
+    void Update(Person person);
+    void Update(DeceasedRecord deceased);
+}

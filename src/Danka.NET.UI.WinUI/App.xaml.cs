@@ -2,7 +2,10 @@ using Danka.NET.Application;
 using Danka.NET.Infrastructure;
 using Danka.NET.Presentation;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Zen.Mvvm;
+using Zen.Mvvm.WinUI;
 
 namespace Danka.NET.UI.WinUI;
 
@@ -16,9 +19,13 @@ public partial class App : Microsoft.UI.Xaml.Application
         var services = new ServiceCollection();
         services.AddDankaApplication();
         services.AddDankaLocalWorkspace();
-        services.AddScoped<ShellViewModel>();
+        MainWindow? window = null;
+        services.AddSingleton<IDispatcher>(new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()));
+        services.AddSingleton<IWorkspaceInteraction>(new WorkspaceInteraction(() => window?.Content?.XamlRoot,
+            () => window is null ? throw new InvalidOperationException("Window is unavailable.") : WinRT.Interop.WindowNative.GetWindowHandle(window)));
+        services.AddScoped<WorkspaceViewModel>();
         var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
-        var window = new MainWindow(provider);
+        window = new MainWindow(provider);
         _window = window;
         window.Activate();
         await window.InitializeAsync();

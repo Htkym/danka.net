@@ -1,0 +1,93 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Windows.Storage.Pickers;
+using WinRT.Interop;
+using Danka.NET.Presentation;
+
+namespace Danka.NET.UI.WinUI;
+
+public sealed class WorkspaceInteraction(Func<XamlRoot?> getRoot, Func<IntPtr> getWindowHandle) : IWorkspaceInteraction
+{
+    private static readonly SemaphoreSlim DialogGate = new(1, 1);
+    private readonly Func<XamlRoot?> _getRoot = getRoot ?? throw new ArgumentNullException(nameof(getRoot));
+    private readonly Func<IntPtr> _getWindowHandle = getWindowHandle ?? throw new ArgumentNullException(nameof(getWindowHandle));
+
+    public async ValueTask<string?> ChooseDirectoryAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var picker = new FolderPicker();
+        picker.FileTypeFilter.Add("*");
+        InitializeWithWindow.Initialize(picker, _getWindowHandle());
+        var folder = await picker.PickSingleFolderAsync().AsTask(cancellationToken);
+        return folder?.Path;
+    }
+
+    public async ValueTask<UnsavedDecision> ConfirmUnsavedAsync(bool canSave, CancellationToken cancellationToken)
+    {
+        var dialog = Dialog("入力内容を保存しますか。", "現在の入力内容を保存または破棄してください。キャンセルすると編集を続けられます。");
+        dialog.PrimaryButtonText = "保存";
+        dialog.IsPrimaryButtonEnabled = canSave;
+        dialog.SecondaryButtonText = "破棄";
+        dialog.CloseButtonText = "キャンセル";
+        dialog.DefaultButton = canSave ? ContentDialogButton.Primary : ContentDialogButton.Close;
+        return await ShowAsync(dialog, result => result switch
+        {
+            ContentDialogResult.Primary => UnsavedDecision.Save,
+            ContentDialogResult.Secondary => UnsavedDecision.Discard,
+            _ => UnsavedDecision.Cancel
+        }, cancellationToken);
+    }
+
+    public async ValueTask<bool> ConfirmAsync(string title, string message, CancellationToken cancellationToken)
+    {
+        var dialog = Dialog(title, message);
+        dialog.PrimaryButtonText = "続ける";
+        dialog.CloseButtonText = "キャンセル";
+        return await ShowAsync(dialog, result => result == ContentDialogResult.Primary, cancellationToken);
+    }
+
+    public async ValueTask<bool> ShowRecoveryCodeAsync(string recoveryCode, CancellationToken cancellationToken)
+    {
+        var dialog = Dialog("回復コードを保管してください", "安全な場所に記録してから閉じてください。記録した後は再表示できません。");
+        dialog.PrimaryButtonText = "記録しました";
+        dialog.CloseButtonText = "あとで記録する";
+        var code = new TextBox { Text = recoveryCode, IsReadOnly = true, IsSpellCheckEnabled = false };
+        AutomationProperties.SetName(code, "回復コード");
+        dialog.Content = new StackPanel
+        {
+            Spacing = 12,
+            Children =
+            {
+                new TextBlock { Text = "安全な場所に記録してから「記録しました」を選んでください。あとで記録する場合は、この画面をもう一度開けます。", TextWrapping = TextWrapping.Wrap },
+                code
+            }
+        };
+        return await ShowAsync(dialog, result => result == ContentDialogResult.Primary, cancellationToken);
+    }
+
+    private ContentDialog Dialog(string title, string message)
+    {
+        var root = _getRoot() ?? throw new InvalidOperationException("画面を準備できませんでした。");
+        return new ContentDialog
+        {
+            XamlRoot = root,
+            Title = title,
+            Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }
+        };
+    }
+
+    private static async ValueTask<T> ShowAsync<T>(ContentDialog dialog, Func<ContentDialogResult, T> selector, CancellationToken cancellationToken)
+    {
+        await DialogGate.WaitAsync(cancellationToken);
+        var dispatcher = dialog.DispatcherQueue;
+        using var registration = cancellationToken.Register(() => dispatcher.TryEnqueue(dialog.Hide));
+        try
+        {
+            var result = await dialog.ShowAsync().AsTask();
+            cancellationToken.ThrowIfCancellationRequested();
+            return selector(result);
+        }
+        finally { DialogGate.Release(); }
+    }
+}

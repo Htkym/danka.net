@@ -1,0 +1,6 @@
+command_ref: memorial-test
+workdir: D:\gitroot\danka.net-memorial
+command: & C:/Users/h_tky/.agents/skills/rtk-dotnet-verify/scripts/Invoke-RtkDotNet.ps1 -Action test -Arguments @('tests/Danka.NET.Infrastructure.Tests/Danka.NET.Infrastructure.Tests.csproj','-c','Release','--filter','FullyQualifiedName~MemorialServiceTests','-m:1','-v','minimal')
+exit_code: 0
+result: 2 tests passed, 0 warnings in 1 projects (5.5 s)
+dependency_snapshot_sha256: 4A1C43C92433D2EBAFEBD328E5B666F40E524FBC46F1026398ADC79A0034B2C5

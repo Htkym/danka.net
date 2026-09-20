@@ -158,6 +158,9 @@ public sealed class LocalWorkspaceManager(WorkspaceBootstrap bootstrap, Password
         private int disposed;
         public long ContentChangeSequence => inner.ContentChangeSequence;
         public IHouseholdRepository Households => inner.Households;
+        public IPeopleRepository People => inner.People;
+        public Danka.NET.Application.Memorial.IMemorialRepository Memorials => inner.Memorials;
+        public Danka.NET.Application.Burial.IBurialRepository Burials => inner.Burials;
         public ValueTask<UserAccess?> ReadUserAccessAsync(Guid userId, CancellationToken cancellationToken) => inner.ReadUserAccessAsync(userId, cancellationToken);
         public ValueTask<OperationReceipt?> FindReceiptAsync(Guid operationId, CancellationToken cancellationToken) => inner.FindReceiptAsync(operationId, cancellationToken);
         public void Commit(OperationReceipt receipt, IReadOnlyList<AuditEvent> audits, CancellationToken cancellationToken) => inner.Commit(receipt, audits, cancellationToken);

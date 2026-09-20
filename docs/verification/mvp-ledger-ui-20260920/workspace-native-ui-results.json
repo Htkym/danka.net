@@ -1,0 +1,27 @@
+[
+  {
+    "Name": "Setup form",
+    "ExitCode": 0,
+    "Output": "Element found after 95ms"
+  },
+  {
+    "Name": "Choose directory",
+    "ExitCode": 0,
+    "Output": "Element found with IsEnabled=\"True\" after 74ms"
+  },
+  {
+    "Name": "Create command validation",
+    "ExitCode": 0,
+    "Output": "Invoked btn-createworkspace-4f93 via InvokePattern"
+  },
+  {
+    "Name": "Command completion",
+    "ExitCode": 0,
+    "Output": "Element found with IsEnabled=\"True\" after 102ms"
+  },
+  {
+    "Name": "Screenshot",
+    "ExitCode": 0,
+    "Output": "Screenshot of \"Danka.NET\" (PID 45560) saved to \r\nD:\\gitroot\\danka.net\\artifacts\\ui\\initial.png (1662x1131, 73KB)"
+  }
+]

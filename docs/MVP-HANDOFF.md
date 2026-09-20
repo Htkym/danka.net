@@ -1,41 +1,49 @@
 # v0.1 MVP 再開メモ
 
-2026-09-20更新。ゴールはDanka.NETのv0.1 MVP全体。基礎実装や一部の試験成功だけでcompleteにしない。現在のHEAD、status、実行中処理は再開時に確認する。ホストのgoal表示は直近の照会でpausedだった。状態の再開はホスト側で管理されるため、コード側でactiveへ変更したとは扱わない。
+2026-09-20更新。ゴールはDanka.NETのv0.1 MVP全体。部分実装だけでcompleteにしない。ユーザーはresumeを明示したので実作業は続行中だが、get_goalはpausedのまま。提供されたgoal APIにresume機能はなく、ホスト側での状態変更が必要。activeに変更したとは報告しない。
 
-## ユーザー指定
+## 維持する指定
 
-- 正式名Danka.NET、solutionはdanka.net.slnx。
-- PDFライブラリはMIT / Apache 2.0 / 自作。QuestPDFは使わない。
-- 別PCは不要。同PC内の隔離環境へのimport/exportで原文・ID・関連・全地図版・素材・監査の一致を確認する。
-- 寺院見本の確認担当は未定。架空fixtureで開発し、実寺院の確認済みとはしない。
-- 検証とテストは最小限。変更箇所とデータ保全に直結する検査に絞り、全体テストの反復を避ける。主要機能を接続した区切りで通し確認する。
-- Fleetを使用し、進捗と再開情報をrepoへ残す。検証済みソースのcommit/pushは許可済み。公開リリースは対象外。
+- 正式名Danka.NET、solution danka.net.slnx。PDF依存はMIT / Apache 2.0 / 自作のみ。
+- 別PCは不要。同PCの隔離import/exportで原文・ID・関連・全地図版・素材・監査を保持する。寺院見本の担当者は未定。
+- 検証は最小限。変更箇所・保全に直結する試験だけを行い、全体試験を反復しない。
+- Fleet、実装、進捗メモ、検証済みソースのcommit/pushは許可済み。公開リリースは対象外。
+- conceptの10原本は未追跡のまま保全し、変更/add/deleteしない。開始hashはartifacts/fleet-mvp/baseline.json。
 
-## 現在の実装
+## Gitと作業状態
 
-- 名称統一、Zen.MVVM / Zendiatorの基盤、日付・検索・年忌・座標/UndoRedoの純粋Domain。
-- 正規化30表のSQLite3MC暗号化DB、Revision、鍵束のDPAPI/独立回復経路、認証・役割・セッション・自動ロック。
-- 共通WorkspaceExecutorによる業務・監査・OperationReceipt・変更連番の同時確定。DB内の最新権限、再送、取消、競合を検査。
-- 世帯登録/編集/検索/代表者リンク/論理削除/復元。人物/故人のCRUDと別名検索は未実装。
-- PDFsharp MIT、DroidSansFallback Apache。固定A4、固定日本語、実font埋込み、PNG付随text除去、重なりと文字端を検査。Windows標準PDFの描画画像も確認済み。背景の再符号化・承認・公開図からのDTO構築は未実装。
-- SafeCsvWriterによる引用符、改行、数式安全化、原Unicode保持。
-- EncryptedAssetStoreによる不変素材、AAD認証、両SHA/長さ、上書き拒否、一時ファイルの所有/後始末。
-- WorkspaceBootstrapで明示的な新規作成と再読込。pointerは初期化・検査後だけ確定。未知schema/鍵/ID、不整合や既存データの上書きを拒否。
-- LocalWorkspaceManagerが実行中処理を追跡し、終了後に鍵とファイルlockを破棄。標準DIへ接続。
-- 作成・開く・ログイン・世帯保存/削除/検索のZendiator入口を追加し、WinUIの構成ルートを接続。入力フォームと業務画面はこれから。
+main HEAD6165b81、origin/mainはfc0f9bbまでpush済み。今回の人物・故人・墓所・年忌・初期画面の変更は未コミット。git statusを必ず再確認する。現環境はdanger-full-access / approval neverであり、sandbox_permissionsを付けない。
 
-## 直近の検証と修正
+## 実装と証拠
 
-origin/mainは49949dcまでpush済み。3d6ef63の全体103件/ビルドは独立検証済みだったが、その後のreviewでRecoveryKeyId照合とInvalidDataException変換が指摘された。今回はそれらとsqlite_除外条件を修正。対象10件成功、固定8ファイルの独立レビューで指摘なし（artifacts/fleet-mvp/lifetime-review-snapshot.json）。Zendiatorの作成→ログイン→世帯保存→検索1件、既存画面4件も成功。全体テストは繰り返していない。
+既存のDomain、正規化30表、暗号化SQLite3MC/WAL、鍵束/回復鍵、認証・セッション、業務/監査/receipt/変更連番の同時確定、世帯CRUD、素材暗号保存、WorkspaceBootstrap、寿命追跡、PDF描画器、CSV安全化は前の記録を参照。
 
-Windows鍵保護の試験は通常のユーザー環境で実行する。制限環境のdotnetはProgram Files側10.0.401、通常環境はLocalAppData側10.0.300だった。global.jsonは元の10.0.300を維持する。WinUI Releaseのテンプレート設定で有効だったtrimmingはWinRTのIL2104で失敗し、MVPの対象外の最適化として無効にした。ビルド結果はartifacts/fleet-mvp/winui-composition-build-2.logで確認する。
+今回追加した人物/故人のCRUD・別名・多世帯/関係者・法名・部分日付は、3件のfocused test成功（artifacts/fleet-mvp/people-tests-2.log）。独立レビューの法名の読み欠落、別名の読み別重複判定を修正し、再レビュー指摘なし。review snapshot2 SHA56706C0A0D352671AFECFEFE73A5069F976B95BD7C4FBF0AAE57397434025B5C。
 
-## 次の実装
+墓所の施設/階層/番号範囲・区画・現在使用者・現在納骨の初期登録/訂正/無効化を追加。2件成功（burial-tests-3.log）、訂正を管理者限定へ修正後の対象1件成功（burial-tests-4.log）。独立再レビュー指摘なし、snapshot2 SHA6BE76755A1CE0A80043BBCD4ADC2CBC9BE3E2506D4B095373017BD819150A44F。番号の再利用禁止、空きと現在関係の矛盾、2つ目の現在納骨を拒否する。UIは未接続。
 
-ログイン/初期設定と世帯画面をZen.MVVMで接続する。人物・過去帳・年忌規則/候補・墓所/納骨堂・地図編集/公開/照合・安全な案内出力・管理者設定・自動バックアップ・完全import/exportと安全な世代切替を実装する。全MVPの受入は未完了。復旧や実データの安全を、現在のbyte保存やDB単体成功だけで完了扱いにしない。
+年忌の規則保存/確認/廃止・候補計算はFleet担当からmainへコピー済み。MemorialServiceとZendiator入口、DIを追加。子の2件成功ログmemorial-child-test.log（SHA EC0F32263EB42E65F7D6B4C0869F3BDF748DACE8B9D8D09E9CB3B1855F58BD4F）。Rootレビュー・統合検証、CSVとUIは未完了。
 
-## 根拠と保全
+初期設定/開く/ログイン/世帯編集画面はmainへコピーし、App/MainWindowをWorkspacePage/WorkspaceViewModelへ接続した。旧準備画面MainPage/ShellViewModel/GetWorkspaceStatusとその4試験を削除。新UIテストへ置き換える途中。ロック時の未保存入力保持・異なる利用者の破棄確認・実行中の追跡・変更前lease照合を修正中。回復コードは表示確認までメモリーで保持し、表示失敗時の再試行ボタンと終了時の表示を追加。Rootの最新UI変更は未ビルド/未テスト。子のUIビルドは成功したがWMC1506が2件あり、最新変更後の実ビルドで確認する。
 
-conceptの10原本は未追跡で変更/add/deleteしない。baselineはartifacts/fleet-mvp/baseline.json、SHA256 79055F4F5B9AA03F19F7377F2EB428FA5CDD7C4B738F1F1AB348BDD2A5FDB86E。詳細設計のconcept/v0.1/DankaNET_Development_Backlog.xlsxは実体がMarkdown。元の名前を変えない。
+## Fleet
 
-MVP-PLAN.md、MVP-ACCEPTANCE.md、MVP-TRANSACTIONS.md、MVP-WORKSPACE.md、MVP-ASSET-CONTRACT.mdを参照。子agentは終了済みでも新しいホストで残っているとは限らない。close APIなし。現環境はmain以外の書込みが制限されており、必要な外部worktree/Git/Windows実行はホストの承認経路を使う。
+/root/workspace_ui: 完了・凍結、D:/gitroot/danka.net-ui。最初にmainへ書いたため、後半は専用worktreeへ移し、4ファイルだけ回収済み。追加のsource変更はRoot mainが所有する。
+/root/memorial_service: 完了・凍結、D:/gitroot/danka.net-memorial。Application/MemorialのIMemorialRepository以外の新ファイルとMemorialServiceTestsだけ回収。コピーされた他のdirty baselineを取り込まない。
+/root/workspace_boundary_review: 人物/墓所の限定レビュー完了。/root/portable_contract: 完全可搬形式の調査完了。現在のlive状態は再確認する。close APIなし。
+
+## 次の手順
+
+新WorkspaceViewModelの実DIを使う少数の試験、WinUIビルド/起動、UIと年忌の限定レビューを完了し、今回のまとまりをcommit/pushする。メモを更新してから次のUI・地図・保全へ進む。人物/故人/年忌/墓所の画面、地区・区分と代表者選択、地図編集/照合/公開/安全PDF、管理者設定・監査、自動バックアップ・完全可搬export/import・安全世代切替は残作業。全MVPの受入は未完了。
+
+可搬形式の調査では全30表・全素材・全版を対象とし、通常exportから認証秘密を除外、backupは保護された認証情報を保持する。既存AuthenticatedEnvelopeは64MiB上限。標準ZipArchiveの各entryを既存AEADで暗号化し、認証manifestで集合/名前/長さ/hashを束ねる案をRootが検討中だが未実装・未確定。DatasetId/業務ID保持、新KeyIdで素材再暗号化、import利用者の資格情報再設定、安全なpointer置換の契約を実装前に固定する。
+
+## 直近の追加更新
+
+年忌13ファイルの独立レビューは指摘なし（snapshot SHA3A377FDEB1EE04E57A90C00062E1A9F0631823298FE3FE9B8D5D7B7EE8186858）。
+
+UIは実起動PID45560、Release x64のビルド0警告/0エラー、初期フォーム・作成入力拒否・終了の確認を行った。デバッグログに例外の初回通知とRPC_E_WRONG_THREADが一行あるが、スタックもコードとの対応もなく、具体的な不具合とは断定していない。通常終了exit0。UIレビューで回復コードEsc、前利用者の検索語、保存後の一覧失敗の再試行、フィルター外の保存内容消失を修正。現在3試験成功（workspace-ui-tests-3.log）、UI再レビューrevision3待ち。IWorkspaceInteraction.ShowRecoveryCodeAsyncはboolを返し、Primary操作のみ記録済みとする。最新sourceの最終WinUIビルドはworkspace-ui-build-4.logへ出力中。前の--no-restoreビルドは他の試験でZen.WinUIのRID assetsが変わってNETSDK1047になったため、restore込みへ変更した。
+
+地図の確認履歴→現在MapShapeの複合FKは、確認済み下書き図形の削除を阻害する。実装時には確認履歴を残したまま、このFKをSourceRevisionId→MapRevisionの参照へ変更する必要がある。既存DB向けの安全なschema移行と一緒に扱い、既存DBを削除して済ませない。確認記録を作る権限はEditDraftMap（管理者/入力者）、公開と来訪者背景承認は管理者。Researcher /root/portable_contractのmap-integrity-contract結果参照。まだschema変更はしていない。
+
+UI再レビューrevision3は4件すべて解消しHigh/Medium指摘なし。最終WinUIビルド8project/0error/0warning（workspace-ui-build-4.log）。回復コードの説明文と墓所試験のAcceptance属性だけをその後訂正。証跡と注意点はdocs/verification/mvp-ledger-ui-20260920/README.md。今回のまとまりをcommit/pushする段階。

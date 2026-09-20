@@ -1,0 +1,143 @@
+{
+  "taskId": "people-boundary-review",
+  "taskRevision": 2,
+  "head": "6165b81096a4e21fdafdcd65941ed9875ad4cbfc",
+  "files": [
+    {
+      "path": "src/Danka.NET.Application/Ledger/DeceasedDetails.cs",
+      "sha256": "F0D3EF8934F64A8A61BE5390214B03B4CAB452D1C7A4FAB617EE9BB736609007"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/DeceasedInput.cs",
+      "sha256": "12B9E2133DC0ADFCC7A9BDAD266B456191D39E068CE32BF1901331D395B66AA9"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/DeceasedService.cs",
+      "sha256": "0D66DA1EF7AE217AEA353240C3A16B4308F91C22B690666FDBC1865F94799174"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/GetDeceasedRecords.cs",
+      "sha256": "CBA6335474232DD33961AB001EEF0F1BF7A0B20FDBE691BFD68A0E42357FBF4A"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/GetDeceasedRecordsHandler.cs",
+      "sha256": "96F4A93FC4857D85A88AFAAEE87DA22B7B94212B009576AF40542367D1F4EB07"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/GetPeople.cs",
+      "sha256": "15D89B9E970E9841D15BDCFF14AFD88BC012F87B98BA723CFEBAA85ADF512797"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/GetPeopleHandler.cs",
+      "sha256": "28987EA6B8E0D661BEE7C7A5F724BAA727E86325826C915C6D671A391956B529"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/HouseholdRelationInput.cs",
+      "sha256": "2B67693366705503B98DB2CE2BA4CBB2C4043AD068ACD336F833DE39D74F49B7"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/IPeopleRepository.cs",
+      "sha256": "8F8AD543DE77AE43CA4F478AE0FD97FB143E84E2AE2E7F0A6832E4FAD8A3F0BB"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/LedgerRelations.cs",
+      "sha256": "D46C0F4F6F13160763336EAC505AE64A7617A95017E2363AC1F869FFEB403A90"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/LedgerSaveResult.cs",
+      "sha256": "6881EC9E69AD576D77559F6567A7800E26C11F619437CBFDEB0570F2175A72DD"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/LedgerValidation.cs",
+      "sha256": "9F52A0C864B100D9EB6AD87D383CFFF609220C22AB0E95AD291069AACD4AF38D"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/PersonDetails.cs",
+      "sha256": "9FAE4349E43C3CFDAF36CBA03FB157F3EB2CA6EB8DDFF4CBFC7BD3F578DE31F7"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/PersonInput.cs",
+      "sha256": "04FA87AD113E1349F4EE479B858A5FFA527C93DEEA04573B71EF283B6022A15A"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/PersonService.cs",
+      "sha256": "BBE39BB53990E356331493A438A11461082B6EEA0B7418C84BEA95BB2AC50391"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/RelatedPersonInput.cs",
+      "sha256": "10A22E1B300425084051BE45BFFB2C73A57CE27EF9A8DDBC140800FCAE38ADD6"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/SaveDeceased.cs",
+      "sha256": "BCE9171AF5B008C3DA46A1BD067E0E664163B513B8317E2781C3878EFFB41D4B"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/SaveDeceasedHandler.cs",
+      "sha256": "A7D09185B718CA70D829BC067D92879BD236AF54615112EB26D0154019877258"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/SavePerson.cs",
+      "sha256": "CC405E5018205661581813D51FE2B2A3B804D2BF7FE73D0D9F493811BF33867B"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/SavePersonHandler.cs",
+      "sha256": "0B0BCA136585E47836DF4697554B4B5F746BD33907BD62D09CC3DC19B96E0000"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/SearchAliasInput.cs",
+      "sha256": "A18663EDAF2BFE93ADE61C966423FEDBE2A1DE8EB065FE5845E6C133DBAD2AE4"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/SetDeceasedDeleted.cs",
+      "sha256": "C44C804C0B5228A982952BB18F1E7CF4DFBD15B2DBA06A169D347DB587FD78A6"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/SetDeceasedDeletedHandler.cs",
+      "sha256": "616B90EAC3D713330D15D150EB14227B49A8EE61705FFEFD620EA09634011B58"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/SetPersonDeleted.cs",
+      "sha256": "FBA69A8AFECC7E3A355F1143EF7FE958C221C32FEB64A91CB9C50141258CA533"
+    },
+    {
+      "path": "src/Danka.NET.Application/Ledger/SetPersonDeletedHandler.cs",
+      "sha256": "DE3B587BC6319CD1FA4810B460E6AC460E58974EF15EFC17341364C4EAAA3D3D"
+    },
+    {
+      "path": "src/Danka.NET.Application/Memorial/IMemorialRepository.cs",
+      "sha256": "3BF533C61C3ADA17D78A668EB80CB70B995AEB9A2EBC7BFA5472585D2B28BA75"
+    },
+    {
+      "path": "src/Danka.NET.Application/Storage/IWorkspaceTransaction.cs",
+      "sha256": "C23C0872D82CF8239C0F40E563E48E4C0D3631110B9D37736F7B1918D427F22C"
+    },
+    {
+      "path": "src/Danka.NET.Infrastructure/InfrastructureServices.cs",
+      "sha256": "33205421E76D5A0D941FBF11EB5439E62EDAB019F0266A35B6AC7ADCFDC995EC"
+    },
+    {
+      "path": "src/Danka.NET.Infrastructure/Storage/LocalWorkspaceManager.cs",
+      "sha256": "0B629754188FEF288615CB338D809EA5735F08E3A27DE11F4518C361F151046E"
+    },
+    {
+      "path": "src/Danka.NET.Infrastructure/Storage/SqliteMemorialRepository.cs",
+      "sha256": "15C7FCCF0F4654A6C731D51BA702E68016D23E05DD4621428390B7090DC5294A"
+    },
+    {
+      "path": "src/Danka.NET.Infrastructure/Storage/SqlitePeopleRepository.cs",
+      "sha256": "56954878573BB163D741B1805A73D0E383928673333F29FEFBFCE9DCD5688E65"
+    },
+    {
+      "path": "src/Danka.NET.Infrastructure/Storage/SqliteWorkspaceTransaction.cs",
+      "sha256": "430BED69B5746D16C2E82CAF0BEDE1787EC3254A7348040E958594C9D138023F"
+    },
+    {
+      "path": "tests/Danka.NET.Infrastructure.Tests/Storage/PeopleServiceTests.cs",
+      "sha256": "EE056A7A5E075920292890B76D55D3062572355166154D827C89C8CE5FEA0F80"
+    },
+    {
+      "path": "tests/Danka.NET.Presentation.Tests/ShellViewModelTests.cs",
+      "sha256": "E65538EF0C527B6CACB8DC9369CD0D7BB2C73058F4BED5B28596AA2DFCC35829"
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "taskId": "workspace-ui-review",
+  "taskRevision": 3,
+  "head": "6165b81096a4e21fdafdcd65941ed9875ad4cbfc",
+  "files": [
+    {
+      "path": "src/Danka.NET.Presentation/WorkspaceViewModel.cs",
+      "sha256": "F031B1E6D223E6C2997FFD30BF09DF0BC7CF911FE305E5A2CE0332D63FE5D5C8"
+    },
+    {
+      "path": "src/Danka.NET.UI.WinUI/WorkspacePage.xaml",
+      "sha256": "32331F9C9089D288A329A99D5462D471E6632FB27876C9E1CE6A11BB96292446"
+    },
+    {
+      "path": "src/Danka.NET.UI.WinUI/WorkspacePage.xaml.cs",
+      "sha256": "8E15B1BA94DA40D3221F0D43E19D3B31593A0754CBE350D04BF6B4E295EE4926"
+    },
+    {
+      "path": "src/Danka.NET.UI.WinUI/WorkspaceInteraction.cs",
+      "sha256": "A9ADC0D90579152570A27E4E73A4686C604C08758E8EF805CCA662728CF02EBA"
+    },
+    {
+      "path": "src/Danka.NET.UI.WinUI/App.xaml.cs",
+      "sha256": "4B5A8BB33EE7CE725D3E9BE6D2321D11137F5AD8ECB01F6794DD8F2903E6F621"
+    },
+    {
+      "path": "src/Danka.NET.UI.WinUI/MainWindow.xaml.cs",
+      "sha256": "46F14F6E25C55041D5D8D5E6738B5124D7ADA8E7F097FACDF7AD7579A2CCD449"
+    },
+    {
+      "path": "src/Danka.NET.UI.WinUI/MainWindow.xaml",
+      "sha256": "FBE026E917A5495D57097906BCED3EE1C8EB3F812ED3F6011443BE254D43A4BC"
+    },
+    {
+      "path": "src/Danka.NET.Application/ApplicationServices.cs",
+      "sha256": "9FC6BA430E0E9B02BF7A83430C4609F9E09C188A9A06E2128788D7014B698976"
+    },
+    {
+      "path": "tests/Danka.NET.Presentation.Tests/WorkspaceViewModelTests.cs",
+      "sha256": "0ADBFD0C9F65B6D9F91202B535A3BE2174D4E4FC653794AAC12981C8172EFA18"
+    },
+    {
+      "path": "scripts/Test-Ui.ps1",
+      "sha256": "92FF9FEEDCD24F012AB535B3A2C1947F8EBBBF194F1926937BD58F2709B65086"
+    },
+    {
+      "path": "src/Danka.NET.Presentation/IWorkspaceInteraction.cs",
+      "sha256": "9E80F7156221FF248DDEADE5FED0D1F1529BF48F9BCE19C55A315C2605BE241C"
+    }
+  ]
+}

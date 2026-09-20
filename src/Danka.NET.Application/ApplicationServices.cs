@@ -10,7 +10,7 @@ public static class ApplicationServices
         services.AddZendiator(static configuration =>
         {
             configuration.Namespace = "Danka.NET.Application.Generated";
-            configuration.RegisterServicesFromAssemblyContaining<GetWorkspaceStatusHandler>();
+            configuration.RegisterServicesFromAssemblyContaining<Storage.OpenWorkspaceHandler>();
         });
         return services;
     }

@@ -14,6 +14,9 @@ internal sealed class SqliteWorkspaceTransaction(DankaDbContext db, IDbContextTr
     private bool committed;
     public long ContentChangeSequence => metadata.ContentChangeSequence;
     public IHouseholdRepository Households { get; } = new SqliteHouseholdRepository(db);
+    public IPeopleRepository People { get; } = new SqlitePeopleRepository(db);
+    public Danka.NET.Application.Memorial.IMemorialRepository Memorials { get; } = new SqliteMemorialRepository(db);
+    public Danka.NET.Application.Burial.IBurialRepository Burials { get; } = new SqliteBurialRepository(db);
 
     public async ValueTask<UserAccess?> ReadUserAccessAsync(Guid userId, CancellationToken cancellationToken) =>
         await db.Set<AppUser>().AsNoTracking().Where(value => value.Id == userId)

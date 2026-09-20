@@ -1,0 +1,59 @@
+{
+  "taskId": "memorial-boundary-review",
+  "taskRevision": 1,
+  "head": "6165b81096a4e21fdafdcd65941ed9875ad4cbfc",
+  "files": [
+    {
+      "path": "src/Danka.NET.Application/Memorial\\CalculateMemorialCandidates.cs",
+      "sha256": "5E0E8E09D11E701440AA67D6F6AC1B0326D41ACB94135D4A2E5D88279CB46018"
+    },
+    {
+      "path": "src/Danka.NET.Application/Memorial\\GetMemorialRules.cs",
+      "sha256": "86E29A3CEB07C6516FD53FFB52423BBF3209C78F836A22B134B8202FFCEB27D3"
+    },
+    {
+      "path": "src/Danka.NET.Application/Memorial\\CalculateMemorialCandidatesHandler.cs",
+      "sha256": "D9CDB4987943F23424D46E0489E821BC3359A9299F9129BF120E205D663CFB03"
+    },
+    {
+      "path": "src/Danka.NET.Application/Memorial\\SetMemorialRuleStatusHandler.cs",
+      "sha256": "6F11E9231179B33221DCA62DBF900F5B8CEB33F79E413C5E6DFE7D31BAA2C32A"
+    },
+    {
+      "path": "src/Danka.NET.Application/Memorial\\SetMemorialRuleStatus.cs",
+      "sha256": "DD49CBE7B8ABEBCE6B7A1EC7D8088DD8D2E628217B25EC6F14969AD2E7C498D8"
+    },
+    {
+      "path": "src/Danka.NET.Application/Memorial\\SaveMemorialRuleHandler.cs",
+      "sha256": "7BE8BDF41C1F92DB310360BABCB99B0625F2973EEE5AEEB1111640C7CED83F84"
+    },
+    {
+      "path": "src/Danka.NET.Application/Memorial\\SaveMemorialRule.cs",
+      "sha256": "E1DCC30CC1776323E65FF4E4D02E220E79F9E78E92601859AFBE6F07A09590ED"
+    },
+    {
+      "path": "src/Danka.NET.Application/Memorial\\MemorialService.cs",
+      "sha256": "9D38A6EC527F6DE289DCE9B640ECD9ECA791DEE52B81FD43952EE0B36CCB5A79"
+    },
+    {
+      "path": "src/Danka.NET.Application/Memorial\\MemorialRuleDetails.cs",
+      "sha256": "035BDBC27B537CFE6F925C0C72A488847E0D0E3A7BAEAA1BB09D3F630F68903B"
+    },
+    {
+      "path": "src/Danka.NET.Application/Memorial\\IMemorialRepository.cs",
+      "sha256": "3BF533C61C3ADA17D78A668EB80CB70B995AEB9A2EBC7BFA5472585D2B28BA75"
+    },
+    {
+      "path": "src/Danka.NET.Application/Memorial\\GetMemorialRulesHandler.cs",
+      "sha256": "6DB7B325547833A6B1D519516359FA2D28D22D7AF3C633FCC2257F3A19C35179"
+    },
+    {
+      "path": "src/Danka.NET.Infrastructure/Storage/SqliteMemorialRepository.cs",
+      "sha256": "15C7FCCF0F4654A6C731D51BA702E68016D23E05DD4621428390B7090DC5294A"
+    },
+    {
+      "path": "tests/Danka.NET.Infrastructure.Tests/Storage/MemorialServiceTests.cs",
+      "sha256": "8522A40BC318D05F8F7FCBCC6DBA3DE5337C8F58A6A7B4915F0FA6B5FDB84443"
+    }
+  ]
+}

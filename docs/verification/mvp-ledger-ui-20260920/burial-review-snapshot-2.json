@@ -1,0 +1,175 @@
+{
+  "taskId": "burial-boundary-review",
+  "taskRevision": 2,
+  "head": "6165b81096a4e21fdafdcd65941ed9875ad4cbfc",
+  "files": [
+    {
+      "path": "src/Danka.NET.Application/Burial\\VoidIntermentHandler.cs",
+      "sha256": "660C41C170012A821432A971783BE99B7E907C01C2E29BD3722D2570B5D46F7D"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\VoidInterment.cs",
+      "sha256": "5A0AF35461B7DCF486D2C50F3AD651BBCD3150287CA7494308E7B847F0E7B2D6"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\VoidBurialRightHandler.cs",
+      "sha256": "AC6FC3FED20F40326A9F2B7DDB8DD44662ABD2490938D1DEA944210494DB8416"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\VoidBurialRight.cs",
+      "sha256": "C2884CBD9EA4663945501F16CB44CAE3F7CDD8F9808D4DBF24BBB96BC730ED2B"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\SetBurialSpaceDeletedHandler.cs",
+      "sha256": "B859317089255F10D6FFD836750787F6317DDADC6B5DDC2A24FAC744CC734A38"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\SetBurialSpaceDeleted.cs",
+      "sha256": "84365E8EED2422F656F4CD151B0A36EB257A5E50572F72C73A3A686D8C87A362"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\SaveLocationHandler.cs",
+      "sha256": "BB920D3702945343C5950FCCB32404C6536F59A42507050E4E59E29DF6F595C5"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\SaveLocation.cs",
+      "sha256": "1B6F2DA21EFDDD96609CD4C75D5965746D52DBC57E1FAC08134EEFBDD463F1C9"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\SaveBurialSpaceHandler.cs",
+      "sha256": "000CBFF585BE531C7F8329BA217F7DFB4A25CCE5BD8D8B5433236D3F97265AAA"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\SaveBurialSpace.cs",
+      "sha256": "45D9537845DFA8BCB66F43FA9B148D54DD29E332161550576DD5D4283A651432"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\SaveBurialSiteHandler.cs",
+      "sha256": "478DBB5807C161A787EACA65A128E9B44AA749C68112E1147B064B645F7A0DF7"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\SaveBurialSite.cs",
+      "sha256": "C05EC78A478FCA412087382B87E78B2C6E63194426EE6FB219EFA83DAB06F4BE"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\RecordIntermentHandler.cs",
+      "sha256": "1511B39682915BAB042E72DD64A78B583627D40EEA46353535C81EF0CE853E12"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\RecordInterment.cs",
+      "sha256": "8E658AD952F8ADF1AE901D9C706529A6B12D4A9E1B5ECFE07799386D08F55DD7"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\RecordBurialRightHandler.cs",
+      "sha256": "67375E8E9F582EE47DF0FE54B3903EA786B33C268A3089C743B2007E0829796A"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\RecordBurialRight.cs",
+      "sha256": "9F77B7DE4FE912ACCE4AA36064EFDC8A7EE38A27AB7EBF23148A8534F89C6C12"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\LocationInput.cs",
+      "sha256": "32A0B720123F09DDAB113C00B42A8EE35BE511A3DF8C50A655E086CE6FCB387C"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\LocationDetails.cs",
+      "sha256": "1BB0EC8DDBCCDBE49A342F385F4D7537EF1B540DC279AAFDF551652C945A1D17"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\IntermentInput.cs",
+      "sha256": "5B122E20DB3341860132663E84BC5B56B4AFFD775F9371DD4A5B4E9491969721"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\IntermentDetails.cs",
+      "sha256": "0EEB2FD87B8C3B9C8B7A00206540F665044DFAD10B60958627EF81F85C1DD00A"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\IBurialRepository.cs",
+      "sha256": "508731E0798D2C778AC2B882B1B71C87CD91E7BDA08E47C1ECFB48AB7C78CC93"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\GetLocationsHandler.cs",
+      "sha256": "847C162154E04497B54D9BCE6C4ACA3A56BDE81DAD7A1A8535936CB081EFEBAB"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\GetLocations.cs",
+      "sha256": "0C1AB5F4651C7963E48D98968869884F11ACE350A7A3BA38B29217766B05F912"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\GetBurialSpacesHandler.cs",
+      "sha256": "AD76682D7F54BC05A7FD6F907F5BCF2C2C57F5D17898EC1F67173F6D7F913A85"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\GetBurialSpaces.cs",
+      "sha256": "E01DD93EFDE51ADBA5B9ED385E3159055A13A42C209780547584B5C2C065056A"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\GetBurialSitesHandler.cs",
+      "sha256": "AA3AE23BA5B45A7155BF3DD893DE89084ACE7EBD3E183D6792117E4F38656C25"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\GetBurialSites.cs",
+      "sha256": "07053B8B634ED47344234494E521D7A8869B365A5FBCD781A3F3A3FD59B652EC"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\BurialSpaceInput.cs",
+      "sha256": "12BE0D6FC47DEC2FEEA4A7F7195D27B6B91706A1A45D0930541945C3A73CBBCE"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\BurialSpaceDetails.cs",
+      "sha256": "F1022566951B0918E7D7D60AC85061212CEA63EC2AC7468DB39929973566DE98"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\BurialSiteInput.cs",
+      "sha256": "A314B693F923BEBEA96CFEB88D17430B97990087089865CBDD701494150B2042"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\BurialSiteDetails.cs",
+      "sha256": "7D1590271AF210C9F509F4F68AF6373E1C6AF4B957FCB8AB9745BFA037CFD0C8"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\BurialService.Relations.cs",
+      "sha256": "C3B76A91242432F86E55F485D4EA8CE640ECEA62D82D6F93AAF703D6C9FD8616"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\BurialService.cs",
+      "sha256": "E49D079C624B345F256B951743509291C947681F2DA613FFBD252BEA8797E56F"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\BurialService.Catalog.cs",
+      "sha256": "36C8DAF14FB1048E06B00025EB25C462DB499A5ACDA692B31819995CCD4C32E0"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\BurialRightInput.cs",
+      "sha256": "079613AD741D8F3EA00BFA336BE51B170C6A945D2A3F22F35875CCA4E0216205"
+    },
+    {
+      "path": "src/Danka.NET.Application/Burial\\BurialRightDetails.cs",
+      "sha256": "FEEBCC4FF2C4C01C9226B955FD44D949008A4C40EC9DD6F5A877E6B45452593E"
+    },
+    {
+      "path": "src/Danka.NET.Infrastructure/Storage/SqliteBurialRepository.cs",
+      "sha256": "25A041122BCE01A78A2B722BAD2546677686E1EE46EC2CF3F6417B7C1EECC278"
+    },
+    {
+      "path": "src/Danka.NET.Application/Storage/IWorkspaceTransaction.cs",
+      "sha256": "4ABBD62311729E0EB4DD580F51A260E17A885D4F1EDEF576B6FEEF30FDE95037"
+    },
+    {
+      "path": "src/Danka.NET.Infrastructure/Storage/SqliteWorkspaceTransaction.cs",
+      "sha256": "01E3A2A2DD534EA871565157D218783F8C26B8609C934789AE3C548E6FC145FE"
+    },
+    {
+      "path": "src/Danka.NET.Infrastructure/Storage/LocalWorkspaceManager.cs",
+      "sha256": "B6BD91ED9FCDB757BED18C5414E58DDDF1D44B5D2EBA3B670C250237B9D403AC"
+    },
+    {
+      "path": "src/Danka.NET.Infrastructure/InfrastructureServices.cs",
+      "sha256": "2D6F49B84729046717A4C4807E34A03B252D49D8BBABBD2DDE7791FEBD2E63F7"
+    },
+    {
+      "path": "tests/Danka.NET.Infrastructure.Tests/Storage/BurialServiceTests.cs",
+      "sha256": "AB6FBDB0154CE0551C38587A9D8B146A2B57709E819124BE1AB46AC307411E42"
+    }
+  ]
+}

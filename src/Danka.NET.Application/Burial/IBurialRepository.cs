@@ -1,0 +1,26 @@
+using Danka.NET.Domain.Records;
+namespace Danka.NET.Application.Burial;
+public interface IBurialRepository
+{
+    ValueTask<BurialSite?> FindSiteAsync(Guid id, CancellationToken token);
+    ValueTask<LocationNode?> FindLocationAsync(Guid id, CancellationToken token);
+    ValueTask<BurialSpace?> FindSpaceAsync(Guid id, CancellationToken token);
+    ValueTask<BurialRight?> FindRightAsync(Guid id, CancellationToken token);
+    ValueTask<IntermentRecord?> FindIntermentAsync(Guid id, CancellationToken token);
+    ValueTask<IReadOnlyList<BurialSite>> SitesAsync(CancellationToken token);
+    ValueTask<IReadOnlyList<LocationNode>> LocationsAsync(Guid siteId, CancellationToken token);
+    ValueTask<IReadOnlyList<BurialSpace>> SpacesAsync(Guid? siteId, Guid? locationId, string key, bool deleted, int skip, int take, CancellationToken token);
+    ValueTask<IReadOnlyList<BurialRight>> RightsAsync(Guid spaceId, CancellationToken token);
+    ValueTask<IReadOnlyList<IntermentRecord>> IntermentsAsync(Guid spaceId, CancellationToken token);
+    ValueTask<bool> HasCurrentIntermentAsync(Guid deceasedId, Guid? exceptId, CancellationToken token);
+    ValueTask<bool> HasOccupantsAsync(Guid spaceId, CancellationToken token);
+    ValueTask<bool> HasMapLinksAsync(Guid spaceId, CancellationToken token);
+    void Add(BurialSite value);
+    void Add(LocationNode value);
+    void Add(BurialSpace value);
+    void Add(BurialRight value);
+    void Add(IntermentRecord value);
+    void Update(BurialSite value);
+    void Update(LocationNode value);
+    void Update(BurialSpace value);
+}

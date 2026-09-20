@@ -1,0 +1,45 @@
+﻿First-chance exception: Exception (0x04242420) at 0x7FFC8BFD41CA
+[Debug] C:\__w\1\s\dev\WindowsAppRuntime_Insights\WindowsAppRuntimeInsights.h(103)\Microsoft.WindowsAppRuntime.dll!00007FFC3CC3B587: (caller: 00007FFC3CC3B32E) LogHr(1) tid(4928) 8007029C アサーション エラーが発生しました。
+[Debug] C:\__w\1\s\dev\WindowsAppRuntime_Insights\WindowsAppRuntimeInsights.h(103)\Microsoft.WindowsAppRuntime.dll!00007FFC3CC3B587: (caller: 00007FFC3CC3B32E) LogHr(2) tid(4928) 8007029C アサーション エラーが発生しました。
+    Msg:[Failed to load resource string. id: 10001] 
+First-chance exception: Exception (0x40080201) at 0x7FFC8BFD41CA
+[Debug] onecore\base\appmodel\runtime\src\lookup.cpp(218)\kernelbase.dll!00007FFC8BF3ED85: (caller: 00007FFC8BF3E36A) ReturnHr(1) tid(4928) 8007007A システム コールに渡されるデータ領域が小さすぎます。
+[Debug] onecore\base\appmodel\runtime\src\lookup.cpp(218)\kernelbase.dll!00007FFC8BF3ED85: (caller: 00007FFC8BF3E36A) ReturnHr(2) tid(4928) 8007007A システム コールに渡されるデータ領域が小さすぎます。
+[Debug] onecoreuap\internal\windows\inc\private\dxgi\dxgieffectutility.h(75)\dxgi.dll!00007FFC82FC103B: (caller: 00007FFC82FC0B11) ReturnHr(1) tid(25bc) 80070490 要素が見つかりません。
+[Debug] onecoreuap\internal\windows\inc\private\dxgi\dxgieffectutility.h(75)\dxgi.dll!00007FFC82FC103B: (caller: 00007FFC82FC0B2A) ReturnHr(2) tid(25bc) 80070490 要素が見つかりません。
+[Debug] onecoreuap\internal\windows\inc\private\dxgi\dxgieffectutility.h(55)\dxgi.dll!00007FFC82FC0B77: (caller: 00007FFC82FC4800) ReturnHr(3) tid(25bc) 80070490 要素が見つかりません。
+[Debug] onecoreuap\windows\directx\dxg\dxgi\dll\dxgi.cpp(3106)\dxgi.dll!00007FFC82FC481C: (caller: 00007FFC82FA1B6F) LogHr(1) tid(25bc) 80070490 要素が見つかりません。
+First-chance exception: Exception (0x40080201) at 0x7FFC8BFD41CA
+[Debug] onecore\internal\sdk\inc\wil/resource.h(967)\dwmcorei.dll!00007FFBD5D51436: (caller: 00007FFBD5D59E25) ReturnNt(1) tid(1e88) C0000022 
+[Debug] onecoreuap\windows\frameworkudk\warppal.cpp(783)\Microsoft.Internal.WarpPal.dll!00007FFC812BEFBC: (caller: 00007FFC412FF35F) ReturnHr(1) tid(1e88) 80004002 インターフェイスがサポートされていません
+[Debug] onecoreuap\windows\frameworkudk\warppal.cpp(783)\Microsoft.Internal.WarpPal.dll!00007FFC812BEFBC: (caller: 00007FFC412FF35F) ReturnHr(2) tid(4928) 80004002 インターフェイスがサポートされていません
+[Debug] onecoreuap\windows\frameworkudk\warppal.cpp(783)\Microsoft.Internal.WarpPal.dll!00007FFC812BEFBC: (caller: 00007FFC412FF35F) ReturnHr(3) tid(4928) 80004002 インターフェイスがサポートされていません
+[Debug] onecoreuap\windows\frameworkudk\warppal.cpp(783)\Microsoft.Internal.WarpPal.dll!00007FFC812BEFBC: (caller: 00007FFC820B11CE) ReturnHr(4) tid(1e88) 80004002 No such interface supported
+First-chance exception: Exception (0x8001010D) at 0x7FFC8BFD41CA
+First-chance exception: CLR Exception (0xE0434352) at 0x7FFC8BFD41CA
+[CrashDump] Saved first-chance context for thread 18728 (0xE0434352) at 0x7FFC8BFD41CA
+First-chance exception: CLR Exception (0xE0434352) at 0x7FFC8BFD41CA
+First-chance exception: CLR Exception (0xE0434352) at 0x7FFC8BFD41CA
+First-chance exception: CLR Exception (0xE0434352) at 0x7FFC8BFD41CA
+First-chance exception: CLR Exception (0xE0434352) at 0x7FFC8BFD41CA
+[Debug] Microsoft.UI.Xaml.dll!00007FFBABDF2927: 8001010E - RPC_E_WRONG_THREAD
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA
+First-chance exception: C++ Exception (0xE06D7363) at 0x7FFC8BFD41CA

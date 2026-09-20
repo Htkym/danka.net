@@ -28,8 +28,8 @@
 | T-LED-01 | Domain＋DB＋UI | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-LED-02 | 検索統合 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-LED-03 | 文字往復＋目視 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
-| T-LED-04 | Domain＋DB | 未実施 | 未実施 | 未登録 |
-| T-LED-05 | DB＋UI | 未実施 | 未実施 | 未登録 |
+| T-LED-04 | Domain＋DB | 部分検証済み・画面統合待ち | 未実施 | docs/verification/mvp-ledger-ui-20260920、対応サービス試験 |
+| T-LED-05 | DB＋UI | 部分検証済み・画面統合待ち | 未実施 | docs/verification/mvp-ledger-ui-20260920、対応サービス試験 |
 | T-LED-06 | Domain＋DB | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-LED-07 | Domain | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-LED-08 | Domain＋UI | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
@@ -45,12 +45,12 @@
 | T-MEM-08 | Application＋出力 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-MEM-09 | CSV統合＋手動 | 未実施 | 未実施 | 未登録 |
 | T-BUR-01 | DB＋UI | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
-| T-BUR-02 | Domain＋DB＋UI | 未実施 | 未実施 | 未登録 |
-| T-BUR-03 | Application＋UI | 未実施 | 未実施 | 未登録 |
-| T-BUR-04 | Domain＋UI | 未実施 | 未実施 | 未登録 |
-| T-BUR-05 | Application＋DB | 未実施 | 未実施 | 未登録 |
-| T-BUR-06 | Application＋DB | 未実施 | 未実施 | 未登録 |
-| T-BUR-07 | DB fixture＋Application | 未実施 | 未実施 | 未登録 |
+| T-BUR-02 | Domain＋DB＋UI | 部分検証済み・画面統合待ち | 未実施 | docs/verification/mvp-ledger-ui-20260920、対応サービス試験 |
+| T-BUR-03 | Application＋UI | 部分検証済み・画面統合待ち | 未実施 | docs/verification/mvp-ledger-ui-20260920、対応サービス試験 |
+| T-BUR-04 | Domain＋UI | 部分検証済み・画面統合待ち | 未実施 | docs/verification/mvp-ledger-ui-20260920、対応サービス試験 |
+| T-BUR-05 | Application＋DB | 部分検証済み・画面統合待ち | 未実施 | docs/verification/mvp-ledger-ui-20260920、対応サービス試験 |
+| T-BUR-06 | Application＋DB | 部分検証済み・画面統合待ち | 未実施 | docs/verification/mvp-ledger-ui-20260920、対応サービス試験 |
+| T-BUR-07 | DB fixture＋Application | 部分検証済み・画面統合待ち | 未実施 | docs/verification/mvp-ledger-ui-20260920、対応サービス試験 |
 | T-BUR-08 | 検索統合＋UI | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-MAP-01 | Domain＋UI＋保存 | 未実施 | 未実施 | 未登録 |
 | T-MAP-02 | 座標単体＋Windows | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |

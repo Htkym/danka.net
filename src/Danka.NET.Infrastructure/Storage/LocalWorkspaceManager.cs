@@ -64,6 +64,20 @@ public sealed class LocalWorkspaceManager(WorkspaceBootstrap bootstrap, Password
         finally { Release(); }
     }
 
+    public async ValueTask UpgradeAsync(string directory, string administratorLogin, string administratorPassword, CancellationToken cancellationToken = default)
+    {
+        ReserveOpening();
+        WorkspaceHandle? candidate = null;
+        try
+        {
+            candidate = await bootstrap.UpgradeAsync(directory, administratorLogin, administratorPassword, cancellationToken).ConfigureAwait(false);
+            await using var db = candidate.Database.OpenContext();
+            var demo = await db.Set<DatasetMetadata>().Select(value => value.IsDemo).SingleAsync(cancellationToken).ConfigureAwait(false);
+            Attach(candidate, demo); candidate = null;
+        }
+        finally { candidate?.Dispose(); FinishOpening(); }
+    }
+
     public async ValueTask<IWorkspaceTransaction> BeginAsync(CancellationToken cancellationToken)
     {
         var current = Acquire();

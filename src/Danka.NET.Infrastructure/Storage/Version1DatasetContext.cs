@@ -1,0 +1,9 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace Danka.NET.Infrastructure.Storage;
+
+/// <summary>The previously shipped definition, used only to verify and migrate that exact format.</summary>
+internal sealed class Version1DatasetContext(DbContextOptions<DankaDbContext> options) : DankaDbContext(options)
+{
+    protected override int ModelVersion => 1;
+}

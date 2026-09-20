@@ -4,8 +4,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Danka.NET.Infrastructure.Storage;
 
 /// <summary>The normalized dataset store. Application use cases own authorization and transactions.</summary>
-public sealed class DankaDbContext(DbContextOptions<DankaDbContext> options, TimeProvider? timeProvider = null) : DbContext(options)
+public class DankaDbContext(DbContextOptions<DankaDbContext> options, TimeProvider? timeProvider = null) : DbContext(options)
 {
+    protected virtual int ModelVersion => DatasetMetadata.CurrentSchemaVersion;
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
@@ -81,8 +82,8 @@ public sealed class DankaDbContext(DbContextOptions<DankaDbContext> options, Tim
     {
         LedgerSchema.Configure(modelBuilder);
         BurialSchema.Configure(modelBuilder);
-        MapSchema.Configure(modelBuilder);
-        SystemSchema.Configure(modelBuilder);
+        MapSchema.Configure(modelBuilder, ModelVersion);
+        SystemSchema.Configure(modelBuilder, ModelVersion);
         DatasetSchema.ConfigureCommon(modelBuilder);
     }
 }

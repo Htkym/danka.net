@@ -1,0 +1,62 @@
+[
+  {
+    "Path": "src/Danka.NET.Application/Storage/IWorkspaceLifecycle.cs",
+    "Sha256": "55418490ED6DCE40363E6C76F65A02B947C577C3976B3747054C8E828BEF49A0"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Storage/UpgradeWorkspace.cs",
+    "Sha256": "E1A3ECE02BD4C9A3A10115BA10605B0ADDB708DA32EF4800F640937DE7660584"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Storage/UpgradeWorkspaceHandler.cs",
+    "Sha256": "36C09FAA47D1493E3D0D84C98A9B90BB20EB98447DE98904737572F1AAEF285E"
+  },
+  {
+    "Path": "src/Danka.NET.Domain/Records/DatasetMetadata.cs",
+    "Sha256": "8CC0637276AD459EC94A509D90716629E1FDD4D816FECA7D68DD8F25BF13D19D"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/DankaDbContext.cs",
+    "Sha256": "F853A5732D73BEF61B5BAFEDFF0E843E46ABDBD77756428F7EC2B801DF5FF3FD"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/DatasetSchemaUpgrade.cs",
+    "Sha256": "0AE81D9F059A250F255E2D43121A4A77B8FECED716ACF0C41A176372950C75ED"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/DatasetSchemaValidator.cs",
+    "Sha256": "448F147551A1B4A994839C41CEDE411BE2179FDEDCCF2E33A60870F2036130AA"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/EncryptedDatasetDatabase.cs",
+    "Sha256": "E2387B3E7DFA9D89FBED5320DB82C95301DAAEE54C21E1B35A6084D4AD09AAD5"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/LocalWorkspaceManager.cs",
+    "Sha256": "38338B3BDD6736034DBC103FD0A5D9FB50C7E99B4FF47F7C272D0D66FD0D627F"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/MapSchema.cs",
+    "Sha256": "9E4D297BDD6BFCCB341D115AD089A1DE0ED57F8ADB407293627A2D96FA71BB4E"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/SystemSchema.cs",
+    "Sha256": "EB87F15435832E8061E5D3EC02BEFAF0D69D0F5271DD143FA40F27411CB25D8A"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/Version1DatasetContext.cs",
+    "Sha256": "4EF0529C81ECA703498A9A83748257075365F8ADBFDF0302A4BB3366CC98ED46"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/WorkspaceBootstrap.cs",
+    "Sha256": "FD7360F165A527732AF607704D362323048FA7CF73E4C3AE22EFCAACD1A5E069"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/WorkspaceBootstrap.Upgrade.cs",
+    "Sha256": "726061BBA754EB7821958D772115F05E3055B3C83DBE92D85B351768233B4281"
+  },
+  {
+    "Path": "tests/Danka.NET.Infrastructure.Tests/Storage/WorkspaceUpgradeTests.cs",
+    "Sha256": "80472931A27F3A2E7A7017C1C419FAD584F7491A373154C5DC66D37153C984E2"
+  }
+]

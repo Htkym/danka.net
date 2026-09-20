@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Danka.NET.Infrastructure.Storage;
 
 /// <summary>Explicit creation/opening. Existing datasets are never initialized or repaired implicitly.</summary>
-public sealed class WorkspaceBootstrap(PasswordCredentials passwords, TimeProvider? timeProvider = null)
+public sealed partial class WorkspaceBootstrap(PasswordCredentials passwords, TimeProvider? timeProvider = null)
 {
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
     private static readonly JsonSerializerOptions ManifestJson = new() { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
@@ -72,7 +72,7 @@ public sealed class WorkspaceBootstrap(PasswordCredentials passwords, TimeProvid
             }
             await WriteNewJsonAsync(Path.Combine(staging, "keyring.json"), created.KeyRing, cancellationToken).ConfigureAwait(false);
             await WriteNewJsonAsync(Path.Combine(staging, "generation.json"),
-                new GenerationManifest(1, keys.DatasetId, keys.KeyId, generationId, 1, EncryptedSqlite.CryptoProfile), cancellationToken).ConfigureAwait(false);
+                new GenerationManifest(1, keys.DatasetId, keys.KeyId, generationId, DatasetMetadata.CurrentSchemaVersion, EncryptedSqlite.CryptoProfile), cancellationToken).ConfigureAwait(false);
             await ValidateDatabaseAsync(new(databasePath, keys, clock), keys.KeyId, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             Directory.Move(staging, final);
@@ -100,22 +100,11 @@ public sealed class WorkspaceBootstrap(PasswordCredentials passwords, TimeProvid
         DatasetKeys? keys = null;
         try
         {
-            var pointer = await ReadJsonAsync<WorkspacePointer>(Path.Combine(root, "workspace.json"), cancellationToken).ConfigureAwait(false);
-            if (pointer.FormatVersion != 1 || pointer.InstallationId == Guid.Empty || pointer.DatasetId == Guid.Empty || pointer.GenerationId == Guid.Empty)
-                throw InvalidWorkspace();
-            var generations = Path.Combine(root, "generations");
-            CheckNotLink(generations);
-            var generation = Path.Combine(generations, pointer.GenerationId.ToString("N"));
-            CheckNotLink(generation); CheckNotLink(Path.Combine(generation, "assets"));
-            CheckNotLink(Path.Combine(generation, "dataset.db"));
-            var manifest = await ReadJsonAsync<GenerationManifest>(Path.Combine(generation, "generation.json"), cancellationToken).ConfigureAwait(false);
-            if (manifest.FormatVersion != 1 || manifest.SchemaVersion != 1 || manifest.DatabaseProfile != EncryptedSqlite.CryptoProfile ||
-                manifest.DatasetId != pointer.DatasetId || manifest.GenerationId != pointer.GenerationId || manifest.KeyId == Guid.Empty)
-                throw InvalidWorkspace();
-            var ring = await ReadJsonAsync<WrappedKeyRing>(Path.Combine(generation, "keyring.json"), cancellationToken).ConfigureAwait(false);
-            if (ring.DatasetId != pointer.DatasetId || ring.KeyId != manifest.KeyId) throw InvalidWorkspace();
+            var (pointer, manifest, ring, generation) = await ReadGenerationAsync(root, cancellationToken).ConfigureAwait(false);
             keys = KeyProtection.UnlockLocal(ring);
-            await ValidateDatabaseAsync(new(Path.Combine(generation, "dataset.db"), keys, clock), keys.KeyId, cancellationToken).ConfigureAwait(false);
+            await ValidateDatabaseAsync(new(Path.Combine(generation, "dataset.db"), keys, clock, manifest.SchemaVersion), keys.KeyId, cancellationToken).ConfigureAwait(false);
+            if (manifest.SchemaVersion != DatasetMetadata.CurrentSchemaVersion)
+                throw Error("WORKSPACE_UPGRADE_REQUIRED", "以前の形式の保存先です。管理者として保存形式を更新してください。元のデータは保持されます。");
             var handle = new WorkspaceHandle(root, generation, pointer, keys, ownership, clock);
             keys = null; ownership = null;
             return handle;
@@ -127,10 +116,25 @@ public sealed class WorkspaceBootstrap(PasswordCredentials passwords, TimeProvid
         finally { keys?.Dispose(); ownership?.Dispose(); }
     }
 
+    private static async ValueTask<(WorkspacePointer Pointer, GenerationManifest Manifest, WrappedKeyRing Ring, string Directory)> ReadGenerationAsync(string root, CancellationToken token)
+    {
+        var pointer = await ReadJsonAsync<WorkspacePointer>(Path.Combine(root, "workspace.json"), token).ConfigureAwait(false);
+        if (pointer.FormatVersion != 1 || pointer.InstallationId == Guid.Empty || pointer.DatasetId == Guid.Empty || pointer.GenerationId == Guid.Empty) throw InvalidWorkspace();
+        var generations = Path.Combine(root, "generations"); CheckNotLink(generations);
+        var generation = Path.Combine(generations, pointer.GenerationId.ToString("N"));
+        CheckNotLink(generation); CheckNotLink(Path.Combine(generation, "assets")); CheckNotLink(Path.Combine(generation, "dataset.db"));
+        var manifest = await ReadJsonAsync<GenerationManifest>(Path.Combine(generation, "generation.json"), token).ConfigureAwait(false);
+        if (manifest.FormatVersion != 1 || manifest.SchemaVersion is not (1 or DatasetMetadata.CurrentSchemaVersion) || manifest.DatabaseProfile != EncryptedSqlite.CryptoProfile ||
+            manifest.DatasetId != pointer.DatasetId || manifest.GenerationId != pointer.GenerationId || manifest.KeyId == Guid.Empty) throw InvalidWorkspace();
+        var ring = await ReadJsonAsync<WrappedKeyRing>(Path.Combine(generation, "keyring.json"), token).ConfigureAwait(false);
+        if (ring.DatasetId != pointer.DatasetId || ring.KeyId != manifest.KeyId) throw InvalidWorkspace();
+        return (pointer, manifest, ring, generation);
+    }
+
     private static async ValueTask ValidateDatabaseAsync(EncryptedDatasetDatabase database, Guid expectedKeyId, CancellationToken cancellationToken)
     {
         await using var db = database.OpenContext();
-        DatasetSchemaValidator.Validate(db);
+        DatasetSchemaValidator.Validate(db, database.SchemaVersion);
         await using var command = db.Database.GetDbConnection().CreateCommand();
         command.CommandText = "PRAGMA integrity_check";
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))

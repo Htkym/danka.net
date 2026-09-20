@@ -5,7 +5,7 @@ namespace Danka.NET.Infrastructure.Storage;
 
 internal static class SystemSchema
 {
-    internal static void Configure(ModelBuilder model)
+    internal static void Configure(ModelBuilder model, int version)
     {
         var metadata = model.Entity<DatasetMetadata>();
         metadata.ToTable(nameof(DatasetMetadata));
@@ -13,7 +13,7 @@ internal static class SystemSchema
         metadata.Property(value => value.Singleton).ValueGeneratedNever();
         metadata.HasIndex(value => value.DatasetId).IsUnique();
         metadata.Property(value => value.ContentChangeSequence).IsConcurrencyToken();
-        DatasetSchema.Check(metadata, "Singleton", "Singleton = 1 AND SchemaVersion = 1 AND SearchNormalizationVersion = 1 AND ContentChangeSequence >= 0");
+        DatasetSchema.Check(metadata, "Singleton", $"Singleton = 1 AND SchemaVersion = {version} AND SearchNormalizationVersion = 1 AND ContentChangeSequence >= 0");
 
         var lookups = DatasetSchema.Row<BasicLookup>(model);
         lookups.HasIndex(value => new { value.Kind, value.Code }).IsUnique();

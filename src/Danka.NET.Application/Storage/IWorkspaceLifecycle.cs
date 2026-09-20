@@ -6,4 +6,5 @@ public interface IWorkspaceLifecycle
     bool IsDemo { get; }
     ValueTask<WorkspaceCreationResult> CreateAsync(string directory, WorkspaceSetup setup, CancellationToken cancellationToken = default);
     ValueTask OpenAsync(string directory, CancellationToken cancellationToken = default);
+    ValueTask UpgradeAsync(string directory, string administratorLogin, string administratorPassword, CancellationToken cancellationToken = default);
 }

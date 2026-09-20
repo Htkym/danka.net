@@ -5,7 +5,7 @@ namespace Danka.NET.Infrastructure.Storage;
 
 internal static class MapSchema
 {
-    internal static void Configure(ModelBuilder model)
+    internal static void Configure(ModelBuilder model, int version)
     {
         var documents = DatasetSchema.Row<MapDocument>(model);
         documents.HasOne<BurialSite>().WithMany().HasForeignKey(value => value.BurialSiteId);
@@ -35,7 +35,9 @@ internal static class MapSchema
         DatasetSchema.Check(shapes, "Rectangle", "X >= 0 AND X <= 1.7976931348623157e308 AND Y >= 0 AND Y <= 1.7976931348623157e308 AND Width > 0 AND Width <= 1.7976931348623157e308 AND Height > 0 AND Height <= 1.7976931348623157e308 AND RotationDegrees = 0");
         var verification = DatasetSchema.Row<MapVerificationRecord>(model);
         verification.HasOne<MapDocument>().WithMany().HasForeignKey(value => value.MapDocumentId);
-        verification.HasOne<MapShape>().WithMany().HasForeignKey(value => new { value.SourceRevisionId, value.ShapeId });
+        if (version == 1) verification.HasOne<MapShape>().WithMany().HasForeignKey(value => new { value.SourceRevisionId, value.ShapeId });
+        else verification.HasOne<MapRevision>().WithMany().HasForeignKey(value => value.SourceRevisionId);
+        // A verification is immutable historical evidence. Deleting a draft shape must retain it.
         verification.HasOne<BurialSpace>().WithMany().HasForeignKey(value => value.BurialSpaceId);
         verification.HasOne<AppUser>().WithMany().HasForeignKey(value => value.CheckedByUserId);
         DatasetSchema.Check(verification, "Result", "Result IN ('Confirmed', 'NeedsReview') AND length(ContentDigest) = 64");

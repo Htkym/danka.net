@@ -15,6 +15,7 @@ public interface IWorkspaceTransaction : IAsyncDisposable
     Danka.NET.Application.Burial.IBurialRepository Burials { get; }
     Danka.NET.Application.Maps.IMapRepository Maps { get; }
     IProtectionRepository Protection { get; }
+    Danka.NET.Application.Settings.IDirectoryRepository Directory { get; }
     ValueTask<UserAccess?> ReadUserAccessAsync(Guid userId, CancellationToken cancellationToken);
     ValueTask<OperationReceipt?> FindReceiptAsync(Guid operationId, CancellationToken cancellationToken);
     void Commit(OperationReceipt receipt, IReadOnlyList<AuditEvent> audits, CancellationToken cancellationToken);

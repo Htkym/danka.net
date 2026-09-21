@@ -1,0 +1,46 @@
+[
+  {
+    "path": "src/Danka.NET.Presentation/WorkspaceViewModel.cs",
+    "sha256": "BD76B1DECF3091FD82E0C3C157482E95891CB81055E9CFF0C9BAFF16C3D4111A"
+  },
+  {
+    "path": "src/Danka.NET.Presentation/WorkspaceViewModel.HouseholdOptions.cs",
+    "sha256": "CAAA1AE698B3E2766055701AC14B8331BC30EF46D49F9242CDA70CCE3BA5A445"
+  },
+  {
+    "path": "src/Danka.NET.Presentation/HouseholdOption.cs",
+    "sha256": "7FDE16A15D979EFAE9B4881DA67C7CF6EE3DD62B523C2D8FDFA4DE71065EEF7D"
+  },
+  {
+    "path": "src/Danka.NET.UI.WinUI/WorkspacePage.xaml",
+    "sha256": "443761C8F3B63B84C990EDF9F0E6223B0C9BF930B85FFF913C62363AFBA0A530"
+  },
+  {
+    "path": "src/Danka.NET.UI.WinUI/WorkspacePage.xaml.cs",
+    "sha256": "8FF907FA32D38D6677C1F5F7F7A54CA1ADC352046F90BAAF712B139F4C6BA95C"
+  },
+  {
+    "path": "src/Danka.NET.Presentation/Settings/DirectorySettingsEditor.cs",
+    "sha256": "A894669292A250A7DFC34FE139D00F6199B78C13F7A3506819E93A964FCBD851"
+  },
+  {
+    "path": "src/Danka.NET.UI.WinUI/DirectorySettingsEditorView.xaml",
+    "sha256": "A867E00AB357096CAA5FFDD38428A35CB568DE6A5AC3B71928417E4CCA4F123D"
+  },
+  {
+    "path": "src/Danka.NET.UI.WinUI/DirectorySettingsEditorView.xaml.cs",
+    "sha256": "FAA18A2ED6843F514D65CA8BFFBEF16F8C3E3C3C61A7046D7D24B82AE03DF71A"
+  },
+  {
+    "path": "src/Danka.NET.UI.WinUI/App.xaml.cs",
+    "sha256": "242ED335F42F58BF4504ECE783CB74B7E16B974CCB94E2A63BC3A0A3EB5E17E1"
+  },
+  {
+    "path": "src/Danka.NET.UI.WinUI/WorkspaceEditorTemplateSelector.cs",
+    "sha256": "B5137C1749FD81FD6FD9AFE683F2D0C4C751D4877043ABC92057B087DC5DE70D"
+  },
+  {
+    "path": "tests/Danka.NET.Presentation.Tests/WorkspaceViewModelTests.cs",
+    "sha256": "106200DEC6819590753F88F4260411B0DDA3208078C174A36B51C073E82E185E"
+  }
+]

@@ -1,0 +1,66 @@
+[
+  {
+    "sha256": "9617E597C0EF6DC3888047F856370FF4A2256EE28CA9C2CE7C163AD1F550405F",
+    "path": "src/Danka.NET.Application/Settings/DirectorySettings.cs"
+  },
+  {
+    "sha256": "6706AD154574BCD3DF2CD968809565DA36DCFC44AC1AC381F050A9D847009140",
+    "path": "src/Danka.NET.Application/Settings/DirectorySettingsService.cs"
+  },
+  {
+    "sha256": "9A33B17BB6E069A8A6D2516D4F45A3658A8D1BDF1C59E3758177C33CCAB694DA",
+    "path": "src/Danka.NET.Application/Settings/GetDirectorySettings.cs"
+  },
+  {
+    "sha256": "D84DAA1175F47E50373C6A0192042DDA384B3DCBF486B326C92817D0D0CD2084",
+    "path": "src/Danka.NET.Application/Settings/GetDirectorySettingsHandler.cs"
+  },
+  {
+    "sha256": "BD77B709A84C3D3E7ECC9FCF3704E65B9F73063749ADCA463F359035A126819E",
+    "path": "src/Danka.NET.Application/Settings/IDirectoryRepository.cs"
+  },
+  {
+    "sha256": "D79AB54985B16FDF95026AE694016AA5890407675FF7996C16C508E2850AA5D0",
+    "path": "src/Danka.NET.Application/Settings/LookupOption.cs"
+  },
+  {
+    "sha256": "362F52DDB107D13E6D1F05BD93915697E741C1F628496B151EF6638E7835214B",
+    "path": "src/Danka.NET.Application/Settings/SaveHouseholdLookup.cs"
+  },
+  {
+    "sha256": "33BF78C64A8388DFB40128D5E4AB7CCF5F7EF2A49EDD876FDAB7645D6960BB74",
+    "path": "src/Danka.NET.Application/Settings/SaveHouseholdLookupHandler.cs"
+  },
+  {
+    "sha256": "9BCCE6B14999AC2E76A7CC60A1D0BD4CA2DF6BF68265C30A23E9F18FAF7EED4E",
+    "path": "src/Danka.NET.Application/Settings/SaveTempleName.cs"
+  },
+  {
+    "sha256": "4616564584836152FFCE44A8DD34AE748B9DC1CCB8DE151341EAA06AB729DF9A",
+    "path": "src/Danka.NET.Application/Settings/SaveTempleNameHandler.cs"
+  },
+  {
+    "sha256": "B8D22E0DEB4315B09C3879BA6485579C3CBC7D565FB9D7CAFE4FA06CFB55EFD7",
+    "path": "src/Danka.NET.Application/Storage/IWorkspaceTransaction.cs"
+  },
+  {
+    "sha256": "957B0304F70D9B232DE3B74030671B9FA9874A0BFAB5668EEE2C53C35F82A97A",
+    "path": "src/Danka.NET.Infrastructure/Storage/SqliteDirectoryRepository.cs"
+  },
+  {
+    "sha256": "112E26C400BCD918316FCDCE53A1A5295FE9BF4593D35BAFE84147F6FFB3FAB8",
+    "path": "src/Danka.NET.Infrastructure/Storage/SqliteWorkspaceTransaction.cs"
+  },
+  {
+    "sha256": "CA84D81F919839A659D0D537294F13D5716F0C0DA149AA39AA0126D83C51ABDD",
+    "path": "src/Danka.NET.Infrastructure/Storage/LocalWorkspaceManager.cs"
+  },
+  {
+    "sha256": "2624C057A8784ACFCE2C9FF905542B034CC8F69C05BC839CBB0863A666AF0766",
+    "path": "src/Danka.NET.Infrastructure/InfrastructureServices.cs"
+  },
+  {
+    "sha256": "2E1936A1B2C0C2BD227262E6955C7968ACFCFC3815ECC2F0280B90642783F4D3",
+    "path": "tests/Danka.NET.Infrastructure.Tests/Storage/DirectorySettingsTests.cs"
+  }
+]

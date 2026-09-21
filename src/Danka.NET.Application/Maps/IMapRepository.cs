@@ -3,6 +3,7 @@ namespace Danka.NET.Application.Maps;
 
 public interface IMapRepository
 {
+    ValueTask<PublishedMapTargets> PublishedTargetsAsync(Guid siteId, Guid spaceId, CancellationToken token);
     ValueTask<IReadOnlyList<MapDocument>> DocumentsAsync(Guid? siteId, CancellationToken token);
     ValueTask<MapDocument?> FindDocumentAsync(Guid id, CancellationToken token);
     ValueTask<MapRevision?> FindRevisionAsync(Guid id, CancellationToken token);

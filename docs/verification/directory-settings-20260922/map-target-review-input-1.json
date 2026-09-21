@@ -1,0 +1,38 @@
+[
+  {
+    "path": "src/Danka.NET.Application/Maps/PublishedMapTarget.cs",
+    "sha256": "9A238EB2262F520936415D84AA28213B6AD464B4673054F1A552E6D9B75B2C5B"
+  },
+  {
+    "path": "src/Danka.NET.Application/Maps/PublishedMapTargets.cs",
+    "sha256": "EEE03A480D6DACFF9D3109B7BD1880ED1E214CDEE476EBEA8A9648AF7268FBB1"
+  },
+  {
+    "path": "src/Danka.NET.Application/Maps/PublishedMapTargetState.cs",
+    "sha256": "94B95990F879E2189785436B2665A4E1DDEF4F94455C301C9A02D516AC99DA3A"
+  },
+  {
+    "path": "src/Danka.NET.Application/Maps/GetPublishedMapTargets.cs",
+    "sha256": "6B1F8508E2489C5F28FE7D31029DF8A708512457D9498DC32870AFC6FBB9EB83"
+  },
+  {
+    "path": "src/Danka.NET.Application/Maps/GetPublishedMapTargetsHandler.cs",
+    "sha256": "E7FA5F84E7507A14CEE23F1BA2A8CC95F04F88EB348BEB79A17C81EBAB0DB7B4"
+  },
+  {
+    "path": "src/Danka.NET.Application/Maps/IMapRepository.cs",
+    "sha256": "A3E47EF2FF72B04EF5E6C93A4D6B7CB256BE829A4F0250A66BF29E20A4ED5226"
+  },
+  {
+    "path": "src/Danka.NET.Application/Maps/MapService.Query.cs",
+    "sha256": "FF45F2E6302A8BAA8281F8D7E0FE50750ED89D9B0BFCA5E8C7BCACADFA6AD0F8"
+  },
+  {
+    "path": "src/Danka.NET.Infrastructure/Storage/SqliteMapRepository.cs",
+    "sha256": "C2265B0548E7FA600881ECCAF2A6D7DA766BC598AEC5B444ADD8C2BACF2C66A7"
+  },
+  {
+    "path": "tests/Danka.NET.Infrastructure.Tests/Storage/MapServiceTests.cs",
+    "sha256": "F4B19C43A69581DE5D68112071364F95DFD6CD84952AB871FA791D605DF3E201"
+  }
+]

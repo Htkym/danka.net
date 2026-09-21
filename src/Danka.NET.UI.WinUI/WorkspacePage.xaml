@@ -10,6 +10,7 @@
     xmlns:burial="using:Danka.NET.Presentation.Burial"
     xmlns:maps="using:Danka.NET.Presentation.Maps"
     xmlns:protection="using:Danka.NET.Presentation.Protection"
+    xmlns:settings="using:Danka.NET.Presentation.Settings"
     Loaded="OnLoaded"
     Unloaded="OnUnloaded">
     <Page.Resources>
@@ -19,7 +20,8 @@
         <DataTemplate x:Key="BurialEditorTemplate" x:DataType="burial:BurialEditor"><local:BurialEditorView /></DataTemplate>
         <DataTemplate x:Key="MapEditorTemplate" x:DataType="maps:MapEditor"><local:MapEditorView /></DataTemplate>
         <DataTemplate x:Key="ProtectionEditorTemplate" x:DataType="protection:ProtectionEditor"><local:ProtectionEditorView /></DataTemplate>
-        <local:WorkspaceEditorTemplateSelector x:Key="EditorTemplates" People="{StaticResource PeopleEditorTemplate}" Memorial="{StaticResource MemorialEditorTemplate}" Deceased="{StaticResource DeceasedEditorTemplate}" Burial="{StaticResource BurialEditorTemplate}" Map="{StaticResource MapEditorTemplate}" Protection="{StaticResource ProtectionEditorTemplate}" />
+        <DataTemplate x:Key="DirectorySettingsEditorTemplate" x:DataType="settings:DirectorySettingsEditor"><local:DirectorySettingsEditorView /></DataTemplate>
+        <local:WorkspaceEditorTemplateSelector x:Key="EditorTemplates" People="{StaticResource PeopleEditorTemplate}" Memorial="{StaticResource MemorialEditorTemplate}" Deceased="{StaticResource DeceasedEditorTemplate}" Burial="{StaticResource BurialEditorTemplate}" Map="{StaticResource MapEditorTemplate}" Protection="{StaticResource ProtectionEditorTemplate}" DirectorySettings="{StaticResource DirectorySettingsEditorTemplate}" />
     </Page.Resources>
     <Grid Padding="24" RowSpacing="16">
         <Grid.RowDefinitions>
@@ -114,12 +116,20 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <Grid Grid.Row="1" ColumnSpacing="8">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                    <AutoSuggestBox PlaceholderText="世帯を検索" Text="{x:Bind ViewModel.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnSearchChanged" AutomationProperties.AutomationId="HouseholdSearch" />
-                    <Button Grid.Column="1" Content="検索" Command="{x:Bind ViewModel.GetHouseholdsCommand}" AutomationProperties.AutomationId="SearchHouseholds" />
-                    <Button Grid.Column="2" Content="{x:Bind local:WorkspacePage.TrashButtonText(ViewModel.IsTrashVisible), Mode=OneWay}" Command="{x:Bind ViewModel.ToggleTrashCommand}" AutomationProperties.AutomationId="ToggleTrash" />
-                </Grid>
+                <StackPanel Grid.Row="1" Spacing="8">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <AutoSuggestBox PlaceholderText="世帯を検索" Text="{x:Bind ViewModel.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnSearchChanged" AutomationProperties.AutomationId="HouseholdSearch" />
+                        <Button Grid.Column="1" Content="検索" Command="{x:Bind ViewModel.GetHouseholdsCommand}" AutomationProperties.AutomationId="SearchHouseholds" />
+                        <Button Grid.Column="2" Content="{x:Bind local:WorkspacePage.TrashButtonText(ViewModel.IsTrashVisible), Mode=OneWay}" Command="{x:Bind ViewModel.ToggleTrashCommand}" AutomationProperties.AutomationId="ToggleTrash" />
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ComboBox Header="地区で絞り込む" Width="180" ItemsSource="{x:Bind ViewModel.DistrictOptions}" DisplayMemberPath="DisplayName" SelectedItem="{x:Bind ViewModel.SelectedDistrictFilter, Mode=OneWay}" SelectionChanged="OnDistrictFilterChanged" AutomationProperties.AutomationId="HouseholdDistrictFilter" />
+                        <ComboBox Header="区分で絞り込む" Width="180" ItemsSource="{x:Bind ViewModel.CategoryOptions}" DisplayMemberPath="DisplayName" SelectedItem="{x:Bind ViewModel.SelectedCategoryFilter, Mode=OneWay}" SelectionChanged="OnCategoryFilterChanged" AutomationProperties.AutomationId="HouseholdCategoryFilter" />
+                        <Button Content="絞り込みを解除" Click="OnClearHouseholdFilters" VerticalAlignment="Bottom" AutomationProperties.AutomationId="ClearHouseholdFilters" />
+                        <Button Content="候補を更新" Command="{x:Bind ViewModel.RefreshHouseholdOptionsCommand}" VerticalAlignment="Bottom" AutomationProperties.AutomationId="RefreshHouseholdOptions" />
+                    </StackPanel>
+                </StackPanel>
                 <ListView Grid.Row="2" ItemsSource="{x:Bind ViewModel.Households}" SelectionChanged="OnHouseholdSelectionChanged" AutomationProperties.AutomationId="HouseholdList">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="application:HouseholdDetails">
@@ -144,6 +154,23 @@
                     <TextBox Header="郵便番号" Text="{x:Bind ViewModel.HouseholdPostalCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="HouseholdPostcode" />
                     <TextBox Header="住所" Text="{x:Bind ViewModel.HouseholdAddress, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="HouseholdAddress" />
                     <TextBox Header="電話番号" Text="{x:Bind ViewModel.HouseholdPhone, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="HouseholdPhone" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <ComboBox Header="地区" ItemsSource="{x:Bind ViewModel.DistrictOptions}" DisplayMemberPath="DisplayName" SelectedItem="{x:Bind ViewModel.SelectedHouseholdDistrict, Mode=OneWay}" SelectionChanged="OnHouseholdDistrictChanged" AutomationProperties.AutomationId="HouseholdDistrict" />
+                        <Button Grid.Column="1" Content="解除" Click="OnClearHouseholdDistrict" VerticalAlignment="Bottom" AutomationProperties.AutomationId="ClearHouseholdDistrict" />
+                    </Grid>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <ComboBox Header="区分" ItemsSource="{x:Bind ViewModel.CategoryOptions}" DisplayMemberPath="DisplayName" SelectedItem="{x:Bind ViewModel.SelectedHouseholdCategory, Mode=OneWay}" SelectionChanged="OnHouseholdCategoryChanged" AutomationProperties.AutomationId="HouseholdCategory" />
+                        <Button Grid.Column="1" Content="解除" Click="OnClearHouseholdCategory" VerticalAlignment="Bottom" AutomationProperties.AutomationId="ClearHouseholdCategory" />
+                    </Grid>
+                    <TextBlock Text="代表者はこの世帯に所属する人物から選択します。新規世帯は先に保存し、人物の所属を登録してから指定してください。" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <ComboBox Header="代表者" ItemsSource="{x:Bind ViewModel.RepresentativePeople}" DisplayMemberPath="DisplayName" SelectedItem="{x:Bind ViewModel.SelectedRepresentativePerson, Mode=OneWay}" SelectionChanged="OnRepresentativePersonChanged" AutomationProperties.AutomationId="HouseholdRepresentative" />
+                        <Button Grid.Column="1" Content="さらに読み込む" Command="{x:Bind ViewModel.LoadMoreRepresentativePeopleCommand}" Visibility="{x:Bind local:WorkspacePage.BoolToVisibility(ViewModel.HasMoreRepresentativePeople), Mode=OneWay}" VerticalAlignment="Bottom" AutomationProperties.AutomationId="LoadMoreHouseholdRepresentatives" />
+                        <Button Grid.Column="2" Content="解除" Click="OnClearRepresentativePerson" VerticalAlignment="Bottom" AutomationProperties.AutomationId="ClearHouseholdRepresentative" />
+                    </Grid>
                     <TextBox Header="備考" Text="{x:Bind ViewModel.HouseholdNote, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" AutomationProperties.AutomationId="HouseholdNote" />
                     <TextBox Header="変更理由" Text="{x:Bind ViewModel.HouseholdReason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="HouseholdReason" />
                     <StackPanel Orientation="Horizontal" Spacing="12">

@@ -8,6 +8,15 @@ namespace Danka.NET.Application.Maps;
 
 public sealed partial class MapService
 {
+    public ValueTask<PublishedMapTargets> PublishedTargetsAsync(Guid spaceId, CancellationToken cancellationToken = default) =>
+        executor.ReadAsync(Permission.Read, async (transaction, token) =>
+        {
+            if (spaceId == Guid.Empty) throw Invalid();
+            var space = await transaction.Burials.FindSpaceAsync(spaceId, token).ConfigureAwait(false);
+            if (space is null || space.IsDeleted) throw new UseCaseException("BURIAL_SPACE_NOT_FOUND", "区画が見つかりません。");
+            return await transaction.Maps.PublishedTargetsAsync(space.BurialSiteId, spaceId, token).ConfigureAwait(false);
+        }, cancellationToken);
+
     public ValueTask<MapDocumentDetails?> DocumentAsync(Guid documentId, CancellationToken cancellationToken = default) =>
         executor.ReadAsync<MapDocumentDetails?>(Permission.Read, async (transaction, token) =>
         {

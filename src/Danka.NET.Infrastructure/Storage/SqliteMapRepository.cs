@@ -6,6 +6,21 @@ namespace Danka.NET.Infrastructure.Storage;
 
 internal sealed class SqliteMapRepository(DankaDbContext db) : IMapRepository
 {
+    public async ValueTask<PublishedMapTargets> PublishedTargetsAsync(Guid siteId, Guid spaceId, CancellationToken token)
+    {
+        var links = from shape in db.Set<MapShape>()
+                    join revision in db.Set<MapRevision>() on shape.MapRevisionId equals revision.Id
+                    join document in db.Set<MapDocument>() on revision.MapDocumentId equals document.Id
+                    where shape.BurialSpaceId == spaceId && document.BurialSiteId == siteId && document.Status == MapDocumentStatus.Active
+                    select new { shape, revision, document };
+        var targets = await links.Where(value => value.revision.Status == MapRevisionStatus.Published && value.document.PublishedRevisionId == value.revision.Id)
+            .OrderBy(value => value.document.InternalNameRaw).ThenBy(value => value.document.Id)
+            .Select(value => new PublishedMapTarget(value.document.Id, value.document.InternalNameRaw, value.revision.Id, value.shape.ShapeId))
+            .ToArrayAsync(token).ConfigureAwait(false);
+        if (targets.Length != 0) return new(PublishedMapTargetState.Found, targets);
+        return new(await links.AnyAsync(token).ConfigureAwait(false) ? PublishedMapTargetState.NoPublishedMap : PublishedMapTargetState.MapNotRegistered, targets);
+    }
+
     public async ValueTask<IReadOnlyList<MapDocument>> DocumentsAsync(Guid? siteId, CancellationToken token) =>
         await db.Set<MapDocument>().Where(value => value.Status == MapDocumentStatus.Active && (siteId == null || value.BurialSiteId == siteId))
             .OrderBy(value => value.InternalNameRaw).ThenBy(value => value.Id).Take(100).ToArrayAsync(token).ConfigureAwait(false);

@@ -24,6 +24,7 @@ public sealed partial class WorkspaceViewModel : Screen
     private long _draftRevision;
     private Guid? _districtId, _categoryId, _representativePersonId;
     private Guid _draftOwnerId;
+    private Guid _viewOwnerId;
     private SaveHousehold? _pendingSave;
     private SetHouseholdDeleted? _pendingDeletion;
     private readonly SemaphoreSlim _operationGate = new(1, 1);
@@ -173,6 +174,7 @@ public sealed partial class WorkspaceViewModel : Screen
                     var selectedId = SelectedHousehold?.Id;
                     await LoadHouseholdsCoreAsync(token);
                     LoadDraft(Households.FirstOrDefault(value => value.Id == selectedId));
+                    await ReadRepresentativePeopleAsync(lease, replace: true, token);
                 }
                 _session.EnsureCurrent(lease);
                 if (previous is not null) await previous.DeactivateAsync();
@@ -202,6 +204,7 @@ public sealed partial class WorkspaceViewModel : Screen
             if (!await ResolveUnsavedAsync(token)) return;
             _session.EnsureCurrent(lease);
             LoadDraft(household);
+            await ReadRepresentativePeopleAsync(lease, replace: true, token);
             accepted = true;
         }, cancellationToken);
         return accepted;
@@ -265,13 +268,16 @@ public sealed partial class WorkspaceViewModel : Screen
     [Command(CanExecute = nameof(CanUseCommands))]
     private Task UpgradeWorkspaceAsync(CancellationToken cancellationToken) => RunAsync(async token =>
     {
+        try
+        {
         if (!await _interaction.ConfirmAsync("保存形式を更新しますか。", "元の世代を残し、別の世代で更新と整合性確認を行います。管理者の利用者名とパスワードを入力してから進めてください。", token)) return;
-        try { await _application.SendAsync(new UpgradeWorkspace(WorkspaceDirectory, AdministratorLogin, SetupPassword), token); }
-        finally { SetupPassword = SetupPasswordConfirmation = string.Empty; }
+        await _application.SendAsync(new UpgradeWorkspace(WorkspaceDirectory, AdministratorLogin, SetupPassword), token);
         IsWorkspaceOpen = _lifecycle.IsOpen;
         NeedsUpgrade = false;
         UpdateVisibility();
         StatusText = "保存形式を更新しました。以前の世代も保存先に残っています。ログインしてください。";
+        }
+        finally { SetupPassword = SetupPasswordConfirmation = string.Empty; }
     }, cancellationToken);
 
     [Command(CanExecute = nameof(CanUseCommands))]
@@ -291,7 +297,7 @@ public sealed partial class WorkspaceViewModel : Screen
         token.ThrowIfCancellationRequested();
         if (_session.Current?.UserId != user.UserId) return;
         var lease = _session.Capture(Permission.Read);
-        if (_draftOwnerId != Guid.Empty && _draftOwnerId != user.UserId)
+        if (_viewOwnerId != Guid.Empty && _viewOwnerId != user.UserId)
         {
             if (HasDraft && !await _interaction.ConfirmAsync("入力内容を破棄しますか。", "別の利用者の未保存入力があります。続けると破棄されます。", token))
             {
@@ -302,6 +308,7 @@ public sealed partial class WorkspaceViewModel : Screen
             DiscardDraft();
             foreach (var tab in Tabs) tab.Editor?.Reset();
             SearchText = string.Empty;
+            SelectDistrictFilter(null); SelectCategoryFilter(null);
             IsTrashVisible = false;
         }
         _session.EnsureCurrent(lease);
@@ -311,7 +318,11 @@ public sealed partial class WorkspaceViewModel : Screen
             await editor.ActivateAsync();
             await editor.RefreshAsync(token);
         }
-        else await LoadHouseholdsCoreAsync(token);
+        else
+        {
+            await LoadHouseholdsCoreAsync(token);
+            await ReadRepresentativePeopleAsync(lease, replace: true, token);
+        }
         }
         finally { LoginPassword = string.Empty; _signInTransition = false; }
     }, cancellationToken);
@@ -340,6 +351,8 @@ public sealed partial class WorkspaceViewModel : Screen
         var previous = SelectedHousehold;
         if (!await ResolveUnsavedAsync(token)) return;
         LoadDraft(SelectedHousehold ?? previous);
+        var lease = _session.Capture(Permission.Read);
+        await ReadRepresentativePeopleAsync(lease, replace: true, token);
     }, cancellationToken);
 
     [Command(CanExecute = nameof(CanUseCommands))]
@@ -387,6 +400,7 @@ public sealed partial class WorkspaceViewModel : Screen
         // Keep the submitted operation unchanged until the refresh succeeds. A retry then replays its receipt.
         // The committed record may no longer match the active filter or the displayed page.
         LoadDraft(new HouseholdDetails(result.HouseholdId, result.Revision, request.Input, false, null));
+        await ReadRepresentativePeopleAsync(lease, replace: true, token);
         StatusText = "世帯を保存しました。";
     }
 
@@ -394,10 +408,10 @@ public sealed partial class WorkspaceViewModel : Screen
     {
         var lease = _session.Capture(IsTrashVisible ? Permission.DeleteOrRestore : Permission.Read);
         ClearError();
-        var values = await _application.SendAsync(new GetHouseholds(SearchText, Deleted: IsTrashVisible, Take: 100), token);
+        var values = await _application.SendAsync(new GetHouseholds(SearchText, districtFilterId, categoryFilterId, IsTrashVisible, Take: 100), token);
         token.ThrowIfCancellationRequested();
         _session.EnsureCurrent(lease);
-        if (_draftOwnerId != Guid.Empty && _draftOwnerId != lease.User.UserId) return;
+        if (_viewOwnerId != Guid.Empty && _viewOwnerId != lease.User.UserId) return;
         IsApplyingHouseholds = true;
         try
         {
@@ -406,6 +420,7 @@ public sealed partial class WorkspaceViewModel : Screen
         }
         finally { IsApplyingHouseholds = false; }
         StatusText = values.Count == 100 ? "世帯を100件まで表示しています。検索条件を指定してください。" : $"世帯を{values.Count}件表示しています。";
+        await ReadHouseholdOptionsAsync(lease, token);
     }
 
     private async Task<bool> ResolveUnsavedAsync(CancellationToken token)
@@ -458,6 +473,7 @@ public sealed partial class WorkspaceViewModel : Screen
         _pendingSave = null;
         _pendingDeletion = null;
         IsEditing = household is not null || IsPrivateVisible;
+        LoadHouseholdDraftOptions();
     }
 
     private HouseholdInput DraftInput() => new(HouseholdName, EmptyToNull(HouseholdReading), EmptyToNull(HouseholdPostalCode),
@@ -468,7 +484,8 @@ public sealed partial class WorkspaceViewModel : Screen
         var selected = SelectedHousehold;
         if (selected is null) return !string.IsNullOrEmpty(HouseholdName) || !string.IsNullOrEmpty(HouseholdReading)
             || !string.IsNullOrEmpty(HouseholdPostalCode) || !string.IsNullOrEmpty(HouseholdAddress)
-            || !string.IsNullOrEmpty(HouseholdPhone) || !string.IsNullOrEmpty(HouseholdNote);
+            || !string.IsNullOrEmpty(HouseholdPhone) || !string.IsNullOrEmpty(HouseholdNote)
+            || _districtId is not null || _categoryId is not null || _representativePersonId is not null;
         return DraftInput() != selected.Input || !string.IsNullOrEmpty(HouseholdReason);
     }
 
@@ -531,7 +548,7 @@ public sealed partial class WorkspaceViewModel : Screen
         }
         if (_signInTransition) return;
         // A session notification never opens private data. The sign-in command does that after it verifies the lease.
-        if (!IsSignedIn || _draftOwnerId != user.UserId)
+        if (!IsSignedIn || _viewOwnerId != user.UserId)
         {
             CancelCommands();
             IsSignedIn = false;
@@ -547,6 +564,7 @@ public sealed partial class WorkspaceViewModel : Screen
         IsAdministrator = user.Role == UserRole.Administrator;
         UpdateVisibility();
         _draftOwnerId = user.UserId;
+        _viewOwnerId = user.UserId;
         StatusText = $"{user.DisplayName}としてログインしました。";
     }
 
@@ -561,6 +579,7 @@ public sealed partial class WorkspaceViewModel : Screen
         _pendingSave = null;
         _pendingDeletion = null;
         IsEditing = false;
+        LoadHouseholdDraftOptions();
     }
 
     private void ClearError() => ErrorText = string.Empty;
@@ -570,6 +589,7 @@ public sealed partial class WorkspaceViewModel : Screen
         IsApplyingHouseholds = true;
         try { Households.Clear(); }
         finally { IsApplyingHouseholds = false; }
+        ClearHouseholdOptionsForLock();
     }
     private void CancelCommands()
     {
@@ -579,6 +599,7 @@ public sealed partial class WorkspaceViewModel : Screen
         ChooseRestoreArchiveCommand.Cancel(); RestoreWorkspaceCommand.Cancel();
         GetHouseholdsCommand.Cancel(); ToggleTrashCommand.Cancel(); NewHouseholdCommand.Cancel(); CancelEditCommand.Cancel();
         SaveHouseholdCommand.Cancel(); SetHouseholdDeletedCommand.Cancel(); LockCommand.Cancel();
+        RefreshHouseholdOptionsCommand.Cancel(); LoadMoreRepresentativePeopleCommand.Cancel();
     }
     private void NotifyCommands()
     {
@@ -589,5 +610,6 @@ public sealed partial class WorkspaceViewModel : Screen
         SignInCommand.NotifyCanExecuteChanged(); GetHouseholdsCommand.NotifyCanExecuteChanged(); ToggleTrashCommand.NotifyCanExecuteChanged();
         NewHouseholdCommand.NotifyCanExecuteChanged(); CancelEditCommand.NotifyCanExecuteChanged(); SaveHouseholdCommand.NotifyCanExecuteChanged();
         SetHouseholdDeletedCommand.NotifyCanExecuteChanged(); LockCommand.NotifyCanExecuteChanged();
+        RefreshHouseholdOptionsCommand.NotifyCanExecuteChanged(); LoadMoreRepresentativePeopleCommand.NotifyCanExecuteChanged();
     }
 }

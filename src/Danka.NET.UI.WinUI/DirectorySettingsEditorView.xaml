@@ -1,0 +1,56 @@
+<UserControl
+    x:Class="Danka.NET.UI.WinUI.DirectorySettingsEditorView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Danka.NET.UI.WinUI"
+    xmlns:settings="using:Danka.NET.Application.Settings"
+    xmlns:presentation="using:Danka.NET.Presentation.Settings">
+    <ContentControl IsEnabled="{x:Bind local:DirectorySettingsEditorView.IsAvailable(ViewModel.IsBusy), Mode=OneWay}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel MaxWidth="760" Spacing="16">
+                <TextBlock Text="台帳の設定" Style="{ThemeResource TitleTextBlockStyle}" />
+                <TextBlock Text="寺院名と世帯の地区・区分を管理します。削除ではなく無効化を使います。" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <InfoBar IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}" IsClosable="False" Severity="Error" Title="操作できませんでした" Message="{x:Bind ViewModel.ErrorText, Mode=OneWay}" />
+                <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock Text="寺院名、地区、区分の設定は管理者が行います。" Visibility="{x:Bind local:DirectorySettingsEditorView.NonAdminVisibility(ViewModel.IsDirectoryAdministrator), Mode=OneWay}" />
+
+                <StackPanel Visibility="{x:Bind local:DirectorySettingsEditorView.AdminVisibility(ViewModel.IsDirectoryAdministrator), Mode=OneWay}" Spacing="16">
+                    <Border Padding="16" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" CornerRadius="4">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="寺院名" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                            <TextBox Header="寺院名" Text="{x:Bind ViewModel.TempleName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" IsEnabled="{x:Bind ViewModel.IsEditingTemple, Mode=OneWay}" AutomationProperties.AutomationId="DirectoryTempleName" />
+                            <TextBox Header="変更理由" Text="{x:Bind ViewModel.LookupReason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" IsEnabled="{x:Bind ViewModel.IsEditingTemple, Mode=OneWay}" AutomationProperties.AutomationId="DirectoryTempleReason" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="寺院名を編集" Command="{x:Bind ViewModel.BeginTempleEditCommand}" AutomationProperties.AutomationId="EditTempleName" />
+                                <Button Content="寺院名を保存" Command="{x:Bind ViewModel.SaveCommand}" IsEnabled="{x:Bind ViewModel.IsEditingTemple, Mode=OneWay}" AutomationProperties.AutomationId="SaveTempleName" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Padding="16" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" CornerRadius="4">
+                        <Grid ColumnSpacing="16">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="280" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="地区・区分" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                                <StackPanel Orientation="Horizontal" Spacing="8"><Button Content="新しい地区" Command="{x:Bind ViewModel.NewDistrictCommand}" AutomationProperties.AutomationId="NewDistrict" /><Button Content="新しい区分" Command="{x:Bind ViewModel.NewHouseholdCategoryCommand}" AutomationProperties.AutomationId="NewHouseholdCategory" /></StackPanel>
+                                <ListView ItemsSource="{x:Bind ViewModel.Lookups}" SelectedItem="{x:Bind ViewModel.SelectedLookup, Mode=OneWay}" SelectionChanged="OnLookupSelectionChanged" MaxHeight="320" AutomationProperties.AutomationId="DirectoryLookups">
+                                    <ListView.ItemTemplate><DataTemplate x:DataType="settings:LookupOption"><StackPanel Padding="6"><TextBlock Text="{x:Bind LabelRaw}" /><TextBlock Text="{x:Bind local:DirectorySettingsEditorView.LookupText(Kind, Code, IsActive), Mode=OneTime}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></StackPanel></DataTemplate></ListView.ItemTemplate>
+                                </ListView>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="8">
+                                <TextBlock Text="選択した地区・区分" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                                <TextBlock Text="{x:Bind local:DirectorySettingsEditorView.LookupKindText(ViewModel.LookupKind), Mode=OneWay}" />
+                                <TextBox Header="コード" Text="{x:Bind ViewModel.LookupCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" IsEnabled="{x:Bind ViewModel.IsEditingLookup, Mode=OneWay}" AutomationProperties.AutomationId="DirectoryLookupCode" />
+                                <TextBox Header="名称" Text="{x:Bind ViewModel.LookupLabel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" IsEnabled="{x:Bind ViewModel.IsEditingLookup, Mode=OneWay}" AutomationProperties.AutomationId="DirectoryLookupLabel" />
+                                <NumberBox Header="表示順" Value="{x:Bind ViewModel.LookupSortOrder, Mode=TwoWay}" ValueChanged="OnNumberBoxValueChanged" IsEnabled="{x:Bind ViewModel.IsEditingLookup, Mode=OneWay}" AutomationProperties.AutomationId="DirectoryLookupSortOrder" />
+                                <ToggleSwitch Header="有効" IsOn="{x:Bind ViewModel.LookupIsActive, Mode=TwoWay}" Toggled="OnLookupActiveToggled" IsEnabled="{x:Bind ViewModel.IsEditingLookup, Mode=OneWay}" AutomationProperties.AutomationId="DirectoryLookupActive" />
+                                <TextBox Header="変更理由" Text="{x:Bind ViewModel.LookupReason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" IsEnabled="{x:Bind ViewModel.IsEditingLookup, Mode=OneWay}" AutomationProperties.AutomationId="DirectoryLookupReason" />
+                                <StackPanel Orientation="Horizontal" Spacing="8"><Button Content="地区・区分を保存" Command="{x:Bind ViewModel.SaveCommand}" IsEnabled="{x:Bind ViewModel.IsEditingLookup, Mode=OneWay}" AutomationProperties.AutomationId="SaveDirectoryLookup" /><Button Content="入力を破棄して再読み込み" Command="{x:Bind ViewModel.ReloadDirectorySettingsAfterDiscardingDraftCommand}" AutomationProperties.AutomationId="ReloadDirectorySettings" /></StackPanel>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </ContentControl>
+</UserControl>

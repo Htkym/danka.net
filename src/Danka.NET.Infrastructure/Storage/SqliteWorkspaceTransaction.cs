@@ -20,6 +20,7 @@ internal sealed class SqliteWorkspaceTransaction(DankaDbContext db, IDbContextTr
     public Danka.NET.Application.Burial.IBurialRepository Burials { get; } = new SqliteBurialRepository(db);
     public Danka.NET.Application.Maps.IMapRepository Maps { get; } = new SqliteMapRepository(db);
     public IProtectionRepository Protection { get; } = new SqliteProtectionRepository(db);
+    public Danka.NET.Application.Settings.IDirectoryRepository Directory { get; } = new SqliteDirectoryRepository(db, metadata);
 
     public async ValueTask<UserAccess?> ReadUserAccessAsync(Guid userId, CancellationToken cancellationToken) =>
         await db.Set<AppUser>().AsNoTracking().Where(value => value.Id == userId)

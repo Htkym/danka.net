@@ -33,6 +33,7 @@ public static class InfrastructureServices
         services.AddSingleton<IOutputFileStore, OutputFileStore>();
         services.AddTransient<IWorkspaceArchiveWriter, WorkspaceArchiveWriter>();
         services.AddSingleton<WorkspaceProtectionService>();
+        services.AddTransient<Danka.NET.Application.Settings.DirectorySettingsService>();
         services.AddSingleton<Danka.NET.Application.Maps.IGuidePdfRenderer, Danka.NET.Infrastructure.Pdf.GuidePdfRenderer>();
         services.AddTransient<Danka.NET.Application.Maps.VisitorGuideService>();
         return services;

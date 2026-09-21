@@ -60,6 +60,55 @@ public sealed partial class WorkspacePage : Page
         tabs.SelectedItem = model.SelectedTab;
     }
 
+    private void OnDistrictFilterChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DataContext is WorkspaceViewModel model && (sender as ComboBox)?.SelectedItem is HouseholdOption option)
+        {
+            model.SelectDistrictFilter(option);
+            model.RecordActivity();
+        }
+    }
+
+    private void OnCategoryFilterChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DataContext is WorkspaceViewModel model && (sender as ComboBox)?.SelectedItem is HouseholdOption option)
+        {
+            model.SelectCategoryFilter(option);
+            model.RecordActivity();
+        }
+    }
+
+    private void OnClearHouseholdFilters(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not WorkspaceViewModel model) return;
+        model.SelectDistrictFilter(null); model.SelectCategoryFilter(null); model.RecordActivity();
+    }
+
+    private void OnHouseholdDistrictChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DataContext is not WorkspaceViewModel model || sender is not ComboBox box || box.SelectedItem is not HouseholdOption option) return;
+        if (!model.SelectHouseholdDistrict(option)) box.SelectedItem = model.SelectedHouseholdDistrict;
+        model.RecordActivity();
+    }
+
+    private void OnHouseholdCategoryChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DataContext is not WorkspaceViewModel model || sender is not ComboBox box || box.SelectedItem is not HouseholdOption option) return;
+        if (!model.SelectHouseholdCategory(option)) box.SelectedItem = model.SelectedHouseholdCategory;
+        model.RecordActivity();
+    }
+
+    private void OnRepresentativePersonChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DataContext is not WorkspaceViewModel model || sender is not ComboBox box || box.SelectedItem is not HouseholdOption option) return;
+        if (!model.SelectRepresentativePerson(option)) box.SelectedItem = model.SelectedRepresentativePerson;
+        model.RecordActivity();
+    }
+
+    private void OnClearHouseholdDistrict(object sender, RoutedEventArgs e) => (DataContext as WorkspaceViewModel)?.ClearHouseholdDistrict();
+    private void OnClearHouseholdCategory(object sender, RoutedEventArgs e) => (DataContext as WorkspaceViewModel)?.ClearHouseholdCategory();
+    private void OnClearRepresentativePerson(object sender, RoutedEventArgs e) => (DataContext as WorkspaceViewModel)?.ClearRepresentativePerson();
+
     private void OnInputChanged(object sender, RoutedEventArgs e) => (DataContext as WorkspaceViewModel)?.RecordActivity();
     private void OnPasswordChanged(object sender, RoutedEventArgs e) => (DataContext as WorkspaceViewModel)?.RecordActivity();
     private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => (DataContext as WorkspaceViewModel)?.RecordActivity();

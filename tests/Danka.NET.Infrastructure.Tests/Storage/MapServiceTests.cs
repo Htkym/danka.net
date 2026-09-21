@@ -15,6 +15,40 @@ public sealed class MapServiceTests : IDisposable
     private readonly WorkspaceFixture fixture = new();
     private MapService Service => new(fixture.Transactions, fixture.Session, new UnusedAssetStore(), fixture.Clock);
 
+    [Fact, Trait("Acceptance", "T-BUR-08")]
+    public async Task ViewerSearchTargetsOnlyCurrentPublishedShapesAndDistinguishesMissingMaps()
+    {
+        await fixture.SignInAsync();
+        var (site, space) = await AddSiteAndSpaceAsync();
+        Assert.Equal(PublishedMapTargetState.MapNotRegistered, (await Service.PublishedTargetsAsync(space)).State);
+        var firstDocument = Guid.NewGuid(); var firstRevision = Guid.NewGuid(); var firstShape = Guid.NewGuid();
+        var first = await Service.SaveDraftAsync(new(Guid.NewGuid(), firstDocument, 0, firstRevision, 0, site, "公開図A",
+            new(100, 100, [new(firstShape, new(10, 10, 20, 20), space, null, 0)])));
+        Assert.Equal(PublishedMapTargetState.NoPublishedMap, (await Service.PublishedTargetsAsync(space)).State);
+        var firstPublished = await Service.PublishAsync(new(Guid.NewGuid(), firstRevision, first.Revision, "照合待ちの内部運用図"));
+        var secondDocument = Guid.NewGuid(); var secondRevision = Guid.NewGuid(); var secondShape = Guid.NewGuid();
+        var second = await Service.SaveDraftAsync(new(Guid.NewGuid(), secondDocument, 0, secondRevision, 0, site, "公開図B",
+            new(100, 100, [new(secondShape, new(20, 20, 20, 20), space, null, 0)])));
+        await Service.PublishAsync(new(Guid.NewGuid(), secondRevision, second.Revision, "照合待ちの内部運用図"));
+        var replacementRevision = Guid.NewGuid();
+        var replacement = await Service.SaveDraftAsync(new(Guid.NewGuid(), firstDocument, firstPublished.DocumentRevision, replacementRevision, 0,
+            site, "公開図A", new(100, 100, []), firstRevision));
+        await fixture.SignInAsync("viewer");
+        var targets = await Service.PublishedTargetsAsync(space);
+        Assert.Equal(PublishedMapTargetState.Found, targets.State);
+        Assert.Equal([firstRevision, secondRevision], targets.Targets.Select(value => value.PublishedRevisionId));
+        Assert.Equal([firstShape, secondShape], targets.Targets.Select(value => value.ShapeId));
+        await fixture.SignInAsync();
+        await Service.PublishAsync(new(Guid.NewGuid(), replacementRevision, replacement.Revision, "旧図形を公開図から除外"));
+        Assert.Equal(secondDocument, Assert.Single((await Service.PublishedTargetsAsync(space)).Targets).DocumentId);
+        using (var db = fixture.Database.OpenContext())
+        {
+            db.Set<MapDocument>().Single(value => value.Id == secondDocument).Status = MapDocumentStatus.Archived;
+            db.SaveChanges();
+        }
+        Assert.Equal(PublishedMapTargetState.NoPublishedMap, (await Service.PublishedTargetsAsync(space)).State);
+    }
+
     [Fact, Trait("Acceptance", "T-MAP-01"), Trait("Acceptance", "T-MAP-02")]
     public async Task FirstDraftUsesLocalCoordinatesAndRejectsDuplicateShapeAndSpaceLinks()
     {

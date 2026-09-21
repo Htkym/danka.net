@@ -5,6 +5,7 @@ using Danka.NET.Application.Generated;
 using Danka.NET.Application.Ledger;
 using Danka.NET.Application.Security;
 using Danka.NET.Application.Storage;
+using Danka.NET.Application.Settings;
 using Danka.NET.Domain.Records;
 using Danka.NET.Infrastructure;
 using Danka.NET.Infrastructure.Storage;
@@ -15,6 +16,7 @@ using Danka.NET.Presentation.Burial;
 using Danka.NET.Presentation.Deceased;
 using Danka.NET.Presentation.Maps;
 using Danka.NET.Presentation.Protection;
+using Danka.NET.Presentation.Settings;
 using Microsoft.Extensions.DependencyInjection;
 using Zen.Mvvm;
 
@@ -23,6 +25,103 @@ namespace Danka.NET.Tests;
 public sealed class WorkspaceViewModelTests
 {
     private const string Password = "Presentation-Fixture-Only!";
+
+    [Fact]
+    public async Task DirectorySettingsKeepAnUncertainSaveAndGuardModeChangesAndUserSwitches()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var vm = fixture.ViewModel;
+        await vm.OpenWorkspaceCommand.ExecuteAsync();
+        await fixture.SignInAsync("admin");
+        var tab = vm.Tabs.Single(value => value.Editor is DirectorySettingsEditor);
+        Assert.True(await vm.SelectTabAsync(tab));
+        var editor = (DirectorySettingsEditor)tab.Editor!;
+        await editor.BeginTempleEditCommand.ExecuteAsync();
+        editor.TempleName = "架空𠮷野寺"; editor.LookupReason = "表記の訂正";
+        fixture.Transactions.FailOnCall = fixture.Transactions.Calls + 2;
+        await Assert.ThrowsAsync<IOException>(() => editor.SaveCommand.ExecuteAsync());
+        Assert.True(editor.HasDraft);
+        fixture.Transactions.ExpireOnCall = fixture.Transactions.Calls + 1;
+        await Assert.ThrowsAsync<UseCaseException>(() => editor.SaveCommand.ExecuteAsync());
+        Assert.True(editor.HasDraft);
+        await editor.SaveCommand.ExecuteAsync();
+        Assert.False(editor.HasDraft); Assert.Equal("架空𠮷野寺", editor.TempleName);
+        Assert.Single(fixture.Transactions.CommittedReceipts, receipt => receipt.OperationKind == "Directory.TempleName.v1");
+        await editor.NewDistrictCommand.ExecuteAsync();
+        editor.LookupCode = "N"; editor.LookupLabel = "北地区"; editor.LookupReason = "地区を登録";
+        await editor.BeginTempleEditCommand.ExecuteAsync(); // The fixture declines leaving unsaved input.
+        Assert.True(editor.IsEditingLookup); Assert.Equal("北地区", editor.LookupLabel);
+        await editor.SaveCommand.ExecuteAsync();
+        var district = Assert.Single(editor.Lookups);
+        Assert.True(await editor.SelectLookupAsync(district));
+        editor.LookupLabel = "入力中の地区";
+        await vm.LockCommand.ExecuteAsync();
+        await fixture.SignInAsync("admin");
+        Assert.True(editor.HasDraft); Assert.Equal("入力中の地区", editor.LookupLabel);
+        await vm.LockCommand.ExecuteAsync();
+        fixture.Interaction.Confirm = true;
+        await fixture.SignInAsync("editor");
+        Assert.False(editor.CanManageDirectory); Assert.Empty(editor.Lookups); Assert.Empty(editor.LookupLabel);
+    }
+
+    [Fact]
+    public async Task HouseholdChoicesPersistAndSurviveLockAndInactiveLookupRefresh()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var vm = fixture.ViewModel;
+        await vm.OpenWorkspaceCommand.ExecuteAsync();
+        await fixture.SignInAsync("admin");
+        var application = fixture.Application;
+        var district = await application.SendAsync(new SaveHouseholdLookup(Guid.NewGuid(), Guid.NewGuid(), 0, LookupKind.District, "N", "北地区", 0, true, "地区登録"));
+        var category = await application.SendAsync(new SaveHouseholdLookup(Guid.NewGuid(), Guid.NewGuid(), 0, LookupKind.HouseholdCategory, "A", "一般", 0, true, "区分登録"));
+        var householdId = Guid.NewGuid(); var personId = Guid.NewGuid();
+        await application.SendAsync(new SaveHousehold(Guid.NewGuid(), householdId, 0, new("架空世帯")));
+        await application.SendAsync(new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, new("絞込対象外の架空世帯")));
+        await application.SendAsync(new SavePerson(Guid.NewGuid(), personId, 0, new("架空代表者")) { Households = [new(Guid.NewGuid(), householdId)] });
+        await vm.GetHouseholdsCommand.ExecuteAsync();
+        Assert.True(await vm.SelectHouseholdAsync(vm.Households.Single(value => value.Id == householdId)));
+        Assert.True(vm.SelectHouseholdDistrict(vm.DistrictOptions.Single(value => value.Id == district.Id)));
+        Assert.True(vm.SelectHouseholdCategory(vm.CategoryOptions.Single(value => value.Id == category.Id)));
+        Assert.True(vm.SelectRepresentativePerson(vm.RepresentativePeople.Single(value => value.Id == personId)));
+        vm.HouseholdReason = "所属と代表者の指定";
+        await vm.SaveHouseholdCommand.ExecuteAsync();
+        var saved = (await application.SendAsync(new GetHousehold(householdId)))!;
+        Assert.Equal(district.Id, saved.Input.DistrictId); Assert.Equal(category.Id, saved.Input.CategoryId); Assert.Equal(personId, saved.Input.RepresentativePersonId);
+        await application.SendAsync(new SaveHouseholdLookup(Guid.NewGuid(), district.Id, district.Revision, district.Kind, district.Code, district.LabelRaw, district.SortOrder, false, "地区の無効化"));
+        await vm.RefreshHouseholdOptionsCommand.ExecuteAsync();
+        Assert.False(vm.SelectedHouseholdDistrict!.IsActive);
+        vm.SelectDistrictFilter(vm.DistrictOptions.Single(value => value.Id == district.Id));
+        vm.SelectCategoryFilter(vm.CategoryOptions.Single(value => value.Id == category.Id));
+        await vm.GetHouseholdsCommand.ExecuteAsync();
+        Assert.Equal(householdId, Assert.Single(vm.Households).Id);
+        vm.HouseholdNote = "ロックを跨ぐ未保存入力";
+        await vm.LockCommand.ExecuteAsync();
+        await fixture.SignInAsync("admin");
+        Assert.Equal("ロックを跨ぐ未保存入力", vm.HouseholdNote);
+        Assert.Equal(district.Id, vm.SelectedHouseholdDistrict?.Id);
+        Assert.Equal(category.Id, vm.SelectedHouseholdCategory?.Id);
+        Assert.Equal(personId, vm.SelectedRepresentativePerson?.Id);
+        Assert.Equal(district.Id, vm.SelectedDistrictFilter?.Id);
+        Assert.Equal(category.Id, vm.SelectedCategoryFilter?.Id);
+        Assert.Equal(householdId, Assert.Single(vm.Households).Id);
+        vm.HouseholdReason = "備考の訂正";
+        await vm.SaveHouseholdCommand.ExecuteAsync();
+        vm.SelectDistrictFilter(vm.DistrictOptions.Single(value => value.Id == district.Id));
+        await vm.GetHouseholdsCommand.ExecuteAsync();
+        Assert.Equal(householdId, Assert.Single(vm.Households).Id);
+        vm.HouseholdNote = "破棄する入力";
+        fixture.Interaction.Unsaved = UnsavedDecision.Discard;
+        Assert.True(await vm.SelectTabAsync(vm.Tabs.Single(value => value.Editor is PeopleEditor)));
+        Assert.Null(vm.SelectedHousehold);
+        vm.SearchText = "前の利用者の検索語";
+        await vm.LockCommand.ExecuteAsync();
+        fixture.Interaction.Confirm = true;
+        await fixture.SignInAsync("editor");
+        Assert.Null(vm.SelectedDistrictFilter); Assert.Null(vm.SelectedCategoryFilter);
+        Assert.Empty(vm.SearchText);
+        Assert.True(await vm.SelectTabAsync(vm.Tabs.Single(value => value.Editor is null)));
+        Assert.Equal(2, vm.Households.Count);
+    }
 
     [Fact]
     public async Task LockRetainsDraftAndDifferentUserMustDiscardBeforePrivateControlsAppear()
@@ -61,6 +160,11 @@ public sealed class WorkspaceViewModelTests
         await using var fixture = await UiFixture.CreateAsync(seed: false);
         var vm = fixture.ViewModel;
         vm.TempleName = "架空寺院"; vm.AdministratorLogin = "admin"; vm.AdministratorName = "架空管理者";
+        fixture.Interaction.Confirm = false;
+        vm.SetupPassword = vm.SetupPasswordConfirmation = Password;
+        await vm.UpgradeWorkspaceCommand.ExecuteAsync();
+        Assert.Empty(vm.SetupPassword); Assert.Empty(vm.SetupPasswordConfirmation);
+        fixture.Interaction.Confirm = true;
         vm.SetupPassword = Password; vm.SetupPasswordConfirmation = "mismatch";
         await Assert.ThrowsAsync<UseCaseException>(() => vm.CreateWorkspaceCommand.ExecuteAsync());
         Assert.Empty(vm.SetupPassword); Assert.Empty(vm.SetupPasswordConfirmation);
@@ -704,6 +808,7 @@ public sealed class WorkspaceViewModelTests
             public Danka.NET.Application.Burial.IBurialRepository Burials => inner.Burials;
             public Danka.NET.Application.Maps.IMapRepository Maps => inner.Maps;
             public IProtectionRepository Protection => inner.Protection;
+            public Danka.NET.Application.Settings.IDirectoryRepository Directory => inner.Directory;
             public void CommitMaintenance(IReadOnlyList<AuditEvent> audits, CancellationToken cancellationToken) => inner.CommitMaintenance(audits, cancellationToken);
             public ValueTask<UserAccess?> ReadUserAccessAsync(Guid userId, CancellationToken cancellationToken) => inner.ReadUserAccessAsync(userId, cancellationToken);
             public async ValueTask<OperationReceipt?> FindReceiptAsync(Guid operationId, CancellationToken cancellationToken)
@@ -728,6 +833,7 @@ public sealed class WorkspaceViewModelTests
         internal Interaction Interaction => interaction;
         internal IWorkspaceLifecycle Lifecycle => services.GetRequiredService<IWorkspaceLifecycle>();
         internal IAuthenticationSession Session => services.GetRequiredService<IAuthenticationSession>();
+        internal IZendiator Application => scope.ServiceProvider.GetRequiredService<IZendiator>();
         internal FailingTransactions Transactions => services.GetRequiredService<FailingTransactions>();
         internal string RecoveryCode { get; private set; } = string.Empty;
 
@@ -752,6 +858,7 @@ public sealed class WorkspaceViewModelTests
                 registrations.AddScoped<WorkspaceEditor, DeceasedEditor>();
                 registrations.AddScoped<WorkspaceEditor, MapEditor>();
                 registrations.AddScoped<WorkspaceEditor, ProtectionEditor>();
+                registrations.AddScoped<WorkspaceEditor, DirectorySettingsEditor>();
             }
             var services = registrations.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
             if (seed)

@@ -24,6 +24,8 @@ public sealed partial class MapEditor : WorkspaceEditor
     private static readonly PropertyChangedEventArgs CanUndoChanged = new(nameof(CanUndo));
     private static readonly PropertyChangedEventArgs CanRedoChanged = new(nameof(CanRedo));
     private static readonly PropertyChangedEventArgs IsReadOnlyChanged = new(nameof(IsReadOnly));
+    private static readonly PropertyChangedEventArgs PendingSaveChanged = new(nameof(HasPendingSave));
+    private static readonly PropertyChangedEventArgs CanCreateDraftChanged = new(nameof(CanCreateDraft));
 
     private MapEditHistory? history;
     private IReadOnlyList<MapShapeDraft> baselineShapes = [];
@@ -97,7 +99,9 @@ public sealed partial class MapEditor : WorkspaceEditor
     [Observable, Notify(nameof(CanEditDraft))] public partial bool IsEditing { get; private set; }
 
     public bool IsReadOnly => IsEditing && SelectedVersion is { Status: not MapRevisionStatus.Draft };
-    public bool CanEditDraft => CanWrite && IsEditing && SelectedVersion is { Status: MapRevisionStatus.Draft };
+    public bool CanEditDraft => CanWrite && !saveRequiresConfirmation && IsEditing && SelectedVersion is { Status: MapRevisionStatus.Draft };
+    public bool CanCreateDraft => CanWrite && !saveRequiresConfirmation;
+    public bool HasPendingSave => saveRequiresConfirmation;
     public bool CanPublish => CanRead && !HasDraft && SelectedVersion is { Status: MapRevisionStatus.Draft }
         && Session.Current is { } user && RolePermissions.Allows(user.Role, Permission.PublishMap);
     public bool CanVerify => CanEditDraft && !isNewDraft && revision > 0 && SelectedShape?.Value.BurialSpaceId is not null && !string.IsNullOrWhiteSpace(Reason);
@@ -106,7 +110,7 @@ public sealed partial class MapEditor : WorkspaceEditor
     public override bool HasDraft => IsEditing && (InternalName != baselineName || CanvasWidth != baselineCanvasWidth || CanvasHeight != baselineCanvasHeight
         || isNewDraft || !Equals(internalBackground, baselineInternalBackground) || !Equals(visitorBackground, baselineVisitorBackground)
         || visitorBackgroundApprovalId != baselineVisitorBackgroundApprovalId
-        || !CurrentShapes().SequenceEqual(baselineShapes) || !string.IsNullOrEmpty(Reason));
+        || !CurrentShapes().SequenceEqual(baselineShapes) || !string.IsNullOrEmpty(Reason) || pendingImageImport is not null);
 
     protected override ValueTask OnActivatedAsync(ActivationScope scope, CancellationToken cancellationToken)
     {
@@ -160,9 +164,11 @@ public sealed partial class MapEditor : WorkspaceEditor
 
     protected override async Task SaveCoreAsync(SessionLease lease, CancellationToken cancellationToken)
     {
+        if (pendingImageImport is not null)
+            throw new UseCaseException("MAP_IMAGE_IMPORT_PENDING", "画像の取込結果を適用するため、同じ背景の取込をもう一度実行するか、入力を破棄してください。");
         var request = GetSaveRequest();
         var retryingUnknownCommit = saveRequiresConfirmation;
-        saveRequiresConfirmation = true;
+        SetSaveRequiresConfirmation(true);
         MapSaveResult result;
         try { result = await Application.SendAsync(request, cancellationToken); }
         catch (UseCaseException) { if (!retryingUnknownCommit) ClearFailedSave(request); throw; }
@@ -170,9 +176,16 @@ public sealed partial class MapEditor : WorkspaceEditor
         Apply(lease, () =>
         {
             pendingSave = null;
-            saveRequiresConfirmation = false;
+            SetSaveRequiresConfirmation(false);
             StatusText = "地図の下書きを保存しました。";
         });
+    }
+
+    public async Task<bool> ReloadAfterDiscardingDraftAsync(CancellationToken cancellationToken = default)
+    {
+        if (!await CanLeaveAsync(cancellationToken)) return false;
+        await RefreshAsync(cancellationToken);
+        return true;
     }
 
     protected override void ClearDraft()
@@ -237,7 +250,7 @@ public sealed partial class MapEditor : WorkspaceEditor
         return true;
     }
 
-    [Command(CanExecute = nameof(CanWrite))]
+    [Command(CanExecute = nameof(CanCreateDraft))]
     private async Task NewBlankMapAsync(CancellationToken cancellationToken)
     {
         if (!await CanLeaveAsync(cancellationToken)) return;
@@ -257,7 +270,7 @@ public sealed partial class MapEditor : WorkspaceEditor
         }, cancellationToken);
     }
 
-    [Command(CanExecute = nameof(CanWrite))]
+    [Command(CanExecute = nameof(CanCreateDraft))]
     private async Task NewDraftFromVersionAsync(CancellationToken cancellationToken)
     {
         if (SelectedDocument is null || SelectedVersion is null || SelectedVersion.Status == MapRevisionStatus.Draft)
@@ -451,7 +464,7 @@ public sealed partial class MapEditor : WorkspaceEditor
         try
         {
             var next = new MapEditHistory(nextWidth, nextHeight, CurrentShapes());
-            CanvasWidth = nextWidth; CanvasHeight = nextHeight; history = next; ReplaceShapes(next.Current); visitorBackgroundViewed = false; ErrorText = string.Empty; NotifyDraftState();
+            CanvasWidth = nextWidth; CanvasHeight = nextHeight; history = next; ReplaceShapes(next.Current); ErrorText = string.Empty; NotifyDraftState();
             return true;
         }
         catch (DomainValidationException) { return GeometryError("キャンバスの大きさを確認してください。"); }
@@ -517,20 +530,21 @@ public sealed partial class MapEditor : WorkspaceEditor
         if (pendingSave is { } request && request.DocumentId == documentId && request.ExpectedDocumentRevision == documentRevision && request.RevisionId == revisionId
             && request.ExpectedRevision == revision && request.BurialSiteId == siteId && request.InternalNameRaw == InternalName && request.Content == content
             && request.BaseRevisionId == baseRevisionId && request.Reason == reason) return request;
-        if (saveRequiresConfirmation) throw new UseCaseException("SAVE_CONFIRMATION_REQUIRED", "前の保存結果を確認中です。入力を変更する前に、一覧を更新して保存結果を確認してください。");
+        if (saveRequiresConfirmation) throw new UseCaseException("SAVE_CONFIRMATION_REQUIRED", "前の保存結果を確認中です。入力を変更せず保存をもう一度実行するか、入力を破棄して再読み込みしてください。");
         return pendingSave = new SaveMapDraft(Guid.NewGuid(), documentId, documentRevision, revisionId, revision, siteId, InternalName, content, baseRevisionId, reason);
     }
 
     private void ClearFailedSave(SaveMapDraft request)
     {
         if (pendingSave != request) return;
-        pendingSave = null; saveRequiresConfirmation = false;
+        pendingSave = null; SetSaveRequiresConfirmation(false);
     }
 
     private void ClearMapDraft()
     {
         documentId = revisionId = Guid.Empty; documentRevision = revision = 0; baseRevisionId = null; baselineName = string.Empty; baselineCanvasWidth = baselineCanvasHeight = 0;
-        internalBackground = visitorBackground = baselineInternalBackground = baselineVisitorBackground = null; visitorBackgroundApprovalId = baselineVisitorBackgroundApprovalId = null; visitorBackgroundViewed = false;
+        internalBackground = visitorBackground = baselineInternalBackground = baselineVisitorBackground = null; visitorBackgroundApprovalId = baselineVisitorBackgroundApprovalId = null;
+        ClearPendingImageImport();
         pendingSave = null; saveRequiresConfirmation = false; isNewDraft = false;
         BackgroundDisplayIndex = 0; IncludeApprovedVisitorBackground = IncludeGuideEntrance = IncludeGuideArrow = false; VisitorApprovalReason = string.Empty;
         entrance = arrowStart = arrowEnd = default;
@@ -620,14 +634,22 @@ public sealed partial class MapEditor : WorkspaceEditor
 
     private void NotifyDraftState()
     {
-        OnPropertyChanged(HasDraftChanged); OnPropertyChanged(CanEditDraftChanged); OnPropertyChanged(CanPublishChanged); OnPropertyChanged(CanVerifyChanged);
+        OnPropertyChanged(HasDraftChanged); OnPropertyChanged(CanCreateDraftChanged); OnPropertyChanged(CanEditDraftChanged); OnPropertyChanged(CanPublishChanged); OnPropertyChanged(CanVerifyChanged); OnPropertyChanged(PendingSaveChanged);
         OnPropertyChanged(CanUndoChanged); OnPropertyChanged(CanRedoChanged); OnPropertyChanged(IsReadOnlyChanged); NotifyCommands();
+    }
+
+    private void SetSaveRequiresConfirmation(bool value)
+    {
+        if (saveRequiresConfirmation == value) return;
+        saveRequiresConfirmation = value;
+        OnPropertyChanged(PendingSaveChanged); OnPropertyChanged(CanCreateDraftChanged); OnPropertyChanged(CanEditDraftChanged); OnPropertyChanged(CanVerifyChanged); OnPropertyChanged(CanApproveVisitorBackgroundChanged);
+        NewBlankMapCommand.NotifyCanExecuteChanged(); NewDraftFromVersionCommand.NotifyCanExecuteChanged();
     }
 
     protected override void NotifyCommands()
     {
         base.NotifyCommands();
-        OnPropertyChanged(CanEditDraftChanged); OnPropertyChanged(CanPublishChanged); OnPropertyChanged(CanVerifyChanged); OnPropertyChanged(CanUndoChanged); OnPropertyChanged(CanRedoChanged); OnPropertyChanged(IsReadOnlyChanged);
+        OnPropertyChanged(CanCreateDraftChanged); OnPropertyChanged(CanEditDraftChanged); OnPropertyChanged(CanPublishChanged); OnPropertyChanged(CanVerifyChanged); OnPropertyChanged(CanUndoChanged); OnPropertyChanged(CanRedoChanged); OnPropertyChanged(IsReadOnlyChanged);
         NotifyMediaCommands();
         NewBlankMapCommand.NotifyCanExecuteChanged(); NewDraftFromVersionCommand.NotifyCanExecuteChanged(); AddRectangleCommand.NotifyCanExecuteChanged(); DuplicateSelectedCommand.NotifyCanExecuteChanged();
         DeleteSelectedCommand.NotifyCanExecuteChanged(); UndoCommand.NotifyCanExecuteChanged(); RedoCommand.NotifyCanExecuteChanged(); SearchBurialSpacesCommand.NotifyCanExecuteChanged();

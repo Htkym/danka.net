@@ -1,0 +1,82 @@
+[
+  {
+    "Path": "docs/MVP-ARCHIVE-CONTRACT.md",
+    "Sha256": "69F5BC57E4729189F5C29D4D64A1364852BA99AE7CECF891236BAE9C23CEAAB9"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/InfrastructureServices.cs",
+    "Sha256": "C37F4EEA7F9A3FF8A2DC0A27E40DD38CFD74F721241011083E40BD31B355D720"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Protection/ProtectedArchive.cs",
+    "Sha256": "4C044B8140044102EBF1469656CB3809C77D30733D6D8326D7F53361423F546A"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Protection/ProtectedArchive.Directory.cs",
+    "Sha256": "27DD008786302C8DB5D4385237823ABD253CF8B841879B7BCF348DEFB39085D4"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/ArchiveDatasetManifest.cs",
+    "Sha256": "2D56A7051EBD64F2C8A0DF9F60CC48F0A437AB44FF09789862FABEDCD4DCDB3C"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/ArchiveFileReference.cs",
+    "Sha256": "089B3FB7538E9A343BBDA8505113EC202F4AF3423FAF215C535301924F19FF8C"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/ArchiveMapRevision.cs",
+    "Sha256": "053901DCD30B40E81AFBE70685819D8BA7714A3D7639EDFFE996A855B94E6E69"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/ArchiveTableCount.cs",
+    "Sha256": "43939C15494233D20F515F15E56FD0B522E6691C3A6FDBDACEB1D301390588F1"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/PortableTableCodec.cs",
+    "Sha256": "A1852B72AE624B9AE51E8E6EA16C9843944B993E66FC953116F56236C4F00387"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/WorkspaceArchiveWriter.cs",
+    "Sha256": "7A5EFC009CD4C37D7433395767C1F4C1311E1697728C20E863E3CB24DE3FDC6D"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/IWorkspaceFileInteraction.cs",
+    "Sha256": "64F9D45EF534D6FE506C827ED73C63C8AEA08EC79D8740321FE4A30D78468833"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/Maps/MapEditor.cs",
+    "Sha256": "A89AFB68B8E148A089FFD544DC3629EC927DA5E39AA7F9918BAF6270BD0C78FA"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/Maps/MapEditor.Media.cs",
+    "Sha256": "4E0E25CE7EC6D34EE0AF77C90F34549BEC2C59650F9042733C24C74F8ECD8454"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/MapEditorView.Media.cs",
+    "Sha256": "5DE48F7BE0E1E3265F4A172A2F43447DFE8BDB76485B1AFE348AA406D0BDA8D1"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/MapEditorView.xaml",
+    "Sha256": "876118880BF12934C54156097A6DE60336CEEF4741D874AAAE2FEAF95D786F05"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/WorkspaceFileInteraction.cs",
+    "Sha256": "F85C484BD9B3ECDAE5A4D39ACB2E5C43678E74484987BB4427EEC1D716B7233F"
+  },
+  {
+    "Path": "tests/Danka.NET.Infrastructure.Tests/Protection/ProtectedArchiveTests.cs",
+    "Sha256": "CCD8740E6C501F6863CFC13AE08AFE6C75A350A5260A13A955F64998D98B4F76"
+  },
+  {
+    "Path": "tests/Danka.NET.Infrastructure.Tests/Storage/PortableTableCodecTests.cs",
+    "Sha256": "B426F0232C19F3534E321AA00818A6E4AD43889011C966497C6EC2E1B5B9FB52"
+  },
+  {
+    "Path": "tests/Danka.NET.Infrastructure.Tests/Storage/WorkspaceArchiveWriterTests.cs",
+    "Sha256": "CE6EFD767505B1090E1E208FB6A51A4D26F404735AA43E9245FFFC906C4F869F"
+  },
+  {
+    "Path": "tests/Danka.NET.Presentation.Tests/WorkspaceViewModelTests.cs",
+    "Sha256": "F0BCF15381493A19CCB5A972765017980710B7CF80D4F791BE5D32B62D3A134A"
+  }
+]

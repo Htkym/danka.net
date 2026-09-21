@@ -1,0 +1,27 @@
+[rtk] /!\ No hook installed — run `rtk init -g` for automatic token savings
+Failed Tests:
+  Danka.NET.Infrastructure.Tests.Storage.PortableTableCodecTests.ValidatesLogicalColumnsBeforeImportAndPreservesCanonicalUtcText
+    Error Message:
+    Assert.Throws() Failure: Exception type was not an exact match
+    Expected: typeof(System.IO.InvalidDataException)
+    Actual:   typeof(Microsoft.Data.Sqlite.SqliteException)
+    ---- Microsoft.Data.Sqlite.SqliteException : SQLite Error 19: 'FOREIGN KEY constraint failed'.
+    Stack Trace:
+    at Danka.NET.Infrastructure.Tests.Storage.PortableTableCodecTests.<ValidatesLogicalColumnsBeforeImportAndPreservesCanonicalUtcText>g__AssertRejectedAsync|4_0(String invalidJson) in D:\gitroot\danka.net\tests\Danka.NET.Infrastructure.Tests\Storage\PortableTableCodecTests.cs:line 195
+    at Danka.NET.Infrastructure.Tests.Storage.PortableTableCodecTests.<ValidatesLogicalColumnsBeforeImportAndPreservesCanonicalUtcText>g__AssertRejectedAsync|4_0(String invalidJson) in D:\gitroot\danka.net\tests\Danka.NET.Infrastructure.Tests\Storage\PortableTableCodecTests.cs:line 198
+    at Danka.NET.Infrastructure.Tests.Storage.PortableTableCodecTests.ValidatesLogicalColumnsBeforeImportAndPreservesCanonicalUtcText() in D:\gitroot\danka.net\tests\Danka.NET.Infrastructure.Tests\Storage\PortableTableCodecTests.cs:line 173
+    at Danka.NET.Infrastructure.Tests.Storage.PortableTableCodecTests.ValidatesLogicalColumnsBeforeImportAndPreservesCanonicalUtcText() in D:\gitroot\danka.net\tests\Danka.NET.Infrastructure.Tests\Storage\PortableTableCodecTests.cs:line 190
+    --- End of stack trace from previous location ---
+    ----- Inner Stack Trace -----
+    at Microsoft.Data.Sqlite.SqliteException.ThrowExceptionForRC(Int32 rc, sqlite3 db)
+    at Microsoft.Data.Sqlite.SqliteDataReader.NextResult()
+    at Microsoft.Data.Sqlite.SqliteCommand.ExecuteReader(CommandBehavior behavior)
+    at Microsoft.Data.Sqlite.SqliteCommand.ExecuteReader()
+    at Microsoft.Data.Sqlite.SqliteCommand.ExecuteNonQuery()
+    at System.Data.Common.DbCommand.ExecuteNonQueryAsync(CancellationToken cancellationToken)
+    --- End of stack trace from previous location ---
+    at Danka.NET.Infrastructure.Storage.PortableTableCodec.ImportTableAsync(SqliteConnection connection, String logicalName, Stream source, CancellationToken cancellationToken) in D:\gitroot\danka.net\src\Danka.NET.Infrastructure\Storage\PortableTableCodec.cs:line 125
+
+
+fail dotnet test: 2 passed, 1 failed, 0 skipped, 0 warnings in 1 projects (2.8 s)
+RTK command failed with exit code 1. If diagnostics are insufficient, run the same skill command once with -Raw.

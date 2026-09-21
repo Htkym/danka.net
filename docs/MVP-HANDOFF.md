@@ -1,6 +1,31 @@
 # Danka.NET v0.1 MVP 再開メモ
 
-2026-09-21更新。ゴールはv0.1 MVP全体。最新指示「一度きりのいいところでとめてください」に従い、実装・検証の区切りで一時停止する。MVPは未完了でありcompleteにしない。ユーザーの次のresumeで、下記の残件から続行する。
+2026-09-21更新。ゴールはv0.1 MVP全体で、未完了。ユーザーの「一度きりのいいところでとめてください」に合わせ、下記の追加修正と証跡を保存して再度一時停止する。次の再開はユーザーの指示後とし、completeにはしない。
+
+## 今回の停止境界
+
+この節を以下の過去記録より優先する。開始時HEADはb240da1。今回のcheckpointにはバックアップwriterとMap/portable修正を含むが、機能全体の受入済みを意味しない。最新commitはgit logで確認する。
+
+- ProtectedArchiveは通常ZIP/ZIP64の中央ディレクトリをZipArchive構築前に走査し、宣言/実件数、サイズ、範囲を制限する。ZIP64の拡張sectorは64KiBまで。rev2の独立レビューは指摘なし。backup-writer-test-1.logの6件成功には、この変更後のアーカイブ4件とwriter2件を含む。
+- WorkspaceArchiveWriterとDIを追加した。一貫した暗号DBコピー、全登録素材の検査、回復鍵だけで開けるbackup包装、出力の全件読戻し検証、確定直前の権限/セッション検査、既存ファイルの保護を実装した。試験では暗号DBと素材を隔離先に展開し回復鍵で読戻し、stage後のロックで出力を取り消す。製品の復旧入口・世代切替は未実装。
+- Map修正4ファイルを回収した。画像取込の同一操作/結果の保持、不確定保存中の編集停止と破棄確認、背景全画像を確認する専用ダイアログを追加した。map-repair-winui-build-1.logは8projects、エラー0・警告0。新しい3障害経路の試験、修正後の独立レビューとnative実操作は未実施。
+- PortableTableCodecは監査JSON内の認証状態6項目を再帰的に除外し、業務文字列を保持する。EFモデルの物理列からGuid/UTC時刻を検証する。限定試験は初回2成功/1失敗。試験の文字列置換がJSONのエスケープに対応していなかったためJsonNodeによる入力変更へ直し、portable-repair-test-2.logで3件成功・警告0。修正後の独立レビューと全30表の実データ往復は未実施。
+- concept原本10ファイルはbaselineと全件一致し、未追跡のまま保全した。公開リリースはしていない。
+
+証跡はdocs/verification/resume-stop-20260921に保存した。作業中の大きい出力とFleet worktreeはartifacts/fleet-mvp配下に残す。バックアップwriterの固定11ファイルの独立レビューはHigh/Medium指摘なし。レビューSHA-256はD4A6FA4964BD4E921705A08300E46FC4EFA0BFC7E14B069AD3E59CA75087ACDA。portable全体、同時更新、容量不足・媒体切断、DB上の権限変更は未検証。3子の実装/レビューは完了報告を受け、起動したbuild/testの終了を確認した。子スレッドを閉じるAPIはなく、完了状態で残る。
+
+再開時は、Mapの3障害経路の試験/レビュー、portable修正レビューを先に終える。続いて完全可搬書出しのwriter試験、隔離した新世代へのbackup復旧/portable取込、Zendiator要求とUI、MaintenanceRun/自動バックアップ、検索から公開図への遷移、世帯の選択項目、管理/設定/監査画面、最小通し受入が残る。全MVPを完成済みと扱わない。
+
+## 再開後の実行状態
+
+再開時のHEADはb240da1、変更は元のconcept未追跡10件のみ。現在はmanaged sandboxでD:/gitroot/danka.net内だけ書込み可能、.gitと従来の外部worktreeは保護されている。Git worktree作成はホストの承認を得て、artifacts/fleet-mvp/worktrees配下に作成した。指定SDK10.0.300はsandboxからアクセス拒否されたため同じテストを承認付きで実行した。SDK更新やglobal.json変更は行っていない。
+
+RootはProtectedArchive.Directory.csを追加し、通常/ZIP64のディレクトリを小さいバッファで先に走査する。宣言/実件数、ディレクトリ範囲、名前/追加情報の長さ、全体サイズをZipArchive構築前に検査する。archive-directory-test-2.logは4件成功・警告0。固定snapshot A75E2D276E2268176C429A5153811728D5D4D89E491C5C2F810043317887ADE2を /root/resumed_table_search_review が独立レビュー中。
+
+- /root/resumed_map_repair: artifacts/fleet-mvp/worktrees/map-repair（branch fleet/resume-map-repair）。MapEditor.cs/.Media.cs、MapEditorView.Media.cs/必要なXAMLのみ。画像結果/同一要求の保持、不確定保存中の編集禁止と再試行、専用全画像プレビューによる背景承認を修正中。RootはIWorkspaceFileInteraction.ConfirmVisitorBackgroundAsyncとnativeダイアログ・fixture stubを追加済み、未ビルド。input SHA5AED7A1D811AF1149979675CB2AAABE0F5C823378176190FA09303AD95C82020。
+- /root/resumed_portable_repair: artifacts/fleet-mvp/worktrees/portable-repair（branch fleet/resume-portable-repair）。PortableTableCodecと限定testsのみ。table-search-reviewのMedium2件（AuditEvent.BeforeAfterJson内の認証状態除外、GUID/時刻の論理型検証）を修正中。全30表の実データ往復はRootの復旧受入で扱う。関連検索の現コードには具体的不具合なし、Voided納骨の回帰試験不足はLowとして残る。review SHA486C495EEAFA2B3A02AA86AEB0BAE73A39B8D28C9E2C5520E76438F12AD75E7B。
+
+Rootは保全writer/復旧配線を担当する。子はbuild/test/restore/native/Git禁止。Sourceの回収と検証前に自己申告をacceptedにしない。以下は停止時点の記録であり、再開状態を優先する。
 
 ## 一時停止のチェックポイント
 

@@ -1,0 +1,18 @@
+[
+  {
+    "Path": "src/Danka.NET.Infrastructure/Protection/ProtectedArchive.cs",
+    "Sha256": "4C044B8140044102EBF1469656CB3809C77D30733D6D8326D7F53361423F546A"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Protection/ProtectedArchive.Directory.cs",
+    "Sha256": "27DD008786302C8DB5D4385237823ABD253CF8B841879B7BCF348DEFB39085D4"
+  },
+  {
+    "Path": "tests/Danka.NET.Infrastructure.Tests/Protection/ProtectedArchiveTests.cs",
+    "Sha256": "CCD8740E6C501F6863CFC13AE08AFE6C75A350A5260A13A955F64998D98B4F76"
+  },
+  {
+    "Path": "docs/MVP-ARCHIVE-CONTRACT.md",
+    "Sha256": "69F5BC57E4729189F5C29D4D64A1364852BA99AE7CECF891236BAE9C23CEAAB9"
+  }
+]

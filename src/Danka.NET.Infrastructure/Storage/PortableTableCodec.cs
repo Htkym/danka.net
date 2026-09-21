@@ -1,9 +1,12 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Danka.NET.Application.Export;
 using Danka.NET.Infrastructure.Protection;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Danka.NET.Infrastructure.Storage;
 
@@ -13,10 +16,11 @@ internal static class PortableTableCodec
     private const int MaxLineBytes = 8 * 1024 * 1024;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private static readonly byte[] NewLine = [(byte)'\n'];
-    private static readonly HashSet<string> AppUserSecretColumns = new(StringComparer.Ordinal)
+    private static readonly HashSet<string> AppUserSecretColumns = new(StringComparer.OrdinalIgnoreCase)
     {
         "CredentialHash", "CredentialProfileVersion", "CredentialUpdatedAtUtc", "FailedAttemptCount", "LockoutUntilUtc", "SecurityVersion"
     };
+    private static readonly Lazy<IReadOnlyDictionary<string, IReadOnlyDictionary<string, LogicalColumnType>>> LogicalColumns = new(CreateLogicalColumns);
 
     internal static IReadOnlyList<string> Tables { get; } =
     [
@@ -137,7 +141,7 @@ internal static class PortableTableCodec
             using (var writer = new Utf8JsonWriter(destination))
             {
                 writer.WriteStartObject();
-                for (var index = 0; index < schema.ExportColumns.Count; index++) WriteJsonValue(writer, schema.ExportColumns[index], reader.GetValue(index));
+                for (var index = 0; index < schema.ExportColumns.Count; index++) WriteJsonValue(writer, schema, schema.ExportColumns[index], reader.GetValue(index));
                 writer.WriteEndObject();
                 await writer.FlushAsync(token).ConfigureAwait(false);
             }
@@ -178,8 +182,11 @@ internal static class PortableTableCodec
             writer.WriteEndObject();
         }
         writer.WriteEndArray();
-        writer.WriteStartObject("secretOmissions");
+        writer.WriteStartObject("omittedSecrets");
         writer.WriteStartArray("AppUser");
+        foreach (var column in AppUserSecretColumns.OrderBy(value => value, StringComparer.Ordinal)) writer.WriteStringValue(column);
+        writer.WriteEndArray();
+        writer.WriteStartArray("AuditEvent.BeforeAfterJson");
         foreach (var column in AppUserSecretColumns.OrderBy(value => value, StringComparer.Ordinal)) writer.WriteStringValue(column);
         writer.WriteEndArray();
         writer.WriteEndObject();
@@ -215,7 +222,7 @@ internal static class PortableTableCodec
         };
     }
 
-    private static void WriteJsonValue(Utf8JsonWriter writer, PhysicalColumn column, object value)
+    private static void WriteJsonValue(Utf8JsonWriter writer, TableSchema schema, PhysicalColumn column, object value)
     {
         if (value is DBNull)
         {
@@ -230,6 +237,10 @@ internal static class PortableTableCodec
                 return;
             case "REAL" when value is double real && double.IsFinite(real):
                 writer.WriteNumber(column.Name, real);
+                return;
+            case "TEXT" when value is string text && schema.Table == "AuditEvent" && column.Name == "BeforeAfterJson":
+                writer.WritePropertyName(column.Name);
+                WriteRedactedAuditJson(writer, text);
                 return;
             case "TEXT" when value is string text:
                 writer.WriteString(column.Name, text);
@@ -267,7 +278,7 @@ internal static class PortableTableCodec
             if (!schema.ExportIndex.TryGetValue(property.Name, out var index)) throw new InvalidDataException($"{property.Name} is not an allowed portable column.");
             if (present[index]) throw new InvalidDataException($"{property.Name} occurs more than once.");
             present[index] = true;
-            values[index] = ReadJsonValue(property.Value, schema.ExportColumns[index]);
+            values[index] = ReadJsonValue(property.Value, schema, schema.ExportColumns[index]);
         }
         for (var index = 0; index < present.Length; index++)
             if (!present[index]) throw new InvalidDataException($"{schema.ExportColumns[index].Name} is missing.");
@@ -295,7 +306,7 @@ internal static class PortableTableCodec
         return values;
     }
 
-    private static object? ReadJsonValue(JsonElement value, PhysicalColumn column)
+    private static object? ReadJsonValue(JsonElement value, TableSchema schema, PhysicalColumn column)
     {
         if (value.ValueKind == JsonValueKind.Null)
         {
@@ -306,10 +317,59 @@ internal static class PortableTableCodec
         {
             "INTEGER" when value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var integer) => integer,
             "REAL" when value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var real) && double.IsFinite(real) => real,
-            "TEXT" when value.ValueKind == JsonValueKind.String => value.GetString() ?? throw new InvalidDataException($"{column.Name} cannot be null."),
+            "TEXT" when value.ValueKind == JsonValueKind.String => ValidateLogicalText(value.GetString() ?? throw new InvalidDataException($"{column.Name} cannot be null."), schema.Table, column.Name),
             "BLOB" when value.ValueKind == JsonValueKind.String => DecodeBase64(value.GetString()!, column.Name),
             _ => throw new InvalidDataException($"{column.Name} has the wrong JSON type.")
         };
+    }
+
+    private static string ValidateLogicalText(string value, string table, string column)
+    {
+        if (!LogicalColumns.Value.TryGetValue(table, out var columns) || !columns.TryGetValue(column, out var type)) return value;
+        if (type == LogicalColumnType.Guid &&
+            Guid.TryParseExact(value, "D", out var id) && id != Guid.Empty &&
+            string.Equals(value, id.ToString("D").ToUpperInvariant(), StringComparison.Ordinal)) return value;
+        if (type == LogicalColumnType.DateTimeOffset &&
+            DateTimeOffset.TryParseExact(value, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var timestamp) && timestamp.Offset == TimeSpan.Zero &&
+            string.Equals(value, timestamp.ToString("O", CultureInfo.InvariantCulture), StringComparison.Ordinal)) return value;
+        throw new InvalidDataException($"{table}.{column} is not a canonical {type} value.");
+    }
+
+    private static void WriteRedactedAuditJson(Utf8JsonWriter writer, string value)
+    {
+        using var document = JsonDocument.Parse(value);
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var redacted = new Utf8JsonWriter(buffer))
+        {
+            WriteRedactedJsonValue(redacted, document.RootElement);
+            redacted.Flush();
+        }
+        writer.WriteStringValue(StrictUtf8.GetString(buffer.WrittenSpan));
+    }
+
+    private static void WriteRedactedJsonValue(Utf8JsonWriter writer, JsonElement value)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (var property in value.EnumerateObject())
+                {
+                    if (AppUserSecretColumns.Contains(property.Name)) continue;
+                    writer.WritePropertyName(property.Name);
+                    WriteRedactedJsonValue(writer, property.Value);
+                }
+                writer.WriteEndObject();
+                return;
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (var item in value.EnumerateArray()) WriteRedactedJsonValue(writer, item);
+                writer.WriteEndArray();
+                return;
+            default:
+                value.WriteTo(writer);
+                return;
+        }
     }
 
     private static byte[] DecodeBase64(string value, string column)
@@ -356,6 +416,28 @@ internal static class PortableTableCodec
             columns.Select((column, index) => KeyValuePair.Create(column.Name, index)).ToDictionary());
     }
 
+    private static IReadOnlyDictionary<string, IReadOnlyDictionary<string, LogicalColumnType>> CreateLogicalColumns()
+    {
+        using var context = new DankaDbContext(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite("Data Source=:memory:").Options);
+        var result = new Dictionary<string, Dictionary<string, LogicalColumnType>>(StringComparer.Ordinal);
+        foreach (var entity in context.Model.GetEntityTypes())
+        {
+            var table = entity.GetTableName();
+            if (table is null || !Tables.Contains(table)) continue;
+            var store = StoreObjectIdentifier.Table(table, entity.GetSchema());
+            foreach (var property in entity.GetProperties())
+            {
+                var clrType = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
+                var type = clrType == typeof(Guid) ? LogicalColumnType.Guid : clrType == typeof(DateTimeOffset) ? LogicalColumnType.DateTimeOffset : (LogicalColumnType?)null;
+                if (type is null || property.GetColumnName(store) is not { } column) continue;
+                var columns = result.GetValueOrDefault(table) ?? (result[table] = new(StringComparer.Ordinal));
+                if (columns.TryGetValue(column, out var existing) && existing != type) throw new InvalidOperationException($"{table}.{column} has conflicting logical types.");
+                columns[column] = type.Value;
+            }
+        }
+        return result.ToDictionary(pair => pair.Key, pair => (IReadOnlyDictionary<string, LogicalColumnType>)pair.Value, StringComparer.Ordinal);
+    }
+
     private static async Task<long> CountAsync(SqliteConnection connection, string table, string? predicate, CancellationToken token)
     {
         using var command = connection.CreateCommand();
@@ -399,6 +481,7 @@ internal static class PortableTableCodec
     private sealed record PhysicalColumn(string Name, string SqliteType, bool IsNullable);
     private sealed record TableSchema(string Table, IReadOnlyList<PhysicalColumn> Columns, IReadOnlyList<PhysicalColumn> ExportColumns,
         IReadOnlyDictionary<string, int> ExportIndex, IReadOnlyDictionary<string, int> ColumnIndex);
+    private enum LogicalColumnType { Guid, DateTimeOffset }
 
     private sealed class Utf8LineReader(Stream source)
     {

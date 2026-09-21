@@ -48,10 +48,7 @@ public sealed partial class MapEditorView
             or nameof(MapEditor.VisitorBackgroundScale) or nameof(MapEditor.VisitorBackgroundOffsetX) or nameof(MapEditor.VisitorBackgroundOffsetY)
             ) UpdateBackgroundLayout();
         else if (args.PropertyName == nameof(MapEditor.BackgroundDisplayIndex))
-        {
             UpdateBackgroundLayout();
-            MarkVisitorBackgroundViewedIfVisible();
-        }
         else if (args.PropertyName == nameof(MapEditor.CanShowBackgrounds))
         {
             if (editor is { CanShowBackgrounds: false }) ClearBackgrounds();
@@ -122,7 +119,6 @@ public sealed partial class MapEditorView
             }
             else { InternalBackgroundImage.Source = source; internalWidth = image.Width; internalHeight = image.Height; }
             UpdateBackgroundLayout();
-            MarkVisitorBackgroundViewedIfVisible();
         }
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }
@@ -159,18 +155,14 @@ public sealed partial class MapEditorView
         image.Width = width * scale; image.Height = height * scale; Canvas.SetLeft(image, offsetX); Canvas.SetTop(image, offsetY);
     }
 
-    private void MarkVisitorBackgroundViewedIfVisible()
-    {
-        if (editor is { CanShowBackgrounds: true, BackgroundDisplayIndex: 1, VisitorBackgroundAssetId: { } assetId } && VisitorBackgroundImage.Source is not null)
-            editor.MarkVisitorBackgroundViewed(assetId);
-    }
-
     private async void OnImportInternalBackgroundAsync(object sender, RoutedEventArgs e) { try { await ViewModel.ImportInternalBackgroundAsync(); } catch { } }
     private async void OnImportVisitorBackgroundAsync(object sender, RoutedEventArgs e) { try { await ViewModel.ImportVisitorBackgroundAsync(); } catch { } }
     private async void OnRemoveInternalBackgroundAsync(object sender, RoutedEventArgs e) { try { await ViewModel.RemoveInternalBackgroundAsync(); } catch { } }
     private async void OnRemoveVisitorBackgroundAsync(object sender, RoutedEventArgs e) { try { await ViewModel.RemoveVisitorBackgroundAsync(); } catch { } }
 
     private async void OnApproveVisitorBackgroundAsync(object sender, RoutedEventArgs e) { try { await ViewModel.ApproveVisitorBackgroundAsync(ViewModel.VisitorApprovalReason); } catch { } }
+
+    private async void OnReloadAfterDiscardingDraftAsync(object sender, RoutedEventArgs e) { try { await ViewModel.ReloadAfterDiscardingDraftAsync(); } catch { } }
 
     private async void OnExportVisitorGuideAsync(object sender, RoutedEventArgs e) { try { await ViewModel.ExportVisitorGuideAsync(); } catch { } }
 

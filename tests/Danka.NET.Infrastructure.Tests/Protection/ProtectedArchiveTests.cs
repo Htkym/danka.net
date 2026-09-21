@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using Danka.NET.Infrastructure.Protection;
 
@@ -6,6 +7,71 @@ namespace Danka.NET.Infrastructure.Tests.Protection;
 
 public sealed class ProtectedArchiveTests
 {
+    [Fact]
+    public async Task DirectoryPreflightSupportsZip64AndRejectsHugeOrInconsistentMetadata()
+    {
+        var key = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            var header = CreateHeader();
+            var original = await WriteArchiveAsync(header, key);
+            var zip64 = WithZip64Directory(original);
+            await ReadIgnoringAsync(zip64, header, key);
+            await ReadIgnoringAsync(WithZip64Directory(original, 16), header, key);
+
+            var excessive = zip64.ToArray();
+            var recordOffset = original.Length - 22;
+            BinaryPrimitives.WriteUInt64LittleEndian(excessive.AsSpan(recordOffset + 24), 200_003);
+            BinaryPrimitives.WriteUInt64LittleEndian(excessive.AsSpan(recordOffset + 32), 200_003);
+            using (var input = new MemoryStream(excessive, false))
+            {
+                var error = await Assert.ThrowsAsync<InvalidDataException>(() => ProtectedArchive.ReadHeaderAsync(input));
+                Assert.Contains("entry limit", error.Message, StringComparison.Ordinal);
+            }
+
+            var misleading = zip64.ToArray();
+            BinaryPrimitives.WriteUInt64LittleEndian(misleading.AsSpan(recordOffset + 24), 2);
+            BinaryPrimitives.WriteUInt64LittleEndian(misleading.AsSpan(recordOffset + 32), 2);
+            using (var input = new MemoryStream(misleading, false))
+                await Assert.ThrowsAsync<InvalidDataException>(() => ProtectedArchive.ReadHeaderAsync(input));
+
+            var oversizedName = original.ToArray();
+            var directoryOffset = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(original.AsSpan(original.Length - 6)));
+            BinaryPrimitives.WriteUInt16LittleEndian(oversizedName.AsSpan(directoryOffset + 28), ushort.MaxValue);
+            using (var input = new MemoryStream(oversizedName, false))
+                await Assert.ThrowsAsync<InvalidDataException>(() => ProtectedArchive.ReadHeaderAsync(input));
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    private static byte[] WithZip64Directory(byte[] original, int extensionLength = 0)
+    {
+        var offset = original.Length - 22;
+        var end = original.AsSpan(offset);
+        var result = new byte[original.Length + 76 + extensionLength];
+        original.AsSpan(0, offset).CopyTo(result);
+        var record = result.AsSpan(offset, 56);
+        BinaryPrimitives.WriteUInt32LittleEndian(record, 0x06064b50);
+        BinaryPrimitives.WriteUInt64LittleEndian(record[4..], (ulong)(44 + extensionLength));
+        BinaryPrimitives.WriteUInt16LittleEndian(record[12..], 45);
+        BinaryPrimitives.WriteUInt16LittleEndian(record[14..], 45);
+        BinaryPrimitives.WriteUInt64LittleEndian(record[24..], BinaryPrimitives.ReadUInt16LittleEndian(end[8..]));
+        BinaryPrimitives.WriteUInt64LittleEndian(record[32..], BinaryPrimitives.ReadUInt16LittleEndian(end[10..]));
+        BinaryPrimitives.WriteUInt64LittleEndian(record[40..], BinaryPrimitives.ReadUInt32LittleEndian(end[12..]));
+        BinaryPrimitives.WriteUInt64LittleEndian(record[48..], BinaryPrimitives.ReadUInt32LittleEndian(end[16..]));
+        var locator = result.AsSpan(offset + 56 + extensionLength, 20);
+        BinaryPrimitives.WriteUInt32LittleEndian(locator, 0x07064b50);
+        BinaryPrimitives.WriteUInt64LittleEndian(locator[8..], (ulong)offset);
+        BinaryPrimitives.WriteUInt32LittleEndian(locator[16..], 1);
+        var replacedEnd = result.AsSpan(offset + 76 + extensionLength);
+        end.CopyTo(replacedEnd);
+        BinaryPrimitives.WriteUInt16LittleEndian(replacedEnd[8..], ushort.MaxValue);
+        BinaryPrimitives.WriteUInt16LittleEndian(replacedEnd[10..], ushort.MaxValue);
+        BinaryPrimitives.WriteUInt32LittleEndian(replacedEnd[12..], uint.MaxValue);
+        BinaryPrimitives.WriteUInt32LittleEndian(replacedEnd[16..], uint.MaxValue);
+        return result;
+    }
+
     [Fact]
     public async Task RoundTripsMultiChunkAndEmptyFilesWhenConsumerStopsEarly()
     {

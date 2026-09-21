@@ -13,6 +13,36 @@ namespace Danka.NET.UI.WinUI;
 
 public sealed class WorkspaceFileInteraction(Func<IntPtr> getWindowHandle, WorkspaceInteraction interaction) : IWorkspaceFileInteraction
 {
+    public async ValueTask<bool> ConfirmVisitorBackgroundAsync(ReadOnlyMemory<byte> png, CancellationToken cancellationToken)
+    {
+        using var input = new InMemoryRandomAccessStream();
+        using var writer = input.AsStreamForWrite();
+        await writer.WriteAsync(png, cancellationToken); await writer.FlushAsync(cancellationToken); input.Seek(0);
+        var bitmap = new BitmapImage();
+        await bitmap.SetSourceAsync(input).AsTask(cancellationToken);
+        var image = new Image { Source = bitmap, Width = bitmap.PixelWidth, Height = bitmap.PixelHeight, Stretch = Stretch.Fill };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(image, "承認対象の来訪者用背景の全画像");
+        var scroll = new ScrollViewer
+        {
+            Content = image, Width = 680, Height = 440, ZoomMode = ZoomMode.Enabled, MinZoomFactor = 0.01f, MaxZoomFactor = 8,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Enabled
+        };
+        var whole = new Button { Content = "画像全体" };
+        var actual = new Button { Content = "原寸で確認" };
+        void Fit() => scroll.ChangeView(0, 0, (float)Math.Clamp(Math.Min(680d / bitmap.PixelWidth, 440d / bitmap.PixelHeight), 0.01, 8));
+        whole.Click += (_, _) => Fit(); actual.Click += (_, _) => scroll.ChangeView(null, null, 1);
+        scroll.Loaded += (_, _) => Fit();
+        var dialog = interaction.Dialog("来訪者用背景の全画像を確認", string.Empty);
+        dialog.Content = new StackPanel { Spacing = 12, Children =
+        {
+            new TextBlock { Text = "原寸表示や拡大・スクロールで隅々まで確認してください。氏名などの個人情報が含まれず、来訪者への提供に適した画像であることを確認します。", TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap },
+            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { whole, actual } }, scroll
+        }};
+        dialog.PrimaryButtonText = "全画像を確認して承認"; dialog.CloseButtonText = "キャンセル";
+        return await WorkspaceInteraction.ShowAsync(dialog, result => result == ContentDialogResult.Primary, cancellationToken);
+    }
+
     public async ValueTask<bool> ConfirmGuideAsync(ReadOnlyMemory<byte> pdf, CancellationToken cancellationToken)
     {
         using var input = new InMemoryRandomAccessStream();

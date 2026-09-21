@@ -283,6 +283,7 @@ public sealed class WorkspaceViewModelTests
         public ValueTask<PickedImage?> ChooseImageAsync(CancellationToken cancellationToken) => new((PickedImage?)null);
         public ValueTask<string?> ChooseOutputPathAsync(string suggestedName, string extension, CancellationToken cancellationToken) => new(OutputPath);
         public ValueTask<bool> ConfirmGuideAsync(ReadOnlyMemory<byte> pdf, CancellationToken cancellationToken) => new(false);
+        public ValueTask<bool> ConfirmVisitorBackgroundAsync(ReadOnlyMemory<byte> png, CancellationToken cancellationToken) => new(false);
         public async ValueTask<string?> ChooseDirectoryAsync(CancellationToken cancellationToken)
         {
             PickerStarted.TrySetResult();

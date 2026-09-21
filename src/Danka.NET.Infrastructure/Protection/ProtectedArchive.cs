@@ -7,7 +7,7 @@ using System.Text.Json;
 namespace Danka.NET.Infrastructure.Protection;
 
 /// <summary>Reads and writes the bounded encrypted ZIP container used for backups and portable exports.</summary>
-internal static class ProtectedArchive
+internal static partial class ProtectedArchive
 {
     private const int FormatVersion = 1;
     internal const string Profile = "aes256gcm-chunks-v1";
@@ -101,6 +101,7 @@ internal static class ProtectedArchive
     public static async Task<ArchiveHeader> ReadHeaderAsync(Stream source, CancellationToken cancellationToken = default)
     {
         ValidateSource(source);
+        ValidateDirectory(source, cancellationToken);
         source.Position = 0;
         using var archive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
         return await ReadHeaderAsync(archive, cancellationToken).ConfigureAwait(false);
@@ -114,6 +115,7 @@ internal static class ProtectedArchive
         ValidateKey(key);
         ArgumentNullException.ThrowIfNull(consume);
 
+        ValidateDirectory(source, cancellationToken);
         source.Position = 0;
         using var archive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
         var actualHeader = await ReadHeaderAsync(archive, cancellationToken).ConfigureAwait(false);

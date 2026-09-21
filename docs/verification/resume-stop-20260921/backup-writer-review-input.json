@@ -1,0 +1,46 @@
+[
+  {
+    "Path": "src/Danka.NET.Application/Storage/IWorkspaceArchiveWriter.cs",
+    "Sha256": "25AA6D38D198FFF3FC78FE5DFCCAB2C5B0850BE9D9455595B9DAD774C28380B6"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Storage/IStagedWorkspaceArchive.cs",
+    "Sha256": "2A5AAD6600C2F80E54BA4D5A8D68973D591B8B3B2007AE24E6B2AF605F10D988"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Storage/WorkspaceArchiveResult.cs",
+    "Sha256": "CB499C79A5284E231AB403348C6F02281C1E909A92F789252B5FB329FDB29E71"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Storage/WorkspaceProtectionService.cs",
+    "Sha256": "46131EC55D22FE214FFB50B584C4A55DDD6F74D8ACB1BE31A4B9456B28D1B5C6"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/WorkspaceArchiveWriter.cs",
+    "Sha256": "7A5EFC009CD4C37D7433395767C1F4C1311E1697728C20E863E3CB24DE3FDC6D"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/ArchiveDatasetManifest.cs",
+    "Sha256": "2D56A7051EBD64F2C8A0DF9F60CC48F0A437AB44FF09789862FABEDCD4DCDB3C"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/ArchiveFileReference.cs",
+    "Sha256": "089B3FB7538E9A343BBDA8505113EC202F4AF3423FAF215C535301924F19FF8C"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/ArchiveMapRevision.cs",
+    "Sha256": "053901DCD30B40E81AFBE70685819D8BA7714A3D7639EDFFE996A855B94E6E69"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/ArchiveTableCount.cs",
+    "Sha256": "43939C15494233D20F515F15E56FD0B522E6691C3A6FDBDACEB1D301390588F1"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/InfrastructureServices.cs",
+    "Sha256": "C37F4EEA7F9A3FF8A2DC0A27E40DD38CFD74F721241011083E40BD31B355D720"
+  },
+  {
+    "Path": "tests/Danka.NET.Infrastructure.Tests/Storage/WorkspaceArchiveWriterTests.cs",
+    "Sha256": "CE6EFD767505B1090E1E208FB6A51A4D26F404735AA43E9245FFFC906C4F869F"
+  }
+]

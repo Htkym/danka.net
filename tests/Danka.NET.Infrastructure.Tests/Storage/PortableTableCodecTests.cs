@@ -18,11 +18,26 @@ public sealed class PortableTableCodecTests : IDisposable
         await using var source = await OpenAsync();
         var personId = Guid.NewGuid();
         var userId = Guid.NewGuid();
+        var auditId = Guid.NewGuid();
+        const string businessNote = "CredentialHash and FailedAttemptCount are literal business text.";
+        var audit = new AuditEvent
+        {
+            Id = auditId,
+            ActorKind = ActorKind.System,
+            OccurredAtUtc = new DateTimeOffset(2026, 9, 21, 12, 34, 56, TimeSpan.Zero),
+            OperationId = Guid.NewGuid(),
+            EntityType = nameof(AppUser),
+            EntityId = userId,
+            Action = "AuthenticationFailed",
+            Reason = "kept",
+            BeforeAfterJson = $$"""{"formatVersion":1,"FailedAttemptCount":4,"before":{"LOCKOUTUNTILUTC":"2026-09-21T12:39:56.0000000+00:00","CredentialHash":"removed","businessNoteRaw":"{{businessNote}}"},"rows":[{"SecurityVersion":7,"CredentialProfileVersion":9,"CredentialUpdatedAtUtc":"2026-09-21T12:34:56.0000000+00:00"},{"LockoutUntilUtc":null,"other":"{{businessNote}}"}]}"""
+        };
         using (var db = Context(source))
         {
             db.AddRange(
                 new Person { Id = personId, NameRaw = "髙﨑辻\U000E0100", SearchKey = "髙﨑", BirthDate = new HistoricalDate { RawText = "昭和某年" } },
-                new AppUser { Id = userId, LoginName = "editor", NormalizedLoginName = "EDITOR", DisplayNameRaw = "記録者", Role = UserRole.Editor, CredentialHash = "source-secret", CredentialProfileVersion = 9, FailedAttemptCount = 4, LockoutUntilUtc = DateTimeOffset.UtcNow, CredentialUpdatedAtUtc = DateTimeOffset.UtcNow, SecurityVersion = 7 });
+                new AppUser { Id = userId, LoginName = "editor", NormalizedLoginName = "EDITOR", DisplayNameRaw = "記録者", Role = UserRole.Editor, CredentialHash = "source-secret", CredentialProfileVersion = 9, FailedAttemptCount = 4, LockoutUntilUtc = DateTimeOffset.UtcNow, CredentialUpdatedAtUtc = DateTimeOffset.UtcNow, SecurityVersion = 7 },
+                audit);
             await db.SaveChangesAsync();
         }
 
@@ -37,11 +52,27 @@ public sealed class PortableTableCodecTests : IDisposable
         Assert.Contains(sources, value => value.Name == "schema/portable-v1.json");
         var personJson = await WriteAsync(sources, "data/person.jsonl");
         var userJson = await WriteAsync(sources, "data/appuser.jsonl");
+        var auditJson = await WriteAsync(sources, "data/auditevent.jsonl");
+        var schemaJson = await WriteAsync(sources, "schema/portable-v1.json");
         using (var row = System.Text.Json.JsonDocument.Parse(personJson))
             Assert.Equal("髙﨑辻\U000E0100", row.RootElement.GetProperty("NameRaw").GetString());
         Assert.Contains(personId.ToString(), personJson, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("source-secret", userJson, StringComparison.Ordinal);
         Assert.DoesNotContain("CredentialHash", userJson, StringComparison.Ordinal);
+        using (var row = System.Text.Json.JsonDocument.Parse(auditJson))
+        {
+            Assert.Equal(audit.Sequence, row.RootElement.GetProperty("Sequence").GetInt64());
+            Assert.Equal(auditId, row.RootElement.GetProperty("Id").GetGuid());
+            Assert.Equal("System", row.RootElement.GetProperty("ActorKind").GetString());
+            Assert.Equal("AuthenticationFailed", row.RootElement.GetProperty("Action").GetString());
+            Assert.Equal(audit.OccurredAtUtc, DateTimeOffset.ParseExact(row.RootElement.GetProperty("OccurredAtUtc").GetString()!, "O", null));
+            using var payload = System.Text.Json.JsonDocument.Parse(row.RootElement.GetProperty("BeforeAfterJson").GetString()!);
+            AssertNoSecretProperties(payload.RootElement);
+            Assert.Equal(businessNote, payload.RootElement.GetProperty("before").GetProperty("businessNoteRaw").GetString());
+            Assert.Equal(businessNote, payload.RootElement.GetProperty("rows")[1].GetProperty("other").GetString());
+        }
+        using (var schema = System.Text.Json.JsonDocument.Parse(schemaJson))
+            Assert.Contains("LockoutUntilUtc", schema.RootElement.GetProperty("omittedSecrets").GetProperty("AuditEvent.BeforeAfterJson").EnumerateArray().Select(value => value.GetString()!));
 
         await using var destination = await OpenAsync();
         await using (var transaction = await destination.BeginTransactionAsync())
@@ -96,6 +127,78 @@ public sealed class PortableTableCodecTests : IDisposable
         Assert.Equal(0L, Convert.ToInt64(await command.ExecuteScalarAsync()));
     }
 
+    [Fact]
+    public async Task ValidatesLogicalColumnsBeforeImportAndPreservesCanonicalUtcText()
+    {
+        await using var source = await OpenAsync();
+        var userId = Guid.NewGuid();
+        var personId = Guid.NewGuid();
+        var verifiedAtUtc = new DateTimeOffset(2026, 9, 21, 1, 2, 3, TimeSpan.Zero);
+        using (var db = Context(source))
+        {
+            db.AddRange(
+                new AppUser { Id = userId, LoginName = "verifier", NormalizedLoginName = "VERIFIER", DisplayNameRaw = "確認者", Role = UserRole.Editor, CredentialHash = "source-secret", CredentialProfileVersion = 1, CredentialUpdatedAtUtc = verifiedAtUtc, SecurityVersion = 1 },
+                new Person
+                {
+                    Id = personId,
+                    NameRaw = "日付確認",
+                    SearchKey = "日付確認",
+                    BirthDate = new HistoricalDate
+                    {
+                        RawText = "令和元年五月一日",
+                        SourceCalendar = CalendarKind.Gregorian,
+                        GregorianYear = 2019,
+                        Month = 5,
+                        Day = 1,
+                        Precision = DatePrecision.FullDate,
+                        GregorianBasis = GregorianBasis.ExplicitGregorian,
+                        VerificationStatus = VerificationStatus.Confirmed,
+                        VerifiedByUserId = userId,
+                        VerifiedAtUtc = verifiedAtUtc
+                    }
+                });
+            await db.SaveChangesAsync();
+        }
+
+        var sources = PortableTableCodec.CreateSources(source);
+        var userJson = await WriteAsync(sources, "data/appuser.jsonl");
+        var personJson = await WriteAsync(sources, "data/person.jsonl");
+        using var row = System.Text.Json.JsonDocument.Parse(personJson);
+        var canonicalId = row.RootElement.GetProperty("Id").GetString()!;
+        var createdAtUtc = row.RootElement.GetProperty("CreatedAtUtc").GetString()!;
+        var canonicalVerifiedAtUtc = row.RootElement.GetProperty("BirthDate_VerifiedAtUtc").GetString()!;
+
+        await AssertRejectedAsync(ReplaceStringProperty(personJson, "Id", "not-a-guid"));
+        await AssertRejectedAsync(ReplaceStringProperty(personJson, "Id", canonicalId.ToLowerInvariant()));
+        await AssertRejectedAsync(ReplaceStringProperty(personJson, "CreatedAtUtc", "yesterday"));
+        await AssertRejectedAsync(ReplaceStringProperty(personJson, "BirthDate_VerifiedAtUtc", "not-a-timestamp"));
+
+        await using var destination = await OpenAsync();
+        await using (var transaction = await destination.BeginTransactionAsync())
+        {
+            await ExecuteAsync(destination, (SqliteTransaction)transaction, "PRAGMA defer_foreign_keys = ON");
+            Assert.Equal(1, await PortableTableCodec.ImportTableAsync(destination, "data/appuser.jsonl", AsStream(userJson)));
+            Assert.Equal(1, await PortableTableCodec.ImportTableAsync(destination, "data/person.jsonl", AsStream(personJson)));
+            await transaction.CommitAsync();
+        }
+        using var command = destination.CreateCommand();
+        command.CommandText = "SELECT \"Id\", \"CreatedAtUtc\", \"BirthDate_VerifiedAtUtc\" FROM \"Person\"";
+        using var imported = await command.ExecuteReaderAsync();
+        Assert.True(await imported.ReadAsync());
+        Assert.Equal(canonicalId, imported.GetString(0));
+        Assert.Equal(createdAtUtc, imported.GetString(1));
+        Assert.Equal(canonicalVerifiedAtUtc, imported.GetString(2));
+
+        async Task AssertRejectedAsync(string invalidJson)
+        {
+            await using var destination = await OpenAsync();
+            await Assert.ThrowsAsync<InvalidDataException>(() => PortableTableCodec.ImportTableAsync(destination, "data/person.jsonl", AsStream(invalidJson)));
+            using var command = destination.CreateCommand();
+            command.CommandText = "SELECT COUNT(*) FROM \"Person\"";
+            Assert.Equal(0L, Convert.ToInt64(await command.ExecuteScalarAsync()));
+        }
+    }
+
     private static async Task<SqliteConnection> OpenAsync()
     {
         var connection = new SqliteConnection("Data Source=:memory:");
@@ -116,6 +219,28 @@ public sealed class PortableTableCodecTests : IDisposable
     }
 
     private static MemoryStream AsStream(string value) => new(Encoding.UTF8.GetBytes(value), writable: false);
+
+    private static string ReplaceStringProperty(string json, string property, string replacement)
+    {
+        var row = System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
+        Assert.True(row.ContainsKey(property));
+        row[property] = replacement;
+        return row.ToJsonString();
+    }
+
+    private static void AssertNoSecretProperties(System.Text.Json.JsonElement value)
+    {
+        if (value.ValueKind == System.Text.Json.JsonValueKind.Object)
+        {
+            foreach (var property in value.EnumerateObject())
+            {
+                Assert.False(new[] { "CredentialHash", "CredentialProfileVersion", "CredentialUpdatedAtUtc", "FailedAttemptCount", "LockoutUntilUtc", "SecurityVersion" }.Contains(property.Name, StringComparer.OrdinalIgnoreCase));
+                AssertNoSecretProperties(property.Value);
+            }
+        }
+        else if (value.ValueKind == System.Text.Json.JsonValueKind.Array)
+            foreach (var item in value.EnumerateArray()) AssertNoSecretProperties(item);
+    }
 
     private static async Task ExecuteAsync(SqliteConnection connection, SqliteTransaction transaction, string sql)
     {

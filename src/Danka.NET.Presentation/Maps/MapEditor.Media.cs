@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Security.Cryptography;
 using Danka.NET.Application.Assets;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Generated;
@@ -30,7 +31,7 @@ public sealed partial class MapEditor
     private static readonly PropertyChangedEventArgs ArrowEndXChanged = new(nameof(ArrowEndX));
     private static readonly PropertyChangedEventArgs ArrowEndYChanged = new(nameof(ArrowEndY));
 
-    private bool visitorBackgroundViewed;
+    private PendingImageImport? pendingImageImport;
     private MapPoint entrance;
     private MapPoint arrowStart;
     private MapPoint arrowEnd;
@@ -50,7 +51,7 @@ public sealed partial class MapEditor
     public double VisitorBackgroundOffsetX => visitorBackground?.OffsetX ?? 0;
     public double VisitorBackgroundOffsetY => visitorBackground?.OffsetY ?? 0;
     public bool CanApproveVisitorBackground => CanEditDraft && !HasDraft && visitorBackground is not null && visitorBackgroundApprovalId is null
-        && visitorBackgroundViewed && !string.IsNullOrWhiteSpace(VisitorApprovalReason)
+        && !string.IsNullOrWhiteSpace(VisitorApprovalReason)
         && Session.Current is { } user && RolePermissions.Allows(user.Role, Permission.ApproveVisitorBackground);
     public bool CanShowBackgrounds => mapEditorActive && IsEditing && Session.Current is { } user
         && (retainedOwnerId == Guid.Empty || retainedOwnerId == user.UserId);
@@ -79,18 +80,11 @@ public sealed partial class MapEditor
         if (!double.IsFinite(next.Scale) || next.Scale <= 0 || !double.IsFinite(next.OffsetX) || !double.IsFinite(next.OffsetY))
             return GeometryError("背景の倍率は正の有限値にし、位置には有限値を入力してください。");
         if (next == current) return true;
-        if (visitor) { visitorBackground = next; visitorBackgroundApprovalId = null; visitorBackgroundViewed = false; }
+        if (visitor) { visitorBackground = next; visitorBackgroundApprovalId = null; }
         else internalBackground = next;
         ErrorText = string.Empty;
         NotifyBackgroundState();
         return true;
-    }
-
-    public void MarkVisitorBackgroundViewed(Guid assetId)
-    {
-        if (visitorBackground?.AssetId != assetId) return;
-        visitorBackgroundViewed = true;
-        OnPropertyChanged(CanApproveVisitorBackgroundChanged);
     }
 
     public Task LoadBackgroundAsync(Guid? assetId, Func<MapImageData, CancellationToken, Task> render, CancellationToken cancellationToken = default)
@@ -110,10 +104,18 @@ public sealed partial class MapEditor
         if (string.IsNullOrWhiteSpace(reason)) throw new UseCaseException("MAP_APPROVAL_REASON_REQUIRED", "来訪者用背景を承認する理由を入力してください。");
         await RunAsync(Permission.ApproveVisitorBackground, async (lease, token) =>
         {
-            if (!IsEditableDraft() || HasDraft || visitorBackground is null || visitorBackgroundApprovalId is not null || !visitorBackgroundViewed)
+            if (!IsEditableDraft() || HasDraft || visitorBackground is not { } background || visitorBackgroundApprovalId is not null)
                 throw new UseCaseException("MAP_APPROVAL_NOT_READY", "保存済みの下書きで来訪者用背景を確認してから承認してください。");
-            if (!await Interaction.ConfirmAsync("来訪者用背景を承認", "画像を確認し、個人情報の露出がなく、来訪者向けの配置が適切であることを確認して承認します。", token)) return;
-            var result = await Application.SendAsync(new ApproveVisitorBackground(Guid.NewGuid(), revisionId, revision, reason), token);
+            var targetDocumentId = documentId;
+            var targetRevisionId = revisionId;
+            var expectedRevision = revision;
+            using var image = await Application.SendAsync(new GetMapImage(background.AssetId), token);
+            if (!await files.ConfirmVisitorBackgroundAsync(image.PngBytes, token)) return;
+            if (!IsEditableDraft() || HasDraft || documentId != targetDocumentId || revisionId != targetRevisionId || revision != expectedRevision
+                || visitorBackground != background || visitorBackgroundApprovalId is not null)
+                throw new UseCaseException("MAP_APPROVAL_SOURCE_CHANGED", "確認した背景または下書きが変更されています。もう一度確認してください。");
+            Session.EnsureCurrent(lease);
+            var result = await Application.SendAsync(new ApproveVisitorBackground(Guid.NewGuid(), targetRevisionId, expectedRevision, reason), token);
             await ReloadAfterMutationAsync(lease, result, token);
             Apply(lease, () => StatusText = "来訪者用背景を承認しました。");
         }, cancellationToken);
@@ -160,13 +162,31 @@ public sealed partial class MapEditor
         await RunAsync(WritePermission, async (lease, token) =>
         {
             if (!IsEditableDraft()) throw new UseCaseException("MAP_DRAFT_READ_ONLY", "下書きを選択してから背景画像を変更してください。");
-            using var picked = await files.ChooseImageAsync(token);
-            if (picked is null) return;
-            var result = await Application.SendAsync(new ImportMapImage(Guid.NewGuid(), picked.Name,
-                visitor ? AssetKind.VisitorMapImage : AssetKind.InternalMapImage, picked.Bytes), token);
+            var pending = pendingImageImport;
+            if (pending is null)
+            {
+                using var picked = await files.ChooseImageAsync(token);
+                if (picked is null) return;
+                pending = new PendingImageImport(lease.User.UserId, documentId, revisionId, visitor, picked.Name,
+                    visitor ? AssetKind.VisitorMapImage : AssetKind.InternalMapImage, picked.Bytes.ToArray());
+                pendingImageImport = pending;
+                NotifyDraftState();
+            }
+            else if (!MatchesPendingImageImport(pending, lease, visitor))
+                throw new UseCaseException("MAP_IMAGE_IMPORT_PENDING", "前の画像取込結果を復元できる地図を選択してから、同じ背景の取込をもう一度実行してください。");
+
+            if (pending.Result is null)
+                pending.SetResult(await Application.SendAsync(pending.CreateRequest(), token));
+            var result = pending.Result ?? throw new InvalidOperationException("画像の取込結果を確認できません。");
             var scale = Math.Min(CanvasWidth / result.Width, CanvasHeight / result.Height);
             var background = new MapBackgroundInput(result.ImageAssetId, scale, (CanvasWidth - result.Width * scale) / 2, (CanvasHeight - result.Height * scale) / 2);
-            Apply(lease, () => SetBackground(visitor, background));
+            Apply(lease, () =>
+            {
+                if (!MatchesPendingImageImport(pending, lease, visitor))
+                    throw new UseCaseException("MAP_IMAGE_IMPORT_SOURCE_CHANGED", "画像を選択した下書きが変更されています。取込結果を適用できません。");
+                SetBackground(visitor, background);
+                ClearPendingImageImport();
+            });
         }, cancellationToken);
     }
 
@@ -183,7 +203,6 @@ public sealed partial class MapEditor
         {
             visitorBackground = background;
             visitorBackgroundApprovalId = null;
-            visitorBackgroundViewed = false;
         }
         else internalBackground = background;
         ErrorText = string.Empty;
@@ -192,6 +211,15 @@ public sealed partial class MapEditor
 
     private bool IsEditableDraft() => IsEditing && SelectedVersion is { Status: MapRevisionStatus.Draft };
     private bool IsCurrentPublishedSelection() => SelectedDocument?.PublishedRevisionId == SelectedVersion?.Id && SelectedVersion?.Status == MapRevisionStatus.Published;
+
+    private bool MatchesPendingImageImport(PendingImageImport pending, SessionLease lease, bool visitor) => pending.OwnerId == lease.User.UserId
+        && pending.DocumentId == documentId && pending.RevisionId == revisionId && pending.Visitor == visitor && IsEditableDraft();
+
+    private void ClearPendingImageImport()
+    {
+        pendingImageImport?.Dispose();
+        pendingImageImport = null;
+    }
 
     private void NotifyBackgroundState()
     {
@@ -213,5 +241,36 @@ public sealed partial class MapEditor
         OnPropertyChanged(CanApproveVisitorBackgroundChanged);
         OnPropertyChanged(CanExportVisitorGuideChanged);
         OnPropertyChanged(CanShowBackgroundsChanged);
+    }
+
+    private sealed class PendingImageImport(Guid ownerId, Guid documentId, Guid revisionId, bool visitor, string fileName, AssetKind kind, byte[] bytes) : IDisposable
+    {
+        public Guid OwnerId { get; } = ownerId;
+        public Guid DocumentId { get; } = documentId;
+        public Guid RevisionId { get; } = revisionId;
+        public bool Visitor { get; } = visitor;
+        public Guid OperationId { get; } = Guid.NewGuid();
+        public string FileName { get; private set; } = fileName;
+        public AssetKind Kind { get; } = kind;
+        public byte[]? Bytes { get; private set; } = bytes;
+        public ImageImportResult? Result { get; private set; }
+
+        public ImportMapImage CreateRequest() => new(OperationId, FileName, Kind, Bytes ?? throw new InvalidOperationException("画像の取込結果を再試行できません。"));
+
+        public void SetResult(ImageImportResult result)
+        {
+            Result = result;
+            if (Bytes is { } value) CryptographicOperations.ZeroMemory(value);
+            Bytes = null;
+            FileName = string.Empty;
+        }
+
+        public void Dispose()
+        {
+            if (Bytes is { } value) CryptographicOperations.ZeroMemory(value);
+            Bytes = null;
+            FileName = string.Empty;
+            Result = null;
+        }
     }
 }

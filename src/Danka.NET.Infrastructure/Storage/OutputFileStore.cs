@@ -49,13 +49,31 @@ public sealed class OutputFileStore : IOutputFileStore
     private static UseCaseException Invalid() => new("OUTPUT_PATH_INVALID", "出力先のフォルダーを確認してください。");
     private static UseCaseException Exists() => new("OUTPUT_EXISTS", "同じ名前のファイルがあります。別の名前を選んでください。");
 
+    internal static FileStream OpenForVerifiedDeletion(string path)
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Danka.NET output staging requires Windows.");
+        var handle = CreateFileW(ToNativePath(path), 0x80010000, FileShare.Read, IntPtr.Zero, 3, 0x4A200080, IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            var error = Marshal.GetLastWin32Error(); handle.Dispose();
+            throw OpenRetentionFailure(error);
+        }
+        try
+        {
+            if (!GetFileInformationByHandle(handle, out var information) ||
+                (information.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+                throw new InvalidDataException("Invalid backup file.");
+            return new FileStream(handle, FileAccess.Read, 65536, isAsync: true);
+        }
+        catch { handle.Dispose(); throw; }
+    }
+
     private static FileStream CreateTemporary(string path)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Danka.NET output staging requires Windows.");
-        var nativePath = path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path : path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
         // Keep DELETE access until completion. Every later reader must share deletion, so it cannot strand a rejected output.
         // FILE_FLAG_DELETE_ON_CLOSE is deliberately absent: it cannot be cleared for a successful promotion.
-        var handle = CreateFileW(nativePath, 0xC0010000, FileShare.Read | FileShare.Delete, IntPtr.Zero, 1, 0xC0000080, IntPtr.Zero);
+        var handle = CreateFileW(ToNativePath(path), 0xC0010000, FileShare.Read | FileShare.Delete, IntPtr.Zero, 1, 0xC0000080, IntPtr.Zero);
         if (handle.IsInvalid)
         {
             var error = Marshal.GetLastWin32Error(); handle.Dispose();
@@ -65,7 +83,7 @@ public sealed class OutputFileStore : IOutputFileStore
         catch { try { DeleteOwned(handle); } finally { handle.Dispose(); } throw; }
     }
 
-    private static void DeleteOwned(SafeFileHandle handle)
+    internal static void DeleteOwned(SafeFileHandle handle)
     {
         byte delete = 1; // FILE_DISPOSITION_INFO contains a one-byte BOOLEAN.
         if (!SetFileInformationByHandle(handle, 4, ref delete, 1))
@@ -76,18 +94,49 @@ public sealed class OutputFileStore : IOutputFileStore
     private static extern SafeFileHandle CreateFileW(string fileName, uint desiredAccess, FileShare shareMode, IntPtr securityAttributes, uint creationDisposition, uint flagsAndAttributes, IntPtr template);
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInformation information);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetFileInformationByHandle(SafeFileHandle handle, int informationClass, ref byte information, uint size);
+
+    private static string ToNativePath(string path) => path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path :
+        path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
+
+    private static Exception OpenRetentionFailure(int error) => error switch
+    {
+        2 => new FileNotFoundException("The backup file was not found."),
+        3 => new DirectoryNotFoundException("The backup directory was not found."),
+        _ => new IOException("The backup file could not be opened for retention.", new Win32Exception(error))
+    };
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileInformation
+    {
+        public FileAttributes Attributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME CreationTime;
+        public System.Runtime.InteropServices.ComTypes.FILETIME LastAccessTime;
+        public System.Runtime.InteropServices.ComTypes.FILETIME LastWriteTime;
+        public uint VolumeSerialNumber;
+        public uint FileSizeHigh;
+        public uint FileSizeLow;
+        public uint NumberOfLinks;
+        public uint FileIndexHigh;
+        public uint FileIndexLow;
+    }
 
     private sealed class StagedOutput(string target, string temporary, string directory, FileStream stream) : IStagedOutputFile
     {
         private bool finished;
-        public void Complete()
+        public void Complete() => Complete(static () => { });
+        public void Complete(Action persist)
         {
+            ArgumentNullException.ThrowIfNull(persist);
             ObjectDisposedException.ThrowIf(finished, this);
             EnsureDirectory(directory);
             if (Path.Exists(target)) throw Exists();
             if ((File.GetAttributes(temporary) & FileAttributes.ReparsePoint) != 0) throw Invalid();
             File.Move(temporary, target, overwrite: false);
+            persist();
             finished = true;
         }
         public async ValueTask DisposeAsync()

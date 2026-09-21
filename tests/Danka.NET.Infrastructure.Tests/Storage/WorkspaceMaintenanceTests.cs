@@ -1,0 +1,199 @@
+using Danka.NET.Application.Common;
+using Danka.NET.Application.Security;
+using Danka.NET.Application.Storage;
+using Danka.NET.Domain.Records;
+using Danka.NET.Infrastructure.Security;
+using Danka.NET.Infrastructure.Storage;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Time.Testing;
+
+namespace Danka.NET.Infrastructure.Tests.Storage;
+
+public sealed class WorkspaceMaintenanceTests
+{
+    [Fact, Trait("Acceptance", "T-SAFE-06")]
+    public async Task HistoryPersistenceFailureRollsBackOnlyTheNewOutput()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ConfigureAsync();
+        Assert.Equal(AutomaticBackupState.Succeeded, (await fixture.Service.RunDueBackupAsync(MaintenanceTrigger.Startup)).State);
+        var previous = Assert.Single(Directory.GetFiles(fixture.Output, "*.dankabackup"));
+        var bytes = await File.ReadAllBytesAsync(previous);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+        fixture.Writer.FailPersistence = true;
+        Assert.Equal(AutomaticBackupState.Failed, (await fixture.Service.RunDueBackupAsync(MaintenanceTrigger.Scheduled)).State);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(previous));
+        Assert.Single(Directory.GetFiles(fixture.Output, "*.dankabackup"));
+        var manual = Path.Combine(fixture.Output, "manual-failed.dankabackup");
+        await Assert.ThrowsAsync<IOException>(() => fixture.Service.BackupAsync(manual).AsTask());
+        Assert.False(File.Exists(manual));
+        Assert.Empty(Directory.GetFiles(fixture.Output, ".danka-output-*"));
+    }
+
+    [Fact, Trait("Acceptance", "T-AUTH-08"), Trait("Acceptance", "T-SAFE-05"), Trait("Acceptance", "T-SAFE-07")]
+    public async Task AutomaticBackupRunsWhileLockedAndAsViewerWithoutChangingContentSequence()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        Assert.Equal(AutomaticBackupState.NotConfigured, (await fixture.Service.RunDueBackupAsync(MaintenanceTrigger.Startup)).State);
+        await fixture.ConfigureAsync();
+        var sequence = await fixture.SequenceAsync();
+        fixture.Session.Lock();
+        var first = await fixture.Service.RunDueBackupAsync(MaintenanceTrigger.Startup);
+        Assert.Equal(AutomaticBackupState.Succeeded, first.State); Assert.Null(first.ErrorCode);
+        Assert.Single(Directory.GetFiles(fixture.Output, "*.dankabackup"));
+        Assert.Equal(AutomaticBackupState.NotDue, (await fixture.Service.RunDueBackupAsync(MaintenanceTrigger.Scheduled)).State);
+        Assert.Equal(sequence, await fixture.SequenceAsync());
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+        await fixture.Session.SignInAsync("viewer", Fixture.Password);
+        var viewerSequence = await fixture.SequenceAsync();
+        await Assert.ThrowsAsync<UseCaseException>(() => fixture.Service.BackupAsync(Path.Combine(fixture.Output, "manual.dankabackup")).AsTask());
+        var second = await fixture.Service.RunDueBackupAsync(MaintenanceTrigger.Scheduled);
+        Assert.Equal(AutomaticBackupState.Succeeded, second.State); Assert.Null(second.ErrorCode);
+        Assert.Single(Directory.GetFiles(fixture.Output, "*.dankabackup"));
+        Assert.Equal(viewerSequence, await fixture.SequenceAsync());
+        await using var transaction = await fixture.Manager.BeginAsync(default);
+        var runs = await transaction.Protection.ListRecentRunsAsync(50, default);
+        Assert.Equal(2, runs.Count);
+        Assert.All(runs, run => { Assert.Equal(MaintenanceStatus.Succeeded, run.Status); Assert.Equal(run.TriggerKind == MaintenanceTrigger.Startup ? sequence : viewerSequence, run.SnapshotSequence); });
+        Assert.Single(runs, run => run.OutputReference is null);
+        await fixture.Manager.UseWorkspaceAsync(async (workspace, token) =>
+        {
+            await using var db = workspace.Database.OpenContext();
+            var audits = await db.Set<AuditEvent>().Where(row => row.Action.StartsWith("Maintenance.")).ToArrayAsync(token);
+            Assert.NotEmpty(audits); Assert.All(audits, row => { Assert.Equal(ActorKind.System, row.ActorKind); Assert.Null(row.ActorUserId); });
+            return true;
+        }, default);
+    }
+
+    [Fact, Trait("Acceptance", "T-SAFE-05"), Trait("Acceptance", "T-SAFE-06")]
+    public async Task FailedAutomaticWritePreservesTheLastBackupAndWaitsBeforeRetry()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ConfigureAsync();
+        Assert.Equal(AutomaticBackupState.Succeeded, (await fixture.Service.RunDueBackupAsync(MaintenanceTrigger.Startup)).State);
+        var old = Assert.Single(Directory.GetFiles(fixture.Output, "*.dankabackup"));
+        var before = await File.ReadAllBytesAsync(old);
+        var sequence = await fixture.SequenceAsync();
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+        fixture.Writer.Fail = true;
+        var failed = await fixture.Service.RunDueBackupAsync(MaintenanceTrigger.Scheduled);
+        Assert.Equal(AutomaticBackupState.Failed, failed.State); Assert.NotNull(failed.LastSuccessfulAtUtc);
+        Assert.Equal(before, await File.ReadAllBytesAsync(old));
+        Assert.Single(Directory.GetFiles(fixture.Output, "*.dankabackup"));
+        var calls = fixture.Writer.BackupCalls;
+        var waiting = await fixture.Service.RunDueBackupAsync(MaintenanceTrigger.Scheduled);
+        Assert.Equal(AutomaticBackupState.NotDue, waiting.State); Assert.NotNull(waiting.ErrorCode);
+        Assert.Equal(calls, fixture.Writer.BackupCalls);
+        Assert.Equal(sequence, await fixture.SequenceAsync());
+        await using (var transaction = await fixture.Manager.BeginAsync(default))
+            Assert.Equal(MaintenanceStatus.Failed, (await transaction.Protection.GetLatestRunAsync(MaintenanceKind.Backup, null, true, default))!.Status);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1)); fixture.Writer.Fail = false;
+        Assert.Equal(AutomaticBackupState.Succeeded, (await fixture.Service.RunDueBackupAsync(MaintenanceTrigger.Scheduled)).State);
+        Assert.False(File.Exists(old)); Assert.Single(Directory.GetFiles(fixture.Output, "*.dankabackup"));
+    }
+
+    [Fact]
+    public async Task MaintenanceCommitCannotPersistASettingsChangeOrItsAudit()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var sequence = await fixture.SequenceAsync();
+        await using (var transaction = await fixture.Manager.BeginAsync(default))
+        {
+            var settings = await transaction.Protection.GetSettingsAsync(default);
+            settings.BackupIntervalMinutes = 2;
+            Assert.Throws<InvalidOperationException>(() => transaction.CommitMaintenance([new AuditEvent
+            {
+                Id = Guid.NewGuid(), OperationId = Guid.NewGuid(), ActorKind = ActorKind.System, OccurredAtUtc = fixture.Clock.GetUtcNow(),
+                EntityType = nameof(ProtectionSettings), EntityId = settings.Id, Action = "FixtureInvalidCommit", BeforeAfterJson = "{}"
+            }], default));
+        }
+        await using (var transaction = await fixture.Manager.BeginAsync(default))
+            Assert.Equal(60, (await transaction.Protection.GetSettingsAsync(default)).BackupIntervalMinutes);
+        Assert.Equal(sequence, await fixture.SequenceAsync());
+        await fixture.Manager.UseWorkspaceAsync(async (workspace, token) =>
+        {
+            await using var db = workspace.Database.OpenContext();
+            Assert.False(await db.Set<AuditEvent>().AnyAsync(row => row.Action == "FixtureInvalidCommit", token));
+            return true;
+        }, default);
+    }
+
+    private sealed class FaultWriter(IWorkspaceArchiveWriter inner) : IWorkspaceArchiveWriter
+    {
+        internal bool Fail, FailPersistence;
+        internal int BackupCalls;
+        public async ValueTask<IStagedWorkspaceArchive> StageBackupAsync(string destination, CancellationToken token)
+        {
+            BackupCalls++;
+            if (Fail) throw new IOException("fixture-storage-unavailable");
+            var staged = await inner.StageBackupAsync(destination, token);
+            return FailPersistence ? new FailingPersistence(staged) : staged;
+        }
+        public ValueTask<IStagedWorkspaceArchive> StagePortableAsync(string destination, string code, CancellationToken token) => inner.StagePortableAsync(destination, code, token);
+        public ValueTask<BackupRetentionResult> PruneAutomaticBackupsAsync(string directory, Guid newestRunId, IReadOnlyList<MaintenanceRunDetails> completedRuns,
+            int retainedCount, CancellationToken token) => inner.PruneAutomaticBackupsAsync(directory, newestRunId, completedRuns, retainedCount, token);
+    }
+
+    private sealed class FailingPersistence(IStagedWorkspaceArchive inner) : IStagedWorkspaceArchive
+    {
+        public WorkspaceArchiveResult Result => inner.Result;
+        public void Complete() => inner.Complete();
+        public void Complete(Action persist) => inner.Complete(() => throw new IOException("fixture-history-persistence-failure"));
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
+    }
+
+    private sealed class Fixture : IAsyncDisposable
+    {
+        internal const string Password = "Maintenance-Fixture-Only!";
+        private readonly string root = Path.Combine(Path.GetTempPath(), "Danka.NET.Maintenance", Guid.NewGuid().ToString("N"));
+        internal string Output => Path.Combine(root, "backups");
+        internal FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 9, 21, 0, 0, 0, TimeSpan.Zero));
+        internal LocalWorkspaceManager Manager { get; }
+        internal AuthenticationSession Session { get; }
+        internal FaultWriter Writer { get; }
+        internal WorkspaceProtectionService Service { get; }
+        private Fixture()
+        {
+            var passwords = new PasswordCredentials();
+            Manager = new(new WorkspaceBootstrap(passwords, Clock), passwords, Clock);
+            Session = new(Manager, Clock);
+            Writer = new(new WorkspaceArchiveWriter(Manager, Clock));
+            Service = new(Manager, Session, Writer, Manager, Clock);
+        }
+        internal static async Task<Fixture> CreateAsync()
+        {
+            var result = new Fixture();
+            try
+            {
+                var data = Path.Combine(result.root, "workspace"); Directory.CreateDirectory(data); Directory.CreateDirectory(result.Output);
+                await result.Manager.CreateAsync(data, new("架空保全寺", true, "admin", "管理者", Password));
+                await result.Manager.UseWorkspaceAsync(async (workspace, token) =>
+                {
+                    await using var db = workspace.Database.OpenContext();
+                    var viewer = new AppUser { Id = Guid.NewGuid(), LoginName = "viewer", NormalizedLoginName = "VIEWER", DisplayNameRaw = "閲覧者", Role = UserRole.Viewer, Status = UserStatus.Active, CredentialUpdatedAtUtc = result.Clock.GetUtcNow() };
+                    viewer.CredentialHash = new PasswordCredentials().Hash(viewer, Password); db.Add(viewer);
+                    (await db.Set<DatasetMetadata>().SingleAsync(token)).ContentChangeSequence++;
+                    await db.SaveChangesAsync(token); return true;
+                }, default);
+                await result.Session.SignInAsync("admin", Password);
+                return result;
+            }
+            catch { await result.DisposeAsync(); throw; }
+        }
+        internal async Task ConfigureAsync()
+        {
+            var current = (await Service.GetOverviewAsync()).Configuration;
+            await Service.SaveConfigurationAsync(new(Guid.NewGuid(), current.Revision, Output, 1, 1, "試験用の保全設定"));
+        }
+        internal async Task<long> SequenceAsync()
+        {
+            await using var transaction = await Manager.BeginAsync(default);
+            return transaction.ContentChangeSequence;
+        }
+        public async ValueTask DisposeAsync()
+        {
+            Session.Dispose(); await Manager.DisposeAsync();
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+}

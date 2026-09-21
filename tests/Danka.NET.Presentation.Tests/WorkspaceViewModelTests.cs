@@ -561,6 +561,45 @@ public sealed class WorkspaceViewModelTests
         finally { if (File.Exists(archive)) File.Delete(archive); }
     }
 
+    [Fact]
+    public async Task ProtectionSettingsPreserveUncertainSaveAndDraftAcrossLockWithoutExposingItToAnotherUser()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var vm = fixture.ViewModel;
+        await vm.OpenWorkspaceCommand.ExecuteAsync(); await fixture.SignInAsync("admin");
+        var tab = vm.Tabs.Single(value => value.Editor is ProtectionEditor);
+        Assert.True(await vm.SelectTabAsync(tab));
+        var protection = (ProtectionEditor)tab.Editor!;
+        Assert.Equal(10, protection.AutomaticBackupRetainedCount);
+        protection.AutomaticBackupIntervalMinutes = 5; protection.ProtectionConfigurationReason = "架空の設定変更";
+        fixture.Transactions.FailOnCall = fixture.Transactions.Calls + 2;
+        await Assert.ThrowsAsync<IOException>(() => protection.SaveProtectionConfigurationCommand.ExecuteAsync());
+        Assert.True(protection.HasPendingProtectionConfiguration); Assert.True(protection.HasDraft);
+        var operationId = fixture.Transactions.CommittedReceipts.Last().OperationId;
+        fixture.Transactions.ExpireOnCall = fixture.Transactions.Calls + 1;
+        await Assert.ThrowsAsync<UseCaseException>(() => protection.SaveProtectionConfigurationCommand.ExecuteAsync());
+        Assert.True(protection.HasPendingProtectionConfiguration);
+        await protection.SaveProtectionConfigurationCommand.ExecuteAsync();
+        Assert.False(protection.HasPendingProtectionConfiguration); Assert.False(protection.HasDraft);
+        Assert.Single(fixture.Transactions.CommittedReceipts, receipt => receipt.OperationId == operationId);
+        Assert.Equal(5, protection.AutomaticBackupIntervalMinutes);
+
+        protection.AutomaticBackupIntervalMinutes = 2; protection.ProtectionConfigurationReason = "未保存設定";
+        await vm.LockCommand.ExecuteAsync(); Assert.True(protection.HasDraft); Assert.False(protection.IsMaintenanceAdministrator);
+        await fixture.SignInAsync("admin"); Assert.True(await vm.SelectTabAsync(tab));
+        Assert.Equal(2, protection.AutomaticBackupIntervalMinutes);
+        fixture.Interaction.Unsaved = UnsavedDecision.Cancel;
+        Assert.False(await vm.SelectTabAsync(vm.Tabs[0]));
+        fixture.Interaction.Unsaved = UnsavedDecision.Discard;
+        Assert.True(await vm.SelectTabAsync(vm.Tabs[0]));
+        await vm.LockCommand.ExecuteAsync(); await fixture.SignInAsync("editor");
+        Assert.True(await vm.SelectTabAsync(tab));
+        Assert.False(protection.CanManageSettings); Assert.Empty(protection.AutomaticBackupDirectory); Assert.Empty(protection.MaintenanceRuns);
+        var calls = fixture.Transactions.Calls;
+        await protection.RefreshCommand.ExecuteAsync();
+        Assert.Equal(calls, fixture.Transactions.Calls);
+    }
+
     private static async Task<MapEditor> CreateMapAsync(UiFixture fixture)
     {
         var vm = fixture.ViewModel;
@@ -658,11 +697,14 @@ public sealed class WorkspaceViewModelTests
         private sealed class TrackingTransaction(IWorkspaceTransaction inner, FailingTransactions owner, AuthenticationSession? expireAfterCommit) : IWorkspaceTransaction
         {
             public long ContentChangeSequence => inner.ContentChangeSequence;
+            public Guid DatasetId => inner.DatasetId;
             public IHouseholdRepository Households => inner.Households;
             public IPeopleRepository People => inner.People;
             public Danka.NET.Application.Memorial.IMemorialRepository Memorials => inner.Memorials;
             public Danka.NET.Application.Burial.IBurialRepository Burials => inner.Burials;
             public Danka.NET.Application.Maps.IMapRepository Maps => inner.Maps;
+            public IProtectionRepository Protection => inner.Protection;
+            public void CommitMaintenance(IReadOnlyList<AuditEvent> audits, CancellationToken cancellationToken) => inner.CommitMaintenance(audits, cancellationToken);
             public ValueTask<UserAccess?> ReadUserAccessAsync(Guid userId, CancellationToken cancellationToken) => inner.ReadUserAccessAsync(userId, cancellationToken);
             public async ValueTask<OperationReceipt?> FindReceiptAsync(Guid operationId, CancellationToken cancellationToken)
             {

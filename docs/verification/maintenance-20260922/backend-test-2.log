@@ -1,0 +1,17 @@
+[rtk] /!\ No hook installed — run `rtk init -g` for automatic token savings
+Failed Tests:
+  Danka.NET.Infrastructure.Tests.Storage.WorkspaceMaintenanceTests.AutomaticBackupRunsWhileLockedAndAsViewerWithoutChangingContentSequence
+    Error Message:
+    Assert.Equal() Failure: Values differ
+    Expected: 4
+    Actual:   5
+    Stack Trace:
+    at Danka.NET.Infrastructure.Tests.Storage.WorkspaceMaintenanceTests.AutomaticBackupRunsWhileLockedAndAsViewerWithoutChangingContentSequence() in D:\gitroot\danka.net\tests\Danka.NET.Infrastructure.Tests\Storage\WorkspaceMaintenanceTests.cs:line 32
+    at Danka.NET.Infrastructure.Tests.Storage.WorkspaceMaintenanceTests.AutomaticBackupRunsWhileLockedAndAsViewerWithoutChangingContentSequence() in D:\gitroot\danka.net\tests\Danka.NET.Infrastructure.Tests\Storage\WorkspaceMaintenanceTests.cs:line 38
+    --- End of stack trace from previous location ---
+    Results File: D:\gitroot\danka.net\artifacts\fleet-mvp\temp\rtk_dotnet_testresults_1a0c47d6dc99c381\h_tky_MY_OMNI_2026-09-22_00_02_35_net10.0.trx
+    
+
+
+fail dotnet test: 9 passed, 1 failed, 0 skipped, 0 warnings in 1 projects (10.7 s)
+RTK command failed with exit code 1. If diagnostics are insufficient, run the same skill command once with -Raw.

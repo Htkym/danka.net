@@ -13,11 +13,13 @@ internal sealed class SqliteWorkspaceTransaction(DankaDbContext db, IDbContextTr
 {
     private bool committed;
     public long ContentChangeSequence => metadata.ContentChangeSequence;
+    public Guid DatasetId => metadata.DatasetId;
     public IHouseholdRepository Households { get; } = new SqliteHouseholdRepository(db);
     public IPeopleRepository People { get; } = new SqlitePeopleRepository(db);
     public Danka.NET.Application.Memorial.IMemorialRepository Memorials { get; } = new SqliteMemorialRepository(db);
     public Danka.NET.Application.Burial.IBurialRepository Burials { get; } = new SqliteBurialRepository(db);
     public Danka.NET.Application.Maps.IMapRepository Maps { get; } = new SqliteMapRepository(db);
+    public IProtectionRepository Protection { get; } = new SqliteProtectionRepository(db);
 
     public async ValueTask<UserAccess?> ReadUserAccessAsync(Guid userId, CancellationToken cancellationToken) =>
         await db.Set<AppUser>().AsNoTracking().Where(value => value.Id == userId)
@@ -55,5 +57,23 @@ internal sealed class SqliteWorkspaceTransaction(DankaDbContext db, IDbContextTr
     {
         try { await transaction.DisposeAsync().ConfigureAwait(false); }
         finally { await db.DisposeAsync().ConfigureAwait(false); }
+    }
+
+    public void CommitMaintenance(IReadOnlyList<AuditEvent> audits, CancellationToken cancellationToken)
+    {
+        if (committed || audits.Count == 0) throw new InvalidOperationException("An active audited maintenance transaction is required.");
+        cancellationToken.ThrowIfCancellationRequested();
+        db.AddRange(audits);
+        db.ChangeTracker.DetectChanges();
+        foreach (var entry in db.ChangeTracker.Entries().Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
+        {
+            if (entry.Entity is MaintenanceRun && entry.State is EntityState.Added or EntityState.Modified) continue;
+            if (entry.Entity is AuditEvent && entry.State == EntityState.Added) continue;
+            throw new InvalidOperationException("Maintenance cannot modify business records or existing audit events.");
+        }
+        db.SaveChanges();
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
+        committed = true;
     }
 }

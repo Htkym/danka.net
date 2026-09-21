@@ -8,12 +8,16 @@ namespace Danka.NET.Application.Storage;
 public interface IWorkspaceTransaction : IAsyncDisposable
 {
     long ContentChangeSequence { get; }
+    Guid DatasetId { get; }
     IHouseholdRepository Households { get; }
     IPeopleRepository People { get; }
     Danka.NET.Application.Memorial.IMemorialRepository Memorials { get; }
     Danka.NET.Application.Burial.IBurialRepository Burials { get; }
     Danka.NET.Application.Maps.IMapRepository Maps { get; }
+    IProtectionRepository Protection { get; }
     ValueTask<UserAccess?> ReadUserAccessAsync(Guid userId, CancellationToken cancellationToken);
     ValueTask<OperationReceipt?> FindReceiptAsync(Guid operationId, CancellationToken cancellationToken);
     void Commit(OperationReceipt receipt, IReadOnlyList<AuditEvent> audits, CancellationToken cancellationToken);
+    /// <summary>Commits maintenance records and audits only, without advancing the business content sequence.</summary>
+    void CommitMaintenance(IReadOnlyList<AuditEvent> audits, CancellationToken cancellationToken);
 }

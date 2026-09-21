@@ -1,9 +1,16 @@
 # Danka.NET v0.1 MVP 再開メモ
 
-2026-09-21更新。b61473cの停止後に継続指示を受け、get_goalのactiveを確認して再開した。ゴールはv0.1 MVP全体で、未完了。以下の停止記録は過去時点の証跡である。
+2026-09-22更新。b61473cの停止後に継続指示を受け、get_goalのactiveを確認して再開した。ゴールはv0.1 MVP全体で、未完了。以下の停止記録は過去時点の証跡である。
 
 ## 現在の作業
 
+保全追加を実装し、検証済みソースをcommitする段階。基準HEADはa37cac02dfdc2c52e204ac40fe7644411e4d7563。最新commitはgit logで確認する。MaintenanceRun/専用commit、設定と監査、稼働中の自動バックアップ、保持件数整理、管理者の設定・履歴画面、復旧自身の成功履歴を統合した。保持は件数1..1000（初期10）、日数無期限、間隔1..1440分（初期60）。ゴールはactiveで、MVP全体は未完了。
+
+Fleet run maintenance-20260922。子のUI/retentionを回収し、Rootが既定値10、同じ要求の再試行、出力確定後の履歴失敗時回収、欠落した保持世代で旧正常copyを消さない処理を修正。worker版を再コピーしない。review rev1 Medium1とrev2 Medium1を修正し、rev3指摘なし。nativeで検出したScoped Zendiatorのroot解決をMainWindow専用AsyncScopeへ修正し、rev4の限定レビューは指摘なし（SHA E7553E5AC6D2F9E0A68EF57BCF833C24A3110EC184252E82EBFEE6C432E77EA2）。固定source manifestはservice-review-input-4.json、SHADCFAADDF32AA0B462D9196A57973E84180B1245D4BD30C2DAFC3301AAEDB0BBD。
+
+検証はmaintenance4+writer2の6件、retention4件、設定/既存archive UI2件が成功・警告0。復旧往復2件はbackend-test-2で成功（同runの別fixtureに誤assert1件があり後続で修正）。native-run-2のRelease x64 buildは0errors/0warnings。PID48492で既存の架空保存先を開き、ログイン前の自動backup、設定1分/保持1の再読込、lock中の次回backup、保持1世代、正常終了exit0を確認。履歴の行内容はUI単体試験で検証し、native screenshotでは設定と履歴見出しまで。旧native PID5168はDI不具合により監視/終了が失敗し、所有pathを確認して停止した。PID48492/5168とも現在終了済み。
+
+証跡の作業場所はartifacts/fleet-mvp/maintenance-20260922。docs/verification/maintenance-20260922に選択したログ・レビュー・画像を保存する。concept10原本はhash変更0・未追跡を確認済み。次はこの保全追加をcommit/push。次の準備としてmap担当へhousehold-settings-scope、portable担当へsearch-map-navigation-scopeをread-onlyで依頼中（admin-ledger-20260922、出力は同名artifacts配下）。Rootが契約を固定するまで実装を始めない。続いて世帯の地区/区分/代表者、基本設定、利用者/役割/停止/パスワード、監査UI、関連検索から公開図、主要導線の最小通し受入を進める。終了時の実行中長時間backupや媒体故障・実電源断は今回未実測。全MVPを完成扱いにしない。
 通常復旧・保全UIと外部worktree整理をfebbc042ba46f3809088f8d5a05faf40ff55563fでpush済み。続いてT-SAFE-13のjournal/owner/完了印、起動時再検証、portable新回復コードの公開前確認を実装・検証した。このメモを含む最新commitはgit logで確認する。goalはactive、MVP全体は未完了。過去の一回だけの停止指示を理由に再度pauseしない。
 
 最新証跡はdocs/verification/restore-journal-20260921。既存restore8件、修正境界5件+1件、UI4件+取消2件、3段階×fresh/replacementの実process Kill→別process Open6件が成功。最終WinUI buildは8projects/0errors/0warnings。process probe2のresultsはartifacts/fleet-mvp/restore-crash-probe/runs/6b84d628d27e4ba5871435572b0679c7/results.json。実電源断/媒体故障と新しいnative dialog操作は未実測。review rev1 High1/Medium1、rev2 Medium1を修正し、rev3は指摘なし（SHAB3563E04ED24D8AF710D92C30E9F539D18590514596B55BC757C917A18497D90）。fixed14filesのreview後hash変更0。RootはUIのdispatcher待ち取消と開始済みdialog追跡も修正しているので、worker版を再コピーしない。

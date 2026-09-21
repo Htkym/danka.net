@@ -24,7 +24,7 @@
 | T-AUTH-05 | UI＋Application | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-AUTH-06 | Application＋出力統合 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-AUTH-07 | 保護構成確認 | 未実施 | 未実施 | 未登録 |
-| T-AUTH-08 | 自動保存統合 | 未実施 | 未実施 | 未登録 |
+| T-AUTH-08 | 自動保存統合 | System実行、閲覧者権限分離、保存済み連番を限定検証 | 架空保存先でログイン前/lock中の自動保存を確認 | docs/verification/maintenance-20260922 |
 | T-LED-01 | Domain＋DB＋UI | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-LED-02 | 検索統合 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-LED-03 | 文字往復＋目視 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
@@ -76,9 +76,9 @@
 | T-SAFE-02 | ログ検査 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-SAFE-03 | DB＋素材障害注入 | 未実施 | 未実施 | 未登録 |
 | T-SAFE-04 | バックアップ統合 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
-| T-SAFE-05 | 自動保存統合 | 未実施 | 未実施 | 未登録 |
-| T-SAFE-06 | 媒体・容量障害注入 | 未実施 | 未実施 | 未登録 |
-| T-SAFE-07 | 保存世代統合 | 未実施 | 未実施 | 未登録 |
+| T-SAFE-05 | 自動保存統合 | 設定間隔・未設定・失敗再試行・履歴の限定検証 | 稼働中の自動保存と通常終了を確認、媒体未接続の実機試験は未実施 | docs/verification/maintenance-20260922 |
+| T-SAFE-06 | 媒体・容量障害注入 | 保存/履歴失敗時の新規出力回収、旧成功保持を限定検証 | 実媒体切断/容量枯渇は未実施 | docs/verification/maintenance-20260922 |
+| T-SAFE-07 | 保存世代統合 | 認証後整理、保持対象欠落、取消/部分失敗の4件成功 | 架空保存先で保持1世代を確認 | docs/verification/maintenance-20260922 |
 | T-SAFE-08 | 可搬形式統合 | 未実施 | 未実施 | 未登録 |
 | T-SAFE-09 | 可搬再構成 | 未実施 | 未実施 | 未登録 |
 | T-SAFE-10 | Windows別PC復旧 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |

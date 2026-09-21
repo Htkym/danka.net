@@ -25,6 +25,7 @@ public sealed partial class WorkspaceBootstrap
         var login = SqliteAuthenticationGateway.NormalizeLogin(setup.AdministratorLogin);
         // Validate and hash before creating a generation; the selected historical user ID is retained below.
         var passwordHash = passwords.Hash(new AppUser(), setup.AdministratorPassword);
+        var restoreStartedAt = clock.GetUtcNow();
         var root = ValidateDirectory(directory);
         var generations = Path.Combine(root, "generations");
         FileStream? ownership = AcquireLock(root);
@@ -81,7 +82,7 @@ public sealed partial class WorkspaceBootstrap
             var manifest = await ReadArchiveGenerationAsync(input, header, archiveKey, staging, keys, cancellationToken).ConfigureAwait(false);
             var database = new EncryptedDatasetDatabase(Path.Combine(staging, "dataset.db"), keys, clock);
             await ValidateRestoredGenerationAsync(database, staging, keys, header, manifest, cancellationToken).ConfigureAwait(false);
-            await ResetRecoveryAdministratorAsync(database, keys.KeyId, login, passwordHash, setup.Reason, header, manifest, cancellationToken).ConfigureAwait(false);
+            await ResetRecoveryAdministratorAsync(database, keys.KeyId, login, passwordHash, setup.Reason, header, manifest, restoreStartedAt, cancellationToken).ConfigureAwait(false);
             await ValidateDatabaseAsync(database, keys.KeyId, cancellationToken).ConfigureAwait(false);
             bool demo;
             await using (var db = database.OpenContext())
@@ -166,7 +167,7 @@ public sealed partial class WorkspaceBootstrap
     }
 
     private async Task ResetRecoveryAdministratorAsync(EncryptedDatasetDatabase database, Guid keyId, string login, string hash,
-        string reason, ArchiveHeader header, ArchiveDatasetManifest manifest, CancellationToken token)
+        string reason, ArchiveHeader header, ArchiveDatasetManifest manifest, DateTimeOffset startedAt, CancellationToken token)
     {
         await using var db = database.OpenContext();
         await using var transaction = await db.Database.BeginTransactionAsync(token).ConfigureAwait(false);
@@ -181,11 +182,18 @@ public sealed partial class WorkspaceBootstrap
         { run.Status = MaintenanceStatus.Interrupted; run.FinishedAtUtc = clock.GetUtcNow(); run.ErrorCode = "RECOVERY_INTERRUPTED"; }
         var metadata = await db.Set<DatasetMetadata>().SingleAsync(token).ConfigureAwait(false);
         metadata.ContentChangeSequence = checked(metadata.ContentChangeSequence + 1);
+        var recoveryRun = new MaintenanceRun
+        {
+            Id = Guid.NewGuid(), Kind = header.Kind == ArchiveKind.Backup ? MaintenanceKind.Restore : MaintenanceKind.PortableImport,
+            TriggerKind = MaintenanceTrigger.Manual, StartedAtUtc = startedAt, FinishedAtUtc = clock.GetUtcNow(),
+            SnapshotSequence = manifest.SnapshotContentSequence, Status = MaintenanceStatus.Succeeded
+        };
+        db.Add(recoveryRun);
         db.Add(new AuditEvent
         {
-            Id = Guid.NewGuid(), OperationId = Guid.NewGuid(), ActorKind = ActorKind.Recovery, OccurredAtUtc = clock.GetUtcNow(),
+            Id = Guid.NewGuid(), OperationId = recoveryRun.Id, ActorKind = ActorKind.Recovery, OccurredAtUtc = clock.GetUtcNow(),
             EntityType = nameof(DatasetMetadata), EntityId = header.DatasetId, Action = header.Kind == ArchiveKind.Backup ? "RestoreBackup" : "ImportPortable",
-            Reason = reason, BeforeAfterJson = JsonSerializer.Serialize(new { formatVersion = 1, header.ArchiveId, manifest.SnapshotContentSequence, administratorId = administrator.Id, authenticationReset = true })
+            Reason = reason, BeforeAfterJson = JsonSerializer.Serialize(new { formatVersion = 1, header.ArchiveId, manifest.SnapshotContentSequence, maintenanceRunId = recoveryRun.Id, administratorId = administrator.Id, authenticationReset = true })
         });
         await db.SaveChangesAsync(token).ConfigureAwait(false);
         await transaction.CommitAsync(token).ConfigureAwait(false);

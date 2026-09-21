@@ -19,7 +19,7 @@ public sealed class WorkspaceArchiveWriterTests
     {
         await using var fixture = await Fixture.CreateAsync();
         var path = Path.Combine(fixture.Output, "snapshot.dankabackup");
-        var service = new WorkspaceProtectionService(fixture.Manager, fixture.Session, new WorkspaceArchiveWriter(fixture.Manager));
+        var service = new WorkspaceProtectionService(fixture.Manager, fixture.Session, new WorkspaceArchiveWriter(fixture.Manager), fixture.Manager);
         var result = await service.BackupAsync(path);
         Assert.Equal(new FileInfo(path).Length, result.BytesWritten);
         var verify = Path.Combine(fixture.Root, "verify"); Directory.CreateDirectory(verify);
@@ -69,7 +69,7 @@ public sealed class WorkspaceArchiveWriterTests
     {
         await using var fixture = await Fixture.CreateAsync();
         var service = new WorkspaceProtectionService(fixture.Manager, fixture.Session,
-            new LockAfterStage(new WorkspaceArchiveWriter(fixture.Manager), fixture.Session));
+            new LockAfterStage(new WorkspaceArchiveWriter(fixture.Manager), fixture.Session), fixture.Manager);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.BackupAsync(Path.Combine(fixture.Output, "cancelled.dankabackup")).AsTask());
         Assert.Empty(Directory.GetFiles(fixture.Output));
         Assert.True(fixture.Manager.IsOpen);
@@ -84,6 +84,9 @@ public sealed class WorkspaceArchiveWriterTests
         }
         public ValueTask<IStagedWorkspaceArchive> StagePortableAsync(string destination, string recoveryCode, CancellationToken cancellationToken) =>
             inner.StagePortableAsync(destination, recoveryCode, cancellationToken);
+        public ValueTask<BackupRetentionResult> PruneAutomaticBackupsAsync(string directory, Guid newestRunId,
+            IReadOnlyList<MaintenanceRunDetails> completedRuns, int retainedCount, CancellationToken cancellationToken) =>
+            inner.PruneAutomaticBackupsAsync(directory, newestRunId, completedRuns, retainedCount, cancellationToken);
     }
 
     private sealed class Fixture : IAsyncDisposable

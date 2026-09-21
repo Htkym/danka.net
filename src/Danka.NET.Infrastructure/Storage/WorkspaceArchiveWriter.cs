@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Danka.NET.Infrastructure.Storage;
 
 /// <summary>Creates a verified archive in a temporary output. The Application layer owns authorization and final promotion.</summary>
-public sealed class WorkspaceArchiveWriter(LocalWorkspaceManager workspaces, TimeProvider? timeProvider = null) : IWorkspaceArchiveWriter
+public sealed partial class WorkspaceArchiveWriter(LocalWorkspaceManager workspaces, TimeProvider? timeProvider = null) : IWorkspaceArchiveWriter
 {
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
 
@@ -185,6 +185,7 @@ public sealed class WorkspaceArchiveWriter(LocalWorkspaceManager workspaces, Tim
     {
         public WorkspaceArchiveResult Result => result;
         public void Complete() => output.Complete();
+        public void Complete(Action persist) => output.Complete(persist);
         public ValueTask DisposeAsync() => output.DisposeAsync();
     }
 }

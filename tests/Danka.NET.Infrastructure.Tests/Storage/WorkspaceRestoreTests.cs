@@ -183,8 +183,8 @@ public sealed partial class WorkspaceRestoreTests
             {
                 var actual = Assert.Single(inventory, table => table.Table == source.Table);
                 Assert.True(actual.Rows > 0, actual.Table);
-                Assert.Equal(source.Rows + (source.Table == nameof(AuditEvent) ? 1 : 0), actual.Rows);
-                if (source.Table == nameof(AuditEvent)) Assert.All(sourceKeys[source.Table], key => Assert.Contains(key, keys[source.Table]));
+                Assert.Equal(source.Rows + (source.Table is nameof(AuditEvent) or nameof(MaintenanceRun) ? 1 : 0), actual.Rows);
+                if (source.Table is nameof(AuditEvent) or nameof(MaintenanceRun)) Assert.All(sourceKeys[source.Table], key => Assert.Contains(key, keys[source.Table]));
                 else Assert.Equal(sourceKeys[source.Table], keys[source.Table]);
             }
             foreach (var source in sourceRevisions)
@@ -353,9 +353,10 @@ public sealed partial class WorkspaceRestoreTests
         internal async Task<string> CreateArchiveAsync(bool portable)
         {
             var path = Path.Combine(Root, "archives", portable ? "source.dankaexport" : "source.dankabackup");
-            var service = new WorkspaceProtectionService(Manager, Session, new WorkspaceArchiveWriter(Manager));
-            if (portable) await service.ExportPortableAsync(path, RecoveryCode, personalDataExportConfirmed: true);
-            else await service.BackupAsync(path);
+            // Freeze the exact seeded fixture; interactive maintenance history is covered by archive service tests.
+            var writer = new WorkspaceArchiveWriter(Manager);
+            await using var staged = portable ? await writer.StagePortableAsync(path, RecoveryCode, default) : await writer.StageBackupAsync(path, default);
+            staged.Complete();
             return path;
         }
 

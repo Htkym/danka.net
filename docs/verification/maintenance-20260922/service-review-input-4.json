@@ -1,0 +1,130 @@
+[
+  {
+    "path": "src/Danka.NET.Application/Storage/AutomaticBackupResult.cs",
+    "sha256": "6F2E99327BFFD2255B9D08F0D4A13E9A52A0364DCE939FEAC5FF21B89FD9EE67"
+  },
+  {
+    "path": "src/Danka.NET.Application/Storage/AutomaticBackupState.cs",
+    "sha256": "55E755F9995068528B89893E74FE880064513447857E19AE8B6B59CAECD23E1B"
+  },
+  {
+    "path": "src/Danka.NET.Application/Storage/BackupRetentionResult.cs",
+    "sha256": "4D82FA46D2B0F30BAF7372869634527FFACB3967B769D6E5B0FB478A5F0D0181"
+  },
+  {
+    "path": "src/Danka.NET.Application/Storage/GetProtectionOverview.cs",
+    "sha256": "04EB8445CC776D5B8D1FA71AFEDC775B44BC0FF20511127DE9AA5FB4FE444875"
+  },
+  {
+    "path": "src/Danka.NET.Application/Storage/GetProtectionOverviewHandler.cs",
+    "sha256": "67566B4867F8852DFD10EE27DA7E18E122278762FBD0D6DD7B50146C2095B685"
+  },
+  {
+    "path": "src/Danka.NET.Application/Storage/IProtectionRepository.cs",
+    "sha256": "15A9D80DD80C2139A5EED09F1AC09BBA46E7EFC95A0EAE99A8EA056BCDE2A63C"
+  },
+  {
+    "path": "src/Danka.NET.Application/Storage/IStagedOutputFile.cs",
+    "sha256": "51F9A023BE61E6965FBF1E01128AA74B11E49B9E1A21C65006ED79A9EF66E73B"
+  },
+  {
+    "path": "src/Danka.NET.Application/Storage/IWorkspaceArchiveWriter.cs",
+    "sha256": "E47AC01F44075730E3DAB5B9E46A40686A5E6F837E52B6B3C8F4A9AF91820892"
+  },
+  {
+    "path": "src/Danka.NET.Application/Storage/IWorkspaceTransaction.cs",
+    "sha256": "F773E1095F79DD086C28F023007D2DBA212CEB01699572B08AA96104D0D8B466"
+  },
+  {
+    "path": "src/Danka.NET.Application/Storage/MaintenanceRunDetails.cs",
+    "sha256": "E19729015E4E7CE9D0A4871CF5050904552E0E4D165E62227FF2DEDFCB5CA039"
+  },
+  {
+    "path": "src/Danka.NET.Application/Storage/ProtectionConfiguration.cs",
+    "sha256": "5085A61AEC5B1CA39EC4A450BA01CE5F2F890C64DB9E872E762E2E40CC1A6369"
+  },
+  {
+    "path": "src/Danka.NET.Application/Storage/ProtectionOverview.cs",
+    "sha256": "3564C2F8E897D650A836A2E916CB37FA639B730EA6184E83D97921D6C7FF3CC0"
+  },
+  {
+    "path": "src/Danka.NET.Application/Storage/RunDueBackup.cs",
+    "sha256": "6EF9725C44EA78AE24005F616556772E2E5B6654F9868BD4CD9F25A7410AFEF8"
+  },
+  {
+    "path": "src/Danka.NET.Application/Storage/RunDueBackupHandler.cs",
+    "sha256": "D8B69EDFE43118D03BEBAB86FD398BEC529A22383D7EA32AAC08E205716EB145"
+  },
+  {
+    "path": "src/Danka.NET.Application/Storage/SaveProtectionConfiguration.cs",
+    "sha256": "59F8106FDAECB251EDE249E2C67748EB7E1457094A6C39B632487608D5FAEADC"
+  },
+  {
+    "path": "src/Danka.NET.Application/Storage/SaveProtectionConfigurationHandler.cs",
+    "sha256": "543A1D8B0CAF323DFF4A4D2A229E00B339741B9F67537FDE456652539E86E045"
+  },
+  {
+    "path": "src/Danka.NET.Application/Storage/WorkspaceProtectionService.Automatic.cs",
+    "sha256": "78EC6138D53F87754BAD10EA9E0FF031DF345C375B548E6EF795548771671F8D"
+  },
+  {
+    "path": "src/Danka.NET.Application/Storage/WorkspaceProtectionService.Configuration.cs",
+    "sha256": "66F987EBC8BEF755455F6D5143EBC9604D588236A5C6F939D65A341F1CB220C0"
+  },
+  {
+    "path": "src/Danka.NET.Application/Storage/WorkspaceProtectionService.cs",
+    "sha256": "11A83972171B24590821ED3CF637FF602C97FF31C2EB16FECACDB89CD3F82AD9"
+  },
+  {
+    "path": "src/Danka.NET.Infrastructure/InfrastructureServices.cs",
+    "sha256": "F3695BDCB846DA4312CA9DC1E894AF7FFBD050EF6820E0C8F17B6CF9E3AD339F"
+  },
+  {
+    "path": "src/Danka.NET.Infrastructure/Storage/LocalWorkspaceManager.cs",
+    "sha256": "E972782E069BF0FEDBC3DDD87BBFFC72D79C26F3B05E79FB4DB6BE059CF1244F"
+  },
+  {
+    "path": "src/Danka.NET.Infrastructure/Storage/OutputFileStore.cs",
+    "sha256": "2A6573F4F015C4A39CC6325DA2127A116F03D89D6567E85CEE1500C62753EBB8"
+  },
+  {
+    "path": "src/Danka.NET.Infrastructure/Storage/SqliteProtectionRepository.cs",
+    "sha256": "2DBAC974A1CA09675581C5BD695861F4BE2ABC66D21BD7B7D335E6D7C2F60748"
+  },
+  {
+    "path": "src/Danka.NET.Infrastructure/Storage/SqliteWorkspaceTransaction.cs",
+    "sha256": "314D1C9EF96563AA9BF8F71BFDEC43D2DF1274911841D9DF8053F72109743680"
+  },
+  {
+    "path": "src/Danka.NET.Infrastructure/Storage/WorkspaceArchiveWriter.cs",
+    "sha256": "959F29EAA5FC5C537348662CFA10C832D7B85F85F5646056476ACC73CF5CB136"
+  },
+  {
+    "path": "src/Danka.NET.Infrastructure/Storage/WorkspaceArchiveWriter.Retention.cs",
+    "sha256": "D9009A9C0ACD4CA893C6376240F34CF8B0E55A878F1BD1E93D149E88AA1665F8"
+  },
+  {
+    "path": "src/Danka.NET.Infrastructure/Storage/WorkspaceBootstrap.Restore.cs",
+    "sha256": "41C45F1FAAB38811D5E77240DF737A92AEFF8E7B25CD555F026A7FA95E812659"
+  },
+  {
+    "path": "src/Danka.NET.Presentation/Protection/ProtectionEditor.cs",
+    "sha256": "0296DCEF115542CA21B8CA30F7F12F8339AE1300F9074698C80E25685639A065"
+  },
+  {
+    "path": "src/Danka.NET.UI.WinUI/MainWindow.xaml",
+    "sha256": "9A58A3D14C2D5DE7E5266DEC219D169F47B5838ED60144871D24D7A83892A958"
+  },
+  {
+    "path": "src/Danka.NET.UI.WinUI/MainWindow.xaml.cs",
+    "sha256": "5F4726C08AE93E72A4AC797776F3F42207E5EF937771E241BAB58BA39805187A"
+  },
+  {
+    "path": "src/Danka.NET.UI.WinUI/ProtectionEditorView.xaml",
+    "sha256": "48E3666106586E55781FAD8D6D7FBE8A7C7AAFEBAD0F0175D9918614ED783DA2"
+  },
+  {
+    "path": "src/Danka.NET.UI.WinUI/ProtectionEditorView.xaml.cs",
+    "sha256": "3D831E03B885472E4CA4086E0D2B80FBB2EB3C44C632473A0DFF175DCBBC14EB"
+  }
+]

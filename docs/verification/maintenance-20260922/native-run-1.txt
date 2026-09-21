@@ -1,0 +1,6 @@
+Native run 1: PID5168, initial loop failed before status update.
+Source cause: scoped IZendiator was resolved from root provider with ValidateScopes=true.
+Workspace selection, login, protection configuration save were exercised.
+Closing displayed 終了できませんでした because awaiting the faulted monitor failed.
+Only the owned synthetic test app was terminated after confirming its executable path.
+No automatic backup success is claimed for native run 1.

@@ -1,0 +1,59 @@
+🔎 Resolving project...
+🔎 Danka.NET.UI.WinUI.csproj  ·  Release | x64
+🔧 Building Danka.NET.UI.WinUI.csproj (Release | x64)...
+   dotnet build 
+D:\gitroot\danka.net\src\Danka.NET.UI.WinUI\Danka.NET.UI.WinUI.csproj -c Release
+-r win-x64 -v minimal -tl:off
+  復元対象のプロジェクトを決定しています...
+  D:\gitroot\zen.mvvm\src\Zen.MVVM\Zen.MVVM.csproj を復元しました (216 ミリ秒)。
+  D:\gitroot\danka.net\src\Danka.NET.Domain\Danka.NET.Domain.csproj 
+を復元しました (215 ミリ秒)。
+  D:\gitroot\danka.net\src\Danka.NET.Application\Danka.NET.Application.csproj 
+を復元しました (405 ミリ秒)。
+  D:\gitroot\danka.net\src\Danka.NET.Presentation\Danka.NET.Presentation.csproj 
+を復元しました (406 ミリ秒)。
+  
+D:\gitroot\zen.mvvm\src\Zen.MVVM.SourceGenerator\Zen.MVVM.SourceGenerator.csproj
+を復元しました (417 ミリ秒)。
+  
+D:\gitroot\danka.net\src\Danka.NET.Infrastructure\Danka.NET.Infrastructure.cspro
+j を復元しました (457 ミリ秒)。
+  D:\gitroot\zen.mvvm\src\Zen.MVVM.WinUI\Zen.MVVM.WinUI.csproj を復元しました 
+(492 ミリ秒)。
+  D:\gitroot\danka.net\src\Danka.NET.UI.WinUI\Danka.NET.UI.WinUI.csproj 
+を復元しました (497 ミリ秒)。
+  Danka.NET.Domain -> 
+D:\gitroot\danka.net\src\Danka.NET.Domain\bin\Release\net10.0\Danka.NET.Domain.d
+ll
+  Danka.NET.Application -> 
+D:\gitroot\danka.net\src\Danka.NET.Application\bin\Release\net10.0\Danka.NET.App
+lication.dll
+  Zen.MVVM -> D:\gitroot\zen.mvvm\src\Zen.MVVM\bin\Release\net10.0\Zen.MVVM.dll
+  Danka.NET.Infrastructure -> 
+D:\gitroot\danka.net\src\Danka.NET.Infrastructure\bin\Release\net10.0\Danka.NET.
+Infrastructure.dll
+  Zen.MVVM.SourceGenerator -> 
+D:\gitroot\zen.mvvm\src\Zen.MVVM.SourceGenerator\bin\Release\netstandard2.0\Zen.
+MVVM.SourceGenerator.dll
+  Zen.MVVM.WinUI -> 
+D:\gitroot\zen.mvvm\src\Zen.MVVM.WinUI\bin\Release\net10.0-windows10.0.26100.0\w
+in-x64\Zen.MVVM.WinUI.dll
+  Danka.NET.Presentation -> 
+D:\gitroot\danka.net\src\Danka.NET.Presentation\bin\Release\net10.0\Danka.NET.Pr
+esentation.dll
+  Danka.NET.UI.WinUI -> 
+D:\gitroot\danka.net\src\Danka.NET.UI.WinUI\bin\Release\net10.0-windows10.0.2610
+0.0\win-x64\Danka.NET.UI.WinUI.dll
+
+ビルドに成功しました。
+    0 個の警告
+    0 エラー
+
+経過時間 00:00:41.06
+✅ Built Danka.NET.UI.WinUI in 41.3s
+Launching packaged application...
+✅ 21C4EF77-3453-47E3-9308-09EF46D53F2E_1z32rh13vfry6 launched (PID: 48492)
+First-chance exception: CLR Exception (0xE0434352) at 0x7FFD76EF41CA
+Full debug log: 
+D:\gitroot\danka.net\artifacts\fleet-mvp\temp\winapp-dumps\debug-48492-20260922-
+002532.log

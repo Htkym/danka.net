@@ -15,6 +15,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -24,6 +25,8 @@
             </TitleBar.IconSource>
         </TitleBar>
 
-        <Frame x:Name="RootFrame" Grid.Row="1" />
+        <InfoBar x:Name="BackupStatus" Grid.Row="1" IsOpen="True" IsClosable="False" Severity="Informational"
+            Title="自動バックアップ" Message="保存先を開くと実行状態を確認します。" AutomationProperties.AutomationId="AutomaticBackupStatus" />
+        <Frame x:Name="RootFrame" Grid.Row="2" />
     </Grid>
 </Window>

@@ -1,0 +1,44 @@
+[
+  {
+    "stage": "Preparing",
+    "replacement": false,
+    "crashExit": -1,
+    "verifyExit": 0,
+    "directory": "D:\\gitroot\\danka.net\\artifacts\\fleet-mvp\\restore-crash-probe\\runs\\6b84d628d27e4ba5871435572b0679c7\\Preparing-False"
+  },
+  {
+    "stage": "Preparing",
+    "replacement": true,
+    "crashExit": -1,
+    "verifyExit": 0,
+    "directory": "D:\\gitroot\\danka.net\\artifacts\\fleet-mvp\\restore-crash-probe\\runs\\6b84d628d27e4ba5871435572b0679c7\\Preparing-True"
+  },
+  {
+    "stage": "Verified",
+    "replacement": false,
+    "crashExit": -1,
+    "verifyExit": 0,
+    "directory": "D:\\gitroot\\danka.net\\artifacts\\fleet-mvp\\restore-crash-probe\\runs\\6b84d628d27e4ba5871435572b0679c7\\Verified-False"
+  },
+  {
+    "stage": "Verified",
+    "replacement": true,
+    "crashExit": -1,
+    "verifyExit": 0,
+    "directory": "D:\\gitroot\\danka.net\\artifacts\\fleet-mvp\\restore-crash-probe\\runs\\6b84d628d27e4ba5871435572b0679c7\\Verified-True"
+  },
+  {
+    "stage": "Published",
+    "replacement": false,
+    "crashExit": -1,
+    "verifyExit": 0,
+    "directory": "D:\\gitroot\\danka.net\\artifacts\\fleet-mvp\\restore-crash-probe\\runs\\6b84d628d27e4ba5871435572b0679c7\\Published-False"
+  },
+  {
+    "stage": "Published",
+    "replacement": true,
+    "crashExit": -1,
+    "verifyExit": 0,
+    "directory": "D:\\gitroot\\danka.net\\artifacts\\fleet-mvp\\restore-crash-probe\\runs\\6b84d628d27e4ba5871435572b0679c7\\Published-True"
+  }
+]

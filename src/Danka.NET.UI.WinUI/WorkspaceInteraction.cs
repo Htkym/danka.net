@@ -57,11 +57,20 @@ public sealed class WorkspaceInteraction(Func<XamlRoot?> getRoot, Func<IntPtr> g
         return await ShowAsync(dialog, result => result == ContentDialogResult.Primary, cancellationToken);
     }
 
-    public async ValueTask<bool> ShowRecoveryCodeAsync(string recoveryCode, CancellationToken cancellationToken)
+    public ValueTask<bool> ShowRecoveryCodeAsync(string recoveryCode, CancellationToken cancellationToken) =>
+        ShowRecoveryCodeAsync(recoveryCode, "回復コードを保管してください。", "安全な場所に記録してから閉じてください。記録した後は再表示できません。",
+            "あとで記録する", "安全な場所に記録してから「記録しました」を選んでください。あとで記録する場合は、この画面をもう一度開けます。", cancellationToken);
+
+    public ValueTask<bool> ConfirmRestoredRecoveryCodeAsync(string recoveryCode, CancellationToken cancellationToken) =>
+        ShowRecoveryCodeAsync(recoveryCode, "新しい回復コードを保管してください。", "安全な場所に記録してから復旧を完了してください。",
+            "復旧を中止する", "安全な場所に記録してから「記録しました」を選んでください。中止すると復旧は完了せず、保存先は切り替わりません。", cancellationToken);
+
+    private async ValueTask<bool> ShowRecoveryCodeAsync(string recoveryCode, string title, string message, string closeButtonText, string instruction, CancellationToken cancellationToken)
     {
-        var dialog = Dialog("回復コードを保管してください", "安全な場所に記録してから閉じてください。記録した後は再表示できません。");
+        cancellationToken.ThrowIfCancellationRequested();
+        var dialog = Dialog(title, message);
         dialog.PrimaryButtonText = "記録しました";
-        dialog.CloseButtonText = "あとで記録する";
+        dialog.CloseButtonText = closeButtonText;
         var code = new TextBox { Text = recoveryCode, IsReadOnly = true, IsSpellCheckEnabled = false };
         AutomationProperties.SetName(code, "回復コード");
         dialog.Content = new StackPanel
@@ -69,7 +78,7 @@ public sealed class WorkspaceInteraction(Func<XamlRoot?> getRoot, Func<IntPtr> g
             Spacing = 12,
             Children =
             {
-                new TextBlock { Text = "安全な場所に記録してから「記録しました」を選んでください。あとで記録する場合は、この画面をもう一度開けます。", TextWrapping = TextWrapping.Wrap },
+                new TextBlock { Text = instruction, TextWrapping = TextWrapping.Wrap },
                 code
             }
         };

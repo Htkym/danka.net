@@ -4,6 +4,12 @@
 
 ## 現在の作業
 
+通常復旧・保全UIと外部worktree整理をfebbc042ba46f3809088f8d5a05faf40ff55563fでpush済み。続いてT-SAFE-13のjournal/owner/完了印、起動時再検証、portable新回復コードの公開前確認を実装・検証した。このメモを含む最新commitはgit logで確認する。goalはactive、MVP全体は未完了。過去の一回だけの停止指示を理由に再度pauseしない。
+
+最新証跡はdocs/verification/restore-journal-20260921。既存restore8件、修正境界5件+1件、UI4件+取消2件、3段階×fresh/replacementの実process Kill→別process Open6件が成功。最終WinUI buildは8projects/0errors/0warnings。process probe2のresultsはartifacts/fleet-mvp/restore-crash-probe/runs/6b84d628d27e4ba5871435572b0679c7/results.json。実電源断/媒体故障と新しいnative dialog操作は未実測。review rev1 High1/Medium1、rev2 Medium1を修正し、rev3は指摘なし（SHAB3563E04ED24D8AF710D92C30E9F539D18590514596B55BC757C917A18497D90）。fixed14filesのreview後hash変更0。RootはUIのdispatcher待ち取消と開始済みdialog追跡も修正しているので、worker版を再コピーしない。
+
+3子の今回割当は完了、Rootのbuild/test/probe sessionも終了を確認済み。close APIはない。次はmaintenance-scope.md（SHAC1979940B3C2B2657201AE2AD31D9C7CA2F732AFA69AB0FB37D102D242530D1E）から、保全履歴専用更新・System実行・自動backup/保持のpublic契約をRootが固定する。通常業務commitはContentChangeSequenceを増やすので、成功履歴だけに流用しない。既存ProtectionSettingsのBackupTargetは世代ファイルを置くdirectory、間隔/保持件数を用いる方向だが、実装契約はまだ未確定。管理/設定/検索連動/通し受入も残る。下のjournal未実装や実行中という記述は以前の経過であり、この冒頭を優先する。
+
 ユーザーの指示により、今後のFleet worktree・一時資料・生成物はすべてD:/gitroot/danka.net内に置く。gitroot直下の旧danka.net-*16個とzen.mvvm-danka-generator1個は、HEAD/差分/追加ファイル/検証資料をartifacts/fleet-mvp/retired-worktrees-20260921へ退避してSHA-256を照合した後、git worktree removeで削除した。再生成可能なbin/obj/.vs以外を保存し、ブランチは残している。現用danka.netとconcept10原本には触れていない。
 
 現在の環境はdanger-full-access / approval never。sandbox_permissionsは付けない。SDK10.0.300のPATHを明示し、全dotnetをRootだけが逐次実行する。

@@ -38,7 +38,8 @@ public sealed class LocalWorkspaceManager(WorkspaceBootstrap bootstrap, Password
         finally { candidate?.Dispose(); FinishOpening(); }
     }
 
-    public async ValueTask<WorkspaceCreationResult> RestoreAsync(string directory, WorkspaceRestoreSetup setup, CancellationToken cancellationToken = default)
+    public async ValueTask<WorkspaceCreationResult> RestoreAsync(string directory, WorkspaceRestoreSetup setup, CancellationToken cancellationToken = default,
+        Func<string, CancellationToken, ValueTask<bool>>? confirmRecoveryCode = null)
     {
         ReserveOpening();
         try
@@ -52,8 +53,8 @@ public sealed class LocalWorkspaceManager(WorkspaceBootstrap bootstrap, Password
                     // All cancellation checks and fallible data reads precede this point.
                     publish(); workspace = candidate; isDemo = demo;
                 }
-            }, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
-            return new(restored.RecoveryCode);
+            }, cancellationToken, confirmRecoveryCode).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+            return new(restored.RecoveryCode, restored.RecoveryCodeAcknowledged);
         }
         finally { FinishOpening(); }
     }

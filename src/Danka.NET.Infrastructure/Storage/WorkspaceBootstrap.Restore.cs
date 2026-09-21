@@ -12,11 +12,13 @@ namespace Danka.NET.Infrastructure.Storage;
 
 public sealed partial class WorkspaceBootstrap
 {
-    public ValueTask<CreatedWorkspace> RestoreAsync(string directory, WorkspaceRestoreSetup setup, CancellationToken cancellationToken = default) =>
-        RestoreCoreAsync(directory, setup, static (_, _, publish) => publish(), cancellationToken);
+    public ValueTask<CreatedWorkspace> RestoreAsync(string directory, WorkspaceRestoreSetup setup, CancellationToken cancellationToken = default,
+        Func<string, CancellationToken, ValueTask<bool>>? confirmRecoveryCode = null) =>
+        RestoreCoreAsync(directory, setup, static (_, _, publish) => publish(), cancellationToken, confirmRecoveryCode);
 
     internal async ValueTask<CreatedWorkspace> RestoreCoreAsync(string directory, WorkspaceRestoreSetup setup,
-        Action<WorkspaceHandle, bool, Action> commit, CancellationToken cancellationToken)
+        Action<WorkspaceHandle, bool, Action> commit, CancellationToken cancellationToken,
+        Func<string, CancellationToken, ValueTask<bool>>? confirmRecoveryCode = null)
     {
         ArgumentNullException.ThrowIfNull(setup);
         ValidateText(setup.Reason, 2048);
@@ -31,8 +33,10 @@ public sealed partial class WorkspaceBootstrap
         string? ownedGeneration = null, ownedPending = null;
         var published = false;
         var createdContainer = false;
+        string? ownedJournal = null, ownedJournalPending = null;
         try
         {
+            await ResolveInterruptedRestoreAsync(root, abandonUnpublished: true, cancellationToken).ConfigureAwait(false);
             await AuthorizeReplacementAsync(root, setup, authenticate: false, cancellationToken).ConfigureAwait(false);
             var archivePath = Path.GetFullPath(setup.ArchivePath);
             for (var entry = new FileInfo(archivePath).Directory; entry is not null; entry = entry.Parent) CheckNotLink(entry.FullName);
@@ -51,18 +55,29 @@ public sealed partial class WorkspaceBootstrap
             }
             else
             {
+                if (confirmRecoveryCode is null) throw RecoveryCodeRequired();
                 archiveKey = KeyProtection.UnwrapPortableKey(header.DatasetId, header.ArchiveId, header.WrappedKeyMaterial, setup.RecoveryCode);
                 var created = KeyProtection.Create(header.DatasetId);
                 keys = created.Keys; ring = created.KeyRing; recoveryCode = created.RecoveryCode;
             }
 
+            var generationId = Guid.NewGuid();
+            var pointer = new WorkspacePointer(1, Guid.NewGuid(), keys.DatasetId, generationId);
+            var previous = setup.ReplaceExisting ? (await ReadGenerationAsync(root, cancellationToken).ConfigureAwait(false)).Pointer : null;
+            var journal = new RestoreJournal(1, Guid.NewGuid(), pointer, previous);
+            ownedJournalPending = Path.Combine(root, "restore-journal.pending-" + journal.OperationId.ToString("N") + ".json");
+            await WriteNewJsonAsync(ownedJournalPending, journal, cancellationToken).ConfigureAwait(false);
+            var journalPath = Path.Combine(root, RestoreJournalFileName);
+            File.Move(ownedJournalPending, journalPath, overwrite: false);
+            ownedJournal = journalPath;
             if (!Directory.Exists(generations)) { Directory.CreateDirectory(generations); createdContainer = true; }
             CheckNotLink(generations);
-            var generationId = Guid.NewGuid();
             var staging = Path.Combine(generations, ".restoring-" + generationId.ToString("N"));
             if (Path.Exists(staging)) throw InvalidWorkspace();
             Directory.CreateDirectory(staging); ownedGeneration = staging;
+            await WriteNewJsonAsync(Path.Combine(staging, RestoreOwnerFileName), journal, cancellationToken).ConfigureAwait(false);
             Directory.CreateDirectory(Path.Combine(staging, "assets"));
+            RestoreCheckpoint?.Invoke("Preparing");
             var manifest = await ReadArchiveGenerationAsync(input, header, archiveKey, staging, keys, cancellationToken).ConfigureAwait(false);
             var database = new EncryptedDatasetDatabase(Path.Combine(staging, "dataset.db"), keys, clock);
             await ValidateRestoredGenerationAsync(database, staging, keys, header, manifest, cancellationToken).ConfigureAwait(false);
@@ -74,18 +89,25 @@ public sealed partial class WorkspaceBootstrap
             await WriteNewJsonAsync(Path.Combine(staging, "keyring.json"), ring, cancellationToken).ConfigureAwait(false);
             await WriteNewJsonAsync(Path.Combine(staging, "generation.json"),
                 new GenerationManifest(1, keys.DatasetId, keys.KeyId, generationId, DatasetMetadata.CurrentSchemaVersion, EncryptedSqlite.CryptoProfile), cancellationToken).ConfigureAwait(false);
-            var pointer = new WorkspacePointer(1, Guid.NewGuid(), keys.DatasetId, generationId);
+            if (setup.ReplaceExisting)
+                await AuthorizeReplacementAsync(root, setup, authenticate: true, cancellationToken).ConfigureAwait(false);
+            // A portable import creates a new recovery code. A restart must never publish it before the owner records it.
+            var acknowledged = header.Kind == ArchiveKind.PortableExport;
+            if (acknowledged && !await confirmRecoveryCode!(recoveryCode, cancellationToken).ConfigureAwait(false)) throw RecoveryCodeRequired();
+            cancellationToken.ThrowIfCancellationRequested();
+            await WriteNewJsonAsync(Path.Combine(staging, RestoreCompletionFileName), new RestoreCompletion(1, journal.OperationId, generationId,
+                await HashFileAsync(Path.Combine(staging, "generation.json"), cancellationToken).ConfigureAwait(false),
+                await HashFileAsync(Path.Combine(staging, "keyring.json"), cancellationToken).ConfigureAwait(false)), cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             var final = Path.Combine(generations, generationId.ToString("N"));
             Directory.Move(staging, final); ownedGeneration = final;
+            RestoreCheckpoint?.Invoke("Verified");
             var pending = Path.Combine(root, "workspace.pending-" + generationId.ToString("N") + ".json");
             ownedPending = pending;
             await WriteNewJsonAsync(pending, pointer, cancellationToken).ConfigureAwait(false);
-            if (setup.ReplaceExisting)
-                await AuthorizeReplacementAsync(root, setup, authenticate: true, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             var handle = new WorkspaceHandle(root, final, pointer, keys, ownership, clock);
-            var result = new CreatedWorkspace(handle, recoveryCode);
+            var result = new CreatedWorkspace(handle, recoveryCode, acknowledged);
             commit(handle, demo, () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -93,7 +115,9 @@ public sealed partial class WorkspaceBootstrap
                     File.Replace(pending, Path.Combine(root, "workspace.json"), Path.Combine(root, "workspace.previous-" + generationId.ToString("N") + ".json"));
                 else File.Move(pending, Path.Combine(root, "workspace.json"), overwrite: false);
                 published = true;
+                RestoreCheckpoint?.Invoke("Published");
             });
+            TryDeleteFile(ownedJournal);
             keys = null; ownership = null;
             return result;
         }
@@ -105,10 +129,13 @@ public sealed partial class WorkspaceBootstrap
         {
             if (archiveKey is not null) CryptographicOperations.ZeroMemory(archiveKey);
             keys?.Dispose();
+            if (ownedJournalPending is not null) TryDeleteFile(ownedJournalPending);
             if (!published)
             {
                 if (ownedPending is not null) TryDeleteFile(ownedPending);
                 if (ownedGeneration is not null) TryDeleteGeneration(ownedGeneration, generations);
+                if (ownedJournal is not null && (ownedGeneration is null || !Path.Exists(ownedGeneration)) &&
+                    (ownedPending is null || !Path.Exists(ownedPending))) TryDeleteFile(ownedJournal);
                 if (createdContainer)
                 {
                     try { Directory.Delete(generations, recursive: false); }
@@ -123,7 +150,7 @@ public sealed partial class WorkspaceBootstrap
     {
         if (!setup.ReplaceExisting)
         {
-            if (Directory.EnumerateFileSystemEntries(root).Any(path => Path.GetFileName(path) != "workspace.lock"))
+            if (Directory.EnumerateFileSystemEntries(root).Any(path => Path.GetFileName(path) != "workspace.lock" && !IsUnpublishedJournalFile(path)))
                 throw Error("WORKSPACE_NOT_EMPTY", "新しい空のフォルダーを選ぶか、既存データの置換を明示してください。");
             return;
         }

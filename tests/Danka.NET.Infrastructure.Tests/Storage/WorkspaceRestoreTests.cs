@@ -15,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Danka.NET.Infrastructure.Tests.Storage;
 
-public sealed class WorkspaceRestoreTests
+public sealed partial class WorkspaceRestoreTests
 {
     private const string SourcePassword = "Restore-Source-Password-Only!";
     private const string ReplacementPassword = "Restore-Replacement-Password-Only!";
@@ -39,8 +39,9 @@ public sealed class WorkspaceRestoreTests
         var sourceIdentity = await fixture.Manager.UseWorkspaceAsync((workspace, _) =>
             ValueTask.FromResult((workspace.DatasetId, workspace.Keys.KeyId)), default);
 
-        var result = await restored.RestoreAsync(target, new(archive, fixture.RecoveryCode, "admin", ReplacementPassword, "復旧試験"));
+        var result = await restored.RestoreAsync(target, new(archive, fixture.RecoveryCode, "admin", ReplacementPassword, "復旧試験"), confirmRecoveryCode: ConfirmRecoveryCode);
         Assert.Equal(portable, result.RecoveryCode != fixture.RecoveryCode);
+        Assert.Equal(portable, result.RecoveryCodeAcknowledged);
 
         var state = await restored.UseWorkspaceAsync(async (workspace, token) =>
         {
@@ -104,7 +105,7 @@ public sealed class WorkspaceRestoreTests
         try
         {
             setup = setup with { ArchivePath = archive };
-            await Assert.ThrowsAnyAsync<Exception>(() => bootstrap.RestoreAsync(target, setup, token).AsTask());
+            await Assert.ThrowsAnyAsync<Exception>(() => bootstrap.RestoreAsync(target, setup, token, ConfirmRecoveryCode).AsTask());
         }
         finally { cancellation?.Dispose(); }
 
@@ -130,10 +131,10 @@ public sealed class WorkspaceRestoreTests
         var setup = new WorkspaceRestoreSetup(archive, fixture.RecoveryCode, "admin", ReplacementPassword, "置換復旧",
             ReplaceExisting: true, ExistingAdministratorLogin: "existing", ExistingAdministratorPassword: "incorrect");
 
-        Assert.Equal("RESTORE_AUTH_FAILED", (await Assert.ThrowsAsync<UseCaseException>(() => bootstrap.RestoreAsync(target, setup).AsTask())).Code);
+        Assert.Equal("RESTORE_AUTH_FAILED", (await Assert.ThrowsAsync<UseCaseException>(() => bootstrap.RestoreAsync(target, setup, confirmRecoveryCode: ConfirmRecoveryCode).AsTask())).Code);
         Assert.Equal(pointer, await File.ReadAllBytesAsync(Path.Combine(target, "workspace.json")));
 
-        var restored = await bootstrap.RestoreAsync(target, setup with { ExistingAdministratorPassword = ExistingPassword });
+        var restored = await bootstrap.RestoreAsync(target, setup with { ExistingAdministratorPassword = ExistingPassword }, confirmRecoveryCode: ConfirmRecoveryCode);
         using var restoredWorkspace = restored.Workspace;
         Assert.NotEqual(oldGeneration, restored.Workspace.GenerationDirectory);
         Assert.True(Directory.Exists(oldGeneration));
@@ -153,7 +154,7 @@ public sealed class WorkspaceRestoreTests
         using var cancellation = new CancellationTokenSource();
         var bootstrap = new WorkspaceBootstrap(new PasswordCredentials());
         var restored = await bootstrap.RestoreCoreAsync(target, new(archive, fixture.RecoveryCode, "admin", ReplacementPassword, "確定境界試験"),
-            (_, _, publish) => { publish(); cancellation.Cancel(); }, cancellation.Token);
+            (_, _, publish) => { publish(); cancellation.Cancel(); }, cancellation.Token, ConfirmRecoveryCode);
         using var workspace = restored.Workspace;
         Assert.True(cancellation.IsCancellationRequested);
         Assert.NotEqual(fixture.RecoveryCode, restored.RecoveryCode);
@@ -161,6 +162,8 @@ public sealed class WorkspaceRestoreTests
         using var keys = KeyProtection.UnlockRecovery(ring, restored.RecoveryCode);
         Assert.Equal(workspace.Keys.KeyId, keys.KeyId);
     }
+
+    private static ValueTask<bool> ConfirmRecoveryCode(string code, CancellationToken token) => ValueTask.FromResult(true);
 
     private sealed record RestoredState(Guid DatasetId, Guid KeyId, Guid HouseholdId, string HouseholdName, long HouseholdRevision,
         Guid PersonId, string? PersonNote, Guid LinkPersonId, Guid LinkHouseholdId, Guid AssetId, byte[] AssetBytes, string[] AuditActions);

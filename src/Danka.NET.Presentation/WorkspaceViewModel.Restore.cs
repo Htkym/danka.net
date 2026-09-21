@@ -40,17 +40,43 @@ public sealed partial class WorkspaceViewModel
             var setup = new WorkspaceRestoreSetup(RestoreArchivePath, RestoreRecoveryCode, RestoreAdministratorLogin, RestoreAdministratorPassword,
                 RestoreReason, RestoreReplaceExisting, RestoreReplaceExisting ? RestoreExistingAdministratorLogin : null,
                 RestoreReplaceExisting ? RestoreExistingAdministratorPassword : null);
-            var result = await _application.SendAsync(new RestoreWorkspace(WorkspaceDirectory, setup), token);
-            _pendingRecoveryCode = result.RecoveryCode;
-            HasPendingRecoveryCode = true;
+            var result = await _application.SendAsync(new RestoreWorkspace(WorkspaceDirectory, setup, ConfirmRestoredRecoveryCodeAsync), token);
             IsWorkspaceOpen = _lifecycle.IsOpen;
             NeedsUpgrade = false;
             UpdateVisibility();
             StatusText = "保存先を復旧しました。管理者としてログインしてください。";
-            await ShowRecoveryCodeCoreAsync(token);
+            if (!result.RecoveryCodeAcknowledged)
+            {
+                _pendingRecoveryCode = result.RecoveryCode;
+                HasPendingRecoveryCode = true;
+                await ShowRecoveryCodeCoreAsync(token);
+            }
         }
         finally { ClearRestoreSecrets(); }
     }, cancellationToken);
+
+    private async ValueTask<bool> ConfirmRestoredRecoveryCodeAsync(string recoveryCode, CancellationToken cancellationToken)
+    {
+        var completion = new TaskCompletionSource<Task<bool>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var dispatchGate = new object();
+        using var registration = cancellationToken.Register(() => { lock (dispatchGate) completion.TrySetCanceled(cancellationToken); });
+        try
+        {
+            _dispatcher.Post(() =>
+            {
+                lock (dispatchGate)
+                {
+                    if (completion.Task.IsCompleted) return;
+                    try { completion.TrySetResult(_interaction.ConfirmRestoredRecoveryCodeAsync(recoveryCode, cancellationToken).AsTask()); }
+                    catch (Exception error) { completion.TrySetException(error); }
+                }
+            });
+        }
+        catch (Exception error) { completion.TrySetException(error); }
+        // Before dispatch, cancellation releases the worker. Once a dialog starts, await its actual termination.
+        var dialog = await completion.Task.ConfigureAwait(false);
+        return await dialog.ConfigureAwait(false);
+    }
 
     private void ClearRestoreSecrets()
     {

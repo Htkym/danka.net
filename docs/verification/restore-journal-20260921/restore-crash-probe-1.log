@@ -1,0 +1,7 @@
+PASS Preparing fresh: incomplete generation refused after process termination
+PASS Preparing replacement: old generation reopened
+PASS Verified fresh: verified new generation reopened
+PASS Verified replacement: old generation reopened
+PASS Published fresh: verified new generation reopened
+PASS Published replacement: verified new generation reopened
+Evidence: D:\gitroot\danka.net\artifacts\fleet-mvp\restore-crash-probe\runs\dd2e1f605b2b4e72964b743fd06bafc9/results.json

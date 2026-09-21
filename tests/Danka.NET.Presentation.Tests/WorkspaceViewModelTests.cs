@@ -448,6 +448,119 @@ public sealed class WorkspaceViewModelTests
         finally { if (File.Exists(archive)) File.Delete(archive); }
     }
 
+    [Fact]
+    public async Task PortableRestoreRequiresNewRecoveryCodeConfirmationBeforePublication()
+    {
+        var archive = Path.Combine(Path.GetTempPath(), $"danka-{Guid.NewGuid():N}.dankaexport");
+        try
+        {
+            await using var source = await UiFixture.CreateAsync(seed: true, editors: true);
+            await source.ViewModel.OpenWorkspaceCommand.ExecuteAsync(); await source.SignInAsync("admin");
+            var sourceTab = source.ViewModel.Tabs.Single(value => value.Editor is ProtectionEditor);
+            Assert.True(await source.ViewModel.SelectTabAsync(sourceTab));
+            source.Interaction.OutputPath = archive;
+            var protection = (ProtectionEditor)sourceTab.Editor!;
+            protection.PortableRecoveryCode = source.RecoveryCode;
+            await protection.ExportPortableCommand.ExecuteAsync();
+
+            var dispatcher = new TrackingDispatcher();
+            await using var target = await UiFixture.CreateAsync(seed: false, dispatcher: dispatcher);
+            var vm = target.ViewModel;
+            target.Interaction.ArchivePath = archive;
+            await vm.ChooseRestoreArchiveCommand.ExecuteAsync();
+            vm.RestoreRecoveryCode = source.RecoveryCode;
+            vm.RestoreAdministratorLogin = "admin";
+            vm.RestoreAdministratorPassword = vm.RestoreAdministratorPasswordConfirmation = Password;
+            vm.RestoreReason = "可搬形式の復旧";
+            await vm.RestoreWorkspaceCommand.ExecuteAsync();
+
+            Assert.True(target.Lifecycle.IsOpen); Assert.True(vm.IsWorkspaceOpen); Assert.False(vm.HasPendingRecoveryCode);
+            Assert.Equal(1, target.Interaction.RestoredRecoveryCalls); Assert.Equal(0, target.Interaction.RecoveryCalls);
+            Assert.NotEqual(source.RecoveryCode, target.Interaction.LastRestoredRecoveryCode); Assert.Equal(1, dispatcher.Posts);
+        }
+        finally { if (File.Exists(archive)) File.Delete(archive); }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task PortableRestoreCodeConfirmationFailureLeavesTheTargetUnpublished(bool displayFails, bool dispatcherFails)
+    {
+        var archive = Path.Combine(Path.GetTempPath(), $"danka-{Guid.NewGuid():N}.dankaexport");
+        try
+        {
+            await using var source = await UiFixture.CreateAsync(seed: true, editors: true);
+            await source.ViewModel.OpenWorkspaceCommand.ExecuteAsync(); await source.SignInAsync("admin");
+            var sourceTab = source.ViewModel.Tabs.Single(value => value.Editor is ProtectionEditor);
+            Assert.True(await source.ViewModel.SelectTabAsync(sourceTab));
+            source.Interaction.OutputPath = archive;
+            var protection = (ProtectionEditor)sourceTab.Editor!;
+            protection.PortableRecoveryCode = source.RecoveryCode;
+            await protection.ExportPortableCommand.ExecuteAsync();
+
+            await using var target = await UiFixture.CreateAsync(seed: false, dispatcher: dispatcherFails ? new RejectingDispatcher() : null);
+            var vm = target.ViewModel;
+            target.Interaction.ArchivePath = archive;
+            await vm.ChooseRestoreArchiveCommand.ExecuteAsync();
+            vm.RestoreRecoveryCode = source.RecoveryCode;
+            vm.RestoreAdministratorLogin = "admin";
+            vm.RestoreAdministratorPassword = vm.RestoreAdministratorPasswordConfirmation = Password;
+            vm.RestoreReason = "可搬形式の確認失敗";
+            target.Interaction.FailRestoredRecovery = displayFails;
+            target.Interaction.AcknowledgeRestoredRecovery = false;
+
+            var error = await Assert.ThrowsAnyAsync<Exception>(() => vm.RestoreWorkspaceCommand.ExecuteAsync());
+            if (!displayFails && !dispatcherFails) Assert.Equal("RESTORE_RECOVERY_CODE_REQUIRED", Assert.IsType<UseCaseException>(error).Code);
+            Assert.False(target.Lifecycle.IsOpen); Assert.False(vm.IsWorkspaceOpen); Assert.False(vm.HasPendingRecoveryCode);
+            Assert.Empty(vm.RestoreRecoveryCode); Assert.Empty(vm.RestoreAdministratorPassword); Assert.Empty(vm.RestoreAdministratorPasswordConfirmation);
+            Assert.Equal(dispatcherFails ? 0 : 1, target.Interaction.RestoredRecoveryCalls);
+        }
+        finally { if (File.Exists(archive)) File.Delete(archive); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PortableRestoreCancellationSkipsQueuedDialogAndDrainsStartedDialog(bool startDialog)
+    {
+        var archive = Path.Combine(Path.GetTempPath(), $"danka-{Guid.NewGuid():N}.dankaexport");
+        try
+        {
+            await using var source = await UiFixture.CreateAsync(seed: true, editors: true);
+            await source.ViewModel.OpenWorkspaceCommand.ExecuteAsync(); await source.SignInAsync("admin");
+            var sourceTab = source.ViewModel.Tabs.Single(value => value.Editor is ProtectionEditor);
+            Assert.True(await source.ViewModel.SelectTabAsync(sourceTab));
+            source.Interaction.OutputPath = archive;
+            var protection = (ProtectionEditor)sourceTab.Editor!;
+            protection.PortableRecoveryCode = source.RecoveryCode;
+            await protection.ExportPortableCommand.ExecuteAsync();
+            var dispatcher = new QueuedDispatcher();
+            await using var target = await UiFixture.CreateAsync(seed: false, dispatcher: dispatcher);
+            target.Interaction.RestoredRecoveryResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var vm = target.ViewModel;
+            vm.RestoreArchivePath = archive; vm.RestoreRecoveryCode = source.RecoveryCode;
+            vm.RestoreAdministratorLogin = "admin";
+            vm.RestoreAdministratorPassword = vm.RestoreAdministratorPasswordConfirmation = Password;
+            vm.RestoreReason = "確認画面で取消";
+            var restore = vm.RestoreWorkspaceCommand.ExecuteAsync();
+            await dispatcher.Posted.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            if (startDialog) dispatcher.Run();
+            vm.RestoreWorkspaceCommand.Cancel();
+            if (startDialog)
+            {
+                Assert.False(restore.IsCompleted);
+                target.Interaction.RestoredRecoveryResult.SetCanceled();
+            }
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => restore.WaitAsync(TimeSpan.FromSeconds(20)));
+            if (!startDialog) dispatcher.Run();
+            Assert.Equal(startDialog ? 1 : 0, target.Interaction.RestoredRecoveryCalls);
+            Assert.False(target.Lifecycle.IsOpen);
+            Assert.False(File.Exists(Path.Combine(target.DirectoryPath, "workspace.json")));
+        }
+        finally { if (File.Exists(archive)) File.Delete(archive); }
+    }
+
     private static async Task<MapEditor> CreateMapAsync(UiFixture fixture)
     {
         var vm = fixture.ViewModel;
@@ -466,10 +579,12 @@ public sealed class WorkspaceViewModelTests
 
     private sealed class Interaction : IWorkspaceInteraction, IWorkspaceFileInteraction
     {
-        internal bool Confirm = true, FailRecovery;
-        internal bool AcknowledgeRecovery = true;
+        internal bool Confirm = true, FailRecovery, FailRestoredRecovery;
+        internal bool AcknowledgeRecovery = true, AcknowledgeRestoredRecovery = true;
         internal UnsavedDecision Unsaved = UnsavedDecision.Cancel;
-        internal int RecoveryCalls;
+        internal int RecoveryCalls, RestoredRecoveryCalls;
+        internal string? LastRestoredRecoveryCode;
+        internal TaskCompletionSource<bool>? RestoredRecoveryResult;
         internal TaskCompletionSource<string?>? PickerResult;
         internal TaskCompletionSource PickerStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal PickedImage? Image;
@@ -501,9 +616,30 @@ public sealed class WorkspaceViewModelTests
             if (FailRecovery) throw new IOException("fixture-display-failure");
             return new(AcknowledgeRecovery);
         }
+        public ValueTask<bool> ConfirmRestoredRecoveryCodeAsync(string recoveryCode, CancellationToken cancellationToken)
+        {
+            RestoredRecoveryCalls++; LastRestoredRecoveryCode = recoveryCode;
+            Assert.False(string.IsNullOrEmpty(recoveryCode));
+            if (FailRestoredRecovery) throw new IOException("fixture-restored-code-display-failure");
+            if (RestoredRecoveryResult is not null) return new(RestoredRecoveryResult.Task);
+            return new(AcknowledgeRestoredRecovery);
+        }
     }
 
     private sealed class InlineDispatcher : IDispatcher { public void Post(Action action) => action(); }
+    private sealed class TrackingDispatcher : IDispatcher
+    {
+        internal int Posts;
+        public void Post(Action action) { Posts++; action(); }
+    }
+    private sealed class RejectingDispatcher : IDispatcher { public void Post(Action action) => throw new InvalidOperationException("fixture-dispatcher-closed"); }
+    private sealed class QueuedDispatcher : IDispatcher
+    {
+        internal readonly TaskCompletionSource Posted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private Action? pending;
+        public void Post(Action action) { pending = action; Posted.TrySetResult(); }
+        internal void Run() { var action = pending; pending = null; action?.Invoke(); }
+    }
 
     private sealed class FailingTransactions(LocalWorkspaceManager inner, AuthenticationSession session) : IWorkspaceTransactionFactory
     {
@@ -548,11 +684,12 @@ public sealed class WorkspaceViewModelTests
         internal string DirectoryPath => directory;
         internal WorkspaceViewModel ViewModel => vm;
         internal Interaction Interaction => interaction;
+        internal IWorkspaceLifecycle Lifecycle => services.GetRequiredService<IWorkspaceLifecycle>();
         internal IAuthenticationSession Session => services.GetRequiredService<IAuthenticationSession>();
         internal FailingTransactions Transactions => services.GetRequiredService<FailingTransactions>();
         internal string RecoveryCode { get; private set; } = string.Empty;
 
-        internal static async Task<UiFixture> CreateAsync(bool seed, bool editors = false)
+        internal static async Task<UiFixture> CreateAsync(bool seed, bool editors = false, IDispatcher? dispatcher = null)
         {
             var recoveryCode = string.Empty;
             var directory = Path.Combine(Path.GetTempPath(), "Danka.NET.UiFixtures", Guid.NewGuid().ToString("N"));
@@ -564,7 +701,7 @@ public sealed class WorkspaceViewModelTests
             var interaction = new Interaction();
             registrations.AddSingleton<IWorkspaceInteraction>(interaction);
             registrations.AddSingleton<IWorkspaceFileInteraction>(interaction);
-            registrations.AddSingleton<IDispatcher, InlineDispatcher>();
+            registrations.AddSingleton<IDispatcher>(dispatcher ?? new InlineDispatcher());
             if (editors)
             {
                 registrations.AddScoped<WorkspaceEditor, PeopleEditor>();
@@ -589,7 +726,7 @@ public sealed class WorkspaceViewModelTests
             }
             var scope = services.CreateAsyncScope();
             var vm = new WorkspaceViewModel(scope.ServiceProvider.GetRequiredService<IZendiator>(), services.GetRequiredService<IAuthenticationSession>(),
-                services.GetRequiredService<IWorkspaceLifecycle>(), new InlineDispatcher(), interaction, scope.ServiceProvider.GetServices<WorkspaceEditor>()) { WorkspaceDirectory = directory };
+                services.GetRequiredService<IWorkspaceLifecycle>(), services.GetRequiredService<IDispatcher>(), interaction, scope.ServiceProvider.GetServices<WorkspaceEditor>()) { WorkspaceDirectory = directory };
             await vm.ActivateAsync();
             return new(services, scope, directory, vm, interaction) { RecoveryCode = recoveryCode };
         }

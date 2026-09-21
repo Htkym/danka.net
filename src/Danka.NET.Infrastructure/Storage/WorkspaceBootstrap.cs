@@ -100,6 +100,7 @@ public sealed partial class WorkspaceBootstrap(PasswordCredentials passwords, Ti
         DatasetKeys? keys = null;
         try
         {
+            await ResolveInterruptedRestoreAsync(root, abandonUnpublished: false, cancellationToken).ConfigureAwait(false);
             var (pointer, manifest, ring, generation) = await ReadGenerationAsync(root, cancellationToken).ConfigureAwait(false);
             keys = KeyProtection.UnlockLocal(ring);
             await ValidateDatabaseAsync(new(Path.Combine(generation, "dataset.db"), keys, clock, manifest.SchemaVersion), keys.KeyId, cancellationToken).ConfigureAwait(false);
@@ -119,6 +120,11 @@ public sealed partial class WorkspaceBootstrap(PasswordCredentials passwords, Ti
     private static async ValueTask<(WorkspacePointer Pointer, GenerationManifest Manifest, WrappedKeyRing Ring, string Directory)> ReadGenerationAsync(string root, CancellationToken token)
     {
         var pointer = await ReadJsonAsync<WorkspacePointer>(Path.Combine(root, "workspace.json"), token).ConfigureAwait(false);
+        return await ReadGenerationAsync(root, pointer, token).ConfigureAwait(false);
+    }
+
+    private static async ValueTask<(WorkspacePointer Pointer, GenerationManifest Manifest, WrappedKeyRing Ring, string Directory)> ReadGenerationAsync(string root, WorkspacePointer pointer, CancellationToken token)
+    {
         if (pointer.FormatVersion != 1 || pointer.InstallationId == Guid.Empty || pointer.DatasetId == Guid.Empty || pointer.GenerationId == Guid.Empty) throw InvalidWorkspace();
         var generations = Path.Combine(root, "generations"); CheckNotLink(generations);
         var generation = Path.Combine(generations, pointer.GenerationId.ToString("N"));

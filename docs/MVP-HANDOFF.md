@@ -2,6 +2,13 @@
 
 2026-09-22更新。b61473cの停止後に継続指示を受け、get_goalのactiveを確認して再開した。ゴールはv0.1 MVP全体で、未完了。以下の停止記録は過去時点の証跡である。
 
+## 2026-09-22 の一時停止
+
+ユーザーの「キリが良かったらとまってくれる？リミットきそうなので」という指示により、この区切りでgoalをpausedにする。MVP全体は未完了。直近の製品実装は5e698f0f7b56b7ff52025d4feb932daab9246828でcommit/push済み。最終WinUI buildは8projects/0errors/0warnings、限定試験と独立レビューは下記証跡に記録済み。
+
+停止時、子3者の割当はすべてcompleted。起動中の製品アプリはなく、Rootが開始したbuild/test/native sessionも終了している。公開地図表示の5filesは内部worktree published-map-viewerに保存済みだが、未回収・未検証。次の再開はそのSHA照合と検索画面からの遷移接続から始める。停止直前の継続turnはgit/メモ/実装の読取り確認のみで、新しい実装やagent割当は始めていない。元のconcept10ファイルは未追跡のまま維持する。
+
+以下のactive/commit準備という記述は停止前の経過であり、この停止記録を優先する。ユーザーが再開を指示するまでgoal作業を続けない。
 ## 現在の作業
 
 ゴールはDanka.NET v0.1 MVP全体、activeで未完了。保全追加は64601533089c545f755103fc750270d6b650065bでcommit/push済み。寺院名・世帯項目と公開地図候補queryを今回の区切りとしてcommitする。最新HEADはgit logで確認する。公開リリースはしない。

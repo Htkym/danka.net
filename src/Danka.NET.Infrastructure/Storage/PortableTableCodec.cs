@@ -98,6 +98,22 @@ internal static class PortableTableCodec
         return entries;
     }
 
+    internal static async Task ValidateLogicalRowsAsync(SqliteConnection connection, CancellationToken token)
+    {
+        foreach (var schema in (await ReadSchemasAsync(connection, token).ConfigureAwait(false)).Values)
+        {
+            if (!LogicalColumns.Value.TryGetValue(schema.Table, out var logical)) continue;
+            using var command = connection.CreateCommand();
+            var columns = schema.Columns.Where(column => logical.ContainsKey(column.Name)).ToArray();
+            if (columns.Length == 0) continue;
+            command.CommandText = "SELECT " + string.Join(",", columns.Select(column => "\"" + column.Name + "\"")) + " FROM \"" + schema.Table + "\"";
+            using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+            while (await reader.ReadAsync(token).ConfigureAwait(false))
+                for (var index = 0; index < columns.Length; index++)
+                    if (!reader.IsDBNull(index)) ValidateLogicalText(reader.GetString(index), schema.Table, columns[index].Name);
+        }
+    }
+
     internal static async Task<long> ImportTableAsync(SqliteConnection connection, string logicalName, Stream source, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);

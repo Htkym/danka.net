@@ -75,6 +75,7 @@ public sealed class WorkspaceEditorTests
     }
     private sealed class Interaction : IWorkspaceInteraction
     {
+        public ValueTask<string?> ChooseArchiveAsync(CancellationToken cancellationToken) => new((string?)null);
         public ValueTask<string?> ChooseDirectoryAsync(CancellationToken cancellationToken) => new((string?)null);
         public ValueTask<UnsavedDecision> ConfirmUnsavedAsync(bool canSave, CancellationToken cancellationToken) => new(UnsavedDecision.Cancel);
         public ValueTask<bool> ConfirmAsync(string title, string message, CancellationToken cancellationToken) => new(false);

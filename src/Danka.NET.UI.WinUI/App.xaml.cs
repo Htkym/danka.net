@@ -33,6 +33,7 @@ public partial class App : Microsoft.UI.Xaml.Application
         services.AddScoped<WorkspaceEditor, Danka.NET.Presentation.Deceased.DeceasedEditor>();
         services.AddScoped<WorkspaceEditor, Danka.NET.Presentation.Burial.BurialEditor>();
         services.AddScoped<WorkspaceEditor, Danka.NET.Presentation.Maps.MapEditor>();
+        services.AddScoped<WorkspaceEditor, Danka.NET.Presentation.Protection.ProtectionEditor>();
         var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
         window = new MainWindow(provider);
         _window = window;

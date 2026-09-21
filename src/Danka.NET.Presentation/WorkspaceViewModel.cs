@@ -47,6 +47,14 @@ public sealed partial class WorkspaceViewModel : Screen
         AdministratorName = string.Empty;
         SetupPassword = string.Empty;
         SetupPasswordConfirmation = string.Empty;
+        RestoreArchivePath = string.Empty;
+        RestoreRecoveryCode = string.Empty;
+        RestoreAdministratorLogin = string.Empty;
+        RestoreAdministratorPassword = string.Empty;
+        RestoreAdministratorPasswordConfirmation = string.Empty;
+        RestoreReason = string.Empty;
+        RestoreExistingAdministratorLogin = string.Empty;
+        RestoreExistingAdministratorPassword = string.Empty;
         LoginName = string.Empty;
         LoginPassword = string.Empty;
         HouseholdName = string.Empty;
@@ -119,6 +127,8 @@ public sealed partial class WorkspaceViewModel : Screen
     protected override async ValueTask OnDeactivatedAsync()
     {
         _activation = null;
+        ClearRestoreSecrets();
+        LoginPassword = SetupPassword = SetupPasswordConfirmation = string.Empty;
         CancelCommands();
         NotifyCommands();
         if (ActiveEditor is { } editor) await editor.DeactivateAsync();
@@ -208,6 +218,8 @@ public sealed partial class WorkspaceViewModel : Screen
     [Command(CanExecute = nameof(CanUseCommands))]
     private Task CreateWorkspaceAsync(CancellationToken cancellationToken) => RunAsync(async token =>
     {
+        try
+        {
         if (string.IsNullOrWhiteSpace(WorkspaceDirectory)) throw new UseCaseException("VALIDATION_FAILED", "保存先フォルダーを選択してください。");
         if (SetupPassword != SetupPasswordConfirmation) throw new UseCaseException("VALIDATION_FAILED", "確認用パスワードが一致しません。");
         ClearError();
@@ -221,6 +233,8 @@ public sealed partial class WorkspaceViewModel : Screen
         StatusText = "保存先を作成しました。管理者としてログインしてください。";
         SetupPassword = SetupPasswordConfirmation = string.Empty;
         await ShowRecoveryCodeCoreAsync(token);
+        }
+        finally { SetupPassword = SetupPasswordConfirmation = string.Empty; }
     }, cancellationToken);
 
     [Command(CanExecute = nameof(CanUseCommands))]
@@ -299,7 +313,7 @@ public sealed partial class WorkspaceViewModel : Screen
         }
         else await LoadHouseholdsCoreAsync(token);
         }
-        finally { _signInTransition = false; }
+        finally { LoginPassword = string.Empty; _signInTransition = false; }
     }, cancellationToken);
 
     [Command(CanExecute = nameof(CanUseCommands))]
@@ -562,6 +576,7 @@ public sealed partial class WorkspaceViewModel : Screen
         ChooseDirectoryCommand.Cancel(); CreateWorkspaceCommand.Cancel(); OpenWorkspaceCommand.Cancel(); SignInCommand.Cancel();
         ShowRecoveryCodeCommand.Cancel();
         UpgradeWorkspaceCommand.Cancel();
+        ChooseRestoreArchiveCommand.Cancel(); RestoreWorkspaceCommand.Cancel();
         GetHouseholdsCommand.Cancel(); ToggleTrashCommand.Cancel(); NewHouseholdCommand.Cancel(); CancelEditCommand.Cancel();
         SaveHouseholdCommand.Cancel(); SetHouseholdDeletedCommand.Cancel(); LockCommand.Cancel();
     }
@@ -570,6 +585,7 @@ public sealed partial class WorkspaceViewModel : Screen
         ChooseDirectoryCommand.NotifyCanExecuteChanged(); CreateWorkspaceCommand.NotifyCanExecuteChanged(); OpenWorkspaceCommand.NotifyCanExecuteChanged();
         ShowRecoveryCodeCommand.NotifyCanExecuteChanged();
         UpgradeWorkspaceCommand.NotifyCanExecuteChanged();
+        ChooseRestoreArchiveCommand.NotifyCanExecuteChanged(); RestoreWorkspaceCommand.NotifyCanExecuteChanged();
         SignInCommand.NotifyCanExecuteChanged(); GetHouseholdsCommand.NotifyCanExecuteChanged(); ToggleTrashCommand.NotifyCanExecuteChanged();
         NewHouseholdCommand.NotifyCanExecuteChanged(); CancelEditCommand.NotifyCanExecuteChanged(); SaveHouseholdCommand.NotifyCanExecuteChanged();
         SetHouseholdDeletedCommand.NotifyCanExecuteChanged(); LockCommand.NotifyCanExecuteChanged();

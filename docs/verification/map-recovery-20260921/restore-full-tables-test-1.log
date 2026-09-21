@@ -1,0 +1,8 @@
+[rtk] /!\ No hook installed — run `rtk init -g` for automatic token savings
+  Danka.NET.Domain -> D:\gitroot\danka.net\src\Danka.NET.Domain\bin\Release\net10.0\Danka.NET.Domain.dll
+  Danka.NET.Application -> D:\gitroot\danka.net\src\Danka.NET.Application\bin\Release\net10.0\Danka.NET.Application.dll
+  Danka.NET.Infrastructure -> D:\gitroot\danka.net\src\Danka.NET.Infrastructure\bin\Release\net10.0\Danka.NET.Infrastructure.dll
+D:\gitroot\danka.net\tests\Danka.NET.Infrastructure.Tests\Storage\WorkspaceRestoreTests.cs(265,24): error CS0136: A local or parameter named 'reader' cannot be declared in this scope because that name is used in an enclosing local scope to define a local or parameter [D:\gitroot\danka.net\tests\Danka.NET.Infrastructure.Tests\Danka.NET.Infrastructure.Tests.csproj]
+
+
+RTK command failed with exit code 1. If diagnostics are insufficient, run the same skill command once with -Raw.

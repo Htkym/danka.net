@@ -1,0 +1,12 @@
+[rtk] /!\ No hook installed — run `rtk init -g` for automatic token savings
+  Zen.MVVM -> D:\gitroot\zen.mvvm\src\Zen.MVVM\bin\Release\net10.0\Zen.MVVM.dll
+  Danka.NET.Domain -> D:\gitroot\danka.net\src\Danka.NET.Domain\bin\Release\net10.0\Danka.NET.Domain.dll
+  Danka.NET.Application -> D:\gitroot\danka.net\src\Danka.NET.Application\bin\Release\net10.0\Danka.NET.Application.dll
+  Zen.MVVM.SourceGenerator -> D:\gitroot\zen.mvvm\src\Zen.MVVM.SourceGenerator\bin\Release\netstandard2.0\Zen.MVVM.SourceGenerator.dll
+  Danka.NET.Infrastructure -> D:\gitroot\danka.net\src\Danka.NET.Infrastructure\bin\Release\net10.0\Danka.NET.Infrastructure.dll
+  Danka.NET.Presentation -> D:\gitroot\danka.net\src\Danka.NET.Presentation\bin\Release\net10.0\Danka.NET.Presentation.dll
+D:\gitroot\danka.net\tests\Danka.NET.Presentation.Tests\WorkspaceViewModelTests.cs(512,123): error CS0121: The call is ambiguous between the following methods or properties: 'System.Threading.Tasks.ValueTask<Danka.NET.Application.Assets.DecodedMapImage>.ValueTask(System.Threading.Tasks.Task<Danka.NET.Application.Assets.DecodedMapImage>)' and 'System.Threading.Tasks.ValueTask<Danka.NET.Application.Assets.DecodedMapImage>.ValueTask(Danka.NET.Application.Assets.DecodedMapImage)' [D:\gitroot\danka.net\tests\Danka.NET.Presentation.Tests\Danka.NET.Presentation.Tests.csproj]
+D:\gitroot\danka.net\tests\Danka.NET.Presentation.Tests\WorkspaceViewModelTests.cs(296,9): error xUnit2031: Do not use a Where clause to filter before calling Assert.Single. Use the overload of Assert.Single that accepts a filtering function. (https://xunit.net/xunit.analyzers/rules/xUnit2031) [D:\gitroot\danka.net\tests\Danka.NET.Presentation.Tests\Danka.NET.Presentation.Tests.csproj]
+
+
+RTK command failed with exit code 1. If diagnostics are insufficient, run the same skill command once with -Raw.

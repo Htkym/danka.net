@@ -9,6 +9,7 @@
     xmlns:deceased="using:Danka.NET.Presentation.Deceased"
     xmlns:burial="using:Danka.NET.Presentation.Burial"
     xmlns:maps="using:Danka.NET.Presentation.Maps"
+    xmlns:protection="using:Danka.NET.Presentation.Protection"
     Loaded="OnLoaded"
     Unloaded="OnUnloaded">
     <Page.Resources>
@@ -17,7 +18,8 @@
         <DataTemplate x:Key="DeceasedEditorTemplate" x:DataType="deceased:DeceasedEditor"><local:DeceasedEditorView /></DataTemplate>
         <DataTemplate x:Key="BurialEditorTemplate" x:DataType="burial:BurialEditor"><local:BurialEditorView /></DataTemplate>
         <DataTemplate x:Key="MapEditorTemplate" x:DataType="maps:MapEditor"><local:MapEditorView /></DataTemplate>
-        <local:WorkspaceEditorTemplateSelector x:Key="EditorTemplates" People="{StaticResource PeopleEditorTemplate}" Memorial="{StaticResource MemorialEditorTemplate}" Deceased="{StaticResource DeceasedEditorTemplate}" Burial="{StaticResource BurialEditorTemplate}" Map="{StaticResource MapEditorTemplate}" />
+        <DataTemplate x:Key="ProtectionEditorTemplate" x:DataType="protection:ProtectionEditor"><local:ProtectionEditorView /></DataTemplate>
+        <local:WorkspaceEditorTemplateSelector x:Key="EditorTemplates" People="{StaticResource PeopleEditorTemplate}" Memorial="{StaticResource MemorialEditorTemplate}" Deceased="{StaticResource DeceasedEditorTemplate}" Burial="{StaticResource BurialEditorTemplate}" Map="{StaticResource MapEditorTemplate}" Protection="{StaticResource ProtectionEditorTemplate}" />
     </Page.Resources>
     <Grid Padding="24" RowSpacing="16">
         <Grid.RowDefinitions>
@@ -60,6 +62,27 @@
                     <Button Content="既存の保存先を開く" Command="{x:Bind ViewModel.OpenWorkspaceCommand, Mode=OneTime}" AutomationProperties.AutomationId="OpenWorkspace" />
                     <Button Content="保存形式を更新" Command="{x:Bind ViewModel.UpgradeWorkspaceCommand}" Visibility="{x:Bind local:WorkspacePage.BoolToVisibility(ViewModel.NeedsUpgrade), Mode=OneWay}" AutomationProperties.AutomationId="UpgradeWorkspace" />
                 </StackPanel>
+                <Border Padding="16" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" CornerRadius="4">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="バックアップから復旧" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="復旧は、アプリを開き直した初期画面から行います。上で選んだ保存先フォルダーを復旧先として使います。" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <Button Content="アーカイブを選ぶ" Command="{x:Bind ViewModel.ChooseRestoreArchiveCommand}" AutomationProperties.AutomationId="ChooseRestoreArchive" />
+                            <TextBlock Text="{x:Bind ViewModel.RestoreArchivePath, Mode=OneWay}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="430" />
+                        </StackPanel>
+                        <PasswordBox Header="回復コード" Password="{x:Bind ViewModel.RestoreRecoveryCode, Mode=TwoWay}" PasswordChanged="OnPasswordChanged" AutomationProperties.AutomationId="RestoreRecoveryCode" />
+                        <TextBox Header="バックアップ内の管理者の利用者名" Text="{x:Bind ViewModel.RestoreAdministratorLogin, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="RestoreAdministratorLogin" />
+                        <PasswordBox Header="新しい管理者パスワード" Password="{x:Bind ViewModel.RestoreAdministratorPassword, Mode=TwoWay}" PasswordChanged="OnPasswordChanged" AutomationProperties.AutomationId="RestoreAdministratorPassword" />
+                        <PasswordBox Header="新しい管理者パスワード（確認）" Password="{x:Bind ViewModel.RestoreAdministratorPasswordConfirmation, Mode=TwoWay}" PasswordChanged="OnPasswordChanged" AutomationProperties.AutomationId="RestoreAdministratorPasswordConfirmation" />
+                        <TextBox Header="復旧理由" Text="{x:Bind ViewModel.RestoreReason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="RestoreReason" />
+                        <ToggleSwitch Header="既存の保存先を置き換える" IsOn="{x:Bind ViewModel.RestoreReplaceExisting, Mode=TwoWay}" Toggled="OnInputChanged" AutomationProperties.AutomationId="RestoreReplaceExisting" />
+                        <StackPanel Spacing="10" Visibility="{x:Bind local:WorkspacePage.BoolToVisibility(ViewModel.RestoreReplaceExisting), Mode=OneWay}">
+                            <TextBox Header="現在の管理者の利用者名" Text="{x:Bind ViewModel.RestoreExistingAdministratorLogin, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="RestoreExistingAdministratorLogin" />
+                            <PasswordBox Header="現在の管理者パスワード" Password="{x:Bind ViewModel.RestoreExistingAdministratorPassword, Mode=TwoWay}" PasswordChanged="OnPasswordChanged" AutomationProperties.AutomationId="RestoreExistingAdministratorPassword" />
+                        </StackPanel>
+                        <Button Content="復旧を開始" Command="{x:Bind ViewModel.RestoreWorkspaceCommand}" HorizontalAlignment="Left" AutomationProperties.AutomationId="RestoreWorkspace" />
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </ScrollViewer>
 

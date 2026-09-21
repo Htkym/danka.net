@@ -1,6 +1,8 @@
 using Danka.NET.Application;
+using Danka.NET.Application.Assets;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Generated;
+using Danka.NET.Application.Ledger;
 using Danka.NET.Application.Security;
 using Danka.NET.Application.Storage;
 using Danka.NET.Domain.Records;
@@ -12,6 +14,7 @@ using Danka.NET.Presentation.Memorial;
 using Danka.NET.Presentation.Burial;
 using Danka.NET.Presentation.Deceased;
 using Danka.NET.Presentation.Maps;
+using Danka.NET.Presentation.Protection;
 using Microsoft.Extensions.DependencyInjection;
 using Zen.Mvvm;
 
@@ -58,6 +61,9 @@ public sealed class WorkspaceViewModelTests
         await using var fixture = await UiFixture.CreateAsync(seed: false);
         var vm = fixture.ViewModel;
         vm.TempleName = "架空寺院"; vm.AdministratorLogin = "admin"; vm.AdministratorName = "架空管理者";
+        vm.SetupPassword = Password; vm.SetupPasswordConfirmation = "mismatch";
+        await Assert.ThrowsAsync<UseCaseException>(() => vm.CreateWorkspaceCommand.ExecuteAsync());
+        Assert.Empty(vm.SetupPassword); Assert.Empty(vm.SetupPasswordConfirmation);
         vm.SetupPassword = vm.SetupPasswordConfirmation = Password; vm.IsDemo = true;
         fixture.Interaction.FailRecovery = true;
         await Assert.ThrowsAsync<IOException>(() => vm.CreateWorkspaceCommand.ExecuteAsync());
@@ -71,12 +77,14 @@ public sealed class WorkspaceViewModelTests
         Assert.True(await vm.CanLeaveAsync());
         Assert.False(vm.HasPendingRecoveryCode); Assert.Equal(3, fixture.Interaction.RecoveryCalls);
         fixture.Interaction.PickerResult = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.LoginPassword = vm.SetupPassword = vm.SetupPasswordConfirmation = Password;
         var picking = vm.ChooseDirectoryCommand.ExecuteAsync();
         await fixture.Interaction.PickerStarted.Task;
         var closing = vm.DeactivateAsync();
         Assert.False(closing.IsCompleted);
         fixture.Interaction.PickerResult.SetResult("must-not-replace-the-current-directory");
         await closing;
+        Assert.Empty(vm.LoginPassword); Assert.Empty(vm.SetupPassword); Assert.Empty(vm.SetupPasswordConfirmation);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => picking);
         Assert.Equal(fixture.DirectoryPath, vm.WorkspaceDirectory);
     }
@@ -271,6 +279,191 @@ public sealed class WorkspaceViewModelTests
         Assert.Equal(targetSiteId, map.SelectedDocument!.BurialSiteId); Assert.False(map.HasDraft);
     }
 
+    [Fact]
+    public async Task MapImageImportRetriesTheCommittedReceiptAfterTheLeaseExpiresBeforeApply()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var map = await CreateMapAsync(fixture);
+        fixture.Interaction.Image = new PickedImage("地図.png", [7]);
+        var lookupStart = fixture.Transactions.ReceiptLookups.Count;
+        fixture.Transactions.ExpireAfterCommitOnCall = fixture.Transactions.Calls + 1;
+
+        Assert.Equal("SESSION_EXPIRED", (await Assert.ThrowsAsync<UseCaseException>(() => map.ImportInternalBackgroundAsync())).Code);
+        Assert.Null(map.InternalBackgroundAssetId); Assert.True(map.HasDraft);
+
+        await fixture.SignInAsync("admin");
+        var tab = fixture.ViewModel.Tabs.Single(value => value.Editor is MapEditor);
+        Assert.True(await fixture.ViewModel.SelectTabAsync(tab));
+        await map.ImportInternalBackgroundAsync();
+
+        var importLookups = fixture.Transactions.ReceiptLookups.Skip(lookupStart).ToArray();
+        // The committed result reached the editor before Apply detected expiry, so retry attaches it without another request.
+        Assert.Single(importLookups);
+        Assert.NotNull(map.InternalBackgroundAssetId);
+        Assert.Single(fixture.Transactions.CommittedReceipts, value => value.OperationKind == "MapImage.Import.v1");
+    }
+
+    [Fact]
+    public async Task MapSaveStopsEditingRetriesItsReceiptAndOnlyDiscardsAfterConfirmation()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var map = await CreateMapAsync(fixture);
+        fixture.Interaction.Image = new PickedImage("保存前.png", [9]);
+        await map.ImportInternalBackgroundAsync();
+        Assert.NotNull(map.InternalBackgroundAssetId);
+        map.InternalName = "保存前の地図"; map.Reason = "架空保存";
+        var lookupStart = fixture.Transactions.ReceiptLookups.Count;
+        fixture.Transactions.FailOnCall = fixture.Transactions.Calls + 2; // Save commits; GetMapRevision fails.
+
+        await Assert.ThrowsAsync<IOException>(() => map.SaveCommand.ExecuteAsync());
+        Assert.True(map.HasPendingSave); Assert.False(map.CanEditDraft);
+        Assert.False(map.TryUpdateBackgroundTransform(false, scale: 2));
+        Assert.Equal("MAP_DRAFT_READ_ONLY", (await Assert.ThrowsAsync<UseCaseException>(() => map.RemoveInternalBackgroundAsync())).Code);
+        Assert.Equal("MAP_DRAFT_READ_ONLY", (await Assert.ThrowsAsync<UseCaseException>(() => map.ImportInternalBackgroundAsync())).Code);
+        await map.SaveCommand.ExecuteAsync();
+
+        var saveLookups = fixture.Transactions.ReceiptLookups.Skip(lookupStart).Take(2).ToArray();
+        Assert.Equal(2, saveLookups.Length); Assert.Equal(saveLookups[0], saveLookups[1]);
+        Assert.False(map.HasPendingSave); Assert.False(map.HasDraft);
+
+        map.InternalName = "破棄する変更"; map.Reason = "架空再保存";
+        fixture.Transactions.FailOnCall = fixture.Transactions.Calls + 2;
+        await Assert.ThrowsAsync<IOException>(() => map.SaveCommand.ExecuteAsync());
+        map.InternalName = "不確定保存後の変更";
+        Assert.Equal("SAVE_CONFIRMATION_REQUIRED", (await Assert.ThrowsAsync<UseCaseException>(() => map.SaveCommand.ExecuteAsync())).Code);
+        Assert.Equal("不確定保存後の変更", map.InternalName); Assert.True(map.HasPendingSave);
+
+        fixture.Interaction.Unsaved = UnsavedDecision.Discard;
+        Assert.True(await map.ReloadAfterDiscardingDraftAsync());
+        Assert.False(map.HasPendingSave); Assert.False(map.IsEditing);
+    }
+
+    [Fact]
+    public async Task MapVisitorApprovalAlwaysConfirmsTheSavedImageAndRejectsAChangedPlacement()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var map = await CreateMapAsync(fixture);
+        fixture.Interaction.Image = new PickedImage("来訪者.png", [8]);
+        await map.ImportVisitorBackgroundAsync();
+        Assert.True(map.TryUpdateBackgroundTransform(true, scale: 0.0001, offsetX: 99999, offsetY: 99999));
+        map.InternalName = "来訪者背景付き地図"; map.Reason = "架空保存";
+        await map.SaveCommand.ExecuteAsync();
+        Assert.False(map.HasDraft);
+
+        fixture.Interaction.VisitorConfirmation = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var approval = map.ApproveVisitorBackgroundAsync("架空承認");
+        await fixture.Interaction.VisitorConfirmationStarted.Task;
+        Assert.Equal(1, fixture.Interaction.VisitorConfirmationCalls);
+        Assert.True(map.TryUpdateBackgroundTransform(true, offsetX: 100000));
+        fixture.Interaction.VisitorConfirmation.SetResult(true);
+
+        Assert.Equal("MAP_APPROVAL_SOURCE_CHANGED", (await Assert.ThrowsAsync<UseCaseException>(() => approval)).Code);
+        Assert.DoesNotContain(fixture.Transactions.CommittedReceipts, value => value.OperationKind == "MapVisitorBackground.Approve.v1");
+    }
+
+    [Fact]
+    public async Task ProtectionEditorCreatesBackupAndPortableArchivesAndDeniesNonAdministrators()
+    {
+        var backup = Path.Combine(Path.GetTempPath(), $"danka-{Guid.NewGuid():N}.dankabackup");
+        var portable = Path.Combine(Path.GetTempPath(), $"danka-{Guid.NewGuid():N}.dankaexport");
+        try
+        {
+            await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+            var vm = fixture.ViewModel;
+            await vm.OpenWorkspaceCommand.ExecuteAsync();
+            vm.LoginName = "admin"; vm.LoginPassword = "incorrect-password";
+            await Assert.ThrowsAsync<UseCaseException>(() => vm.SignInCommand.ExecuteAsync());
+            Assert.Empty(vm.LoginPassword);
+            await fixture.SignInAsync("admin");
+            var tab = vm.Tabs.Single(value => value.Editor is ProtectionEditor);
+            Assert.True(await vm.SelectTabAsync(tab));
+            var protection = (ProtectionEditor)tab.Editor!;
+
+            fixture.Interaction.OutputPath = backup;
+            await protection.CreateBackupCommand.ExecuteAsync();
+            Assert.True(File.Exists(backup)); Assert.NotEmpty(protection.LastArchiveSummary);
+
+            protection.PortableRecoveryCode = fixture.RecoveryCode;
+            fixture.Interaction.Confirm = false;
+            fixture.Interaction.OutputPath = portable;
+            await protection.ExportPortableCommand.ExecuteAsync();
+            Assert.False(File.Exists(portable)); Assert.Empty(protection.PortableRecoveryCode);
+
+            protection.PortableRecoveryCode = fixture.RecoveryCode;
+            fixture.Interaction.Confirm = true;
+            await protection.ExportPortableCommand.ExecuteAsync();
+            Assert.True(File.Exists(portable)); Assert.Empty(protection.PortableRecoveryCode);
+
+            await vm.LockCommand.ExecuteAsync(); await fixture.SignInAsync("editor");
+            Assert.True(await vm.SelectTabAsync(tab));
+            Assert.False(protection.CanCreateBackup); Assert.False(protection.CanExportPortable);
+            Assert.Equal("ACCESS_DENIED", (await Assert.ThrowsAsync<UseCaseException>(() => protection.CreateBackupAsync())).Code);
+            Assert.Equal("ACCESS_DENIED", (await Assert.ThrowsAsync<UseCaseException>(() => protection.ExportPortableAsync())).Code);
+        }
+        finally
+        {
+            if (File.Exists(backup)) File.Delete(backup);
+            if (File.Exists(portable)) File.Delete(portable);
+        }
+    }
+
+    [Fact]
+    public async Task RestoreKeepsTheCommittedRecoveryCodeUntilAcknowledgedWithoutRepeatingRestore()
+    {
+        var archive = Path.Combine(Path.GetTempPath(), $"danka-{Guid.NewGuid():N}.dankabackup");
+        try
+        {
+            await using var source = await UiFixture.CreateAsync(seed: true, editors: true);
+            await source.ViewModel.OpenWorkspaceCommand.ExecuteAsync(); await source.SignInAsync("admin");
+            var sourceTab = source.ViewModel.Tabs.Single(value => value.Editor is ProtectionEditor);
+            Assert.True(await source.ViewModel.SelectTabAsync(sourceTab));
+            source.Interaction.OutputPath = archive;
+            await ((ProtectionEditor)sourceTab.Editor!).CreateBackupCommand.ExecuteAsync();
+            Assert.True(File.Exists(archive));
+
+            await using var target = await UiFixture.CreateAsync(seed: false);
+            var vm = target.ViewModel;
+            target.Interaction.ArchivePath = archive;
+            await vm.ChooseRestoreArchiveCommand.ExecuteAsync();
+            Assert.Equal(archive, vm.RestoreArchivePath);
+            vm.RestoreRecoveryCode = source.RecoveryCode;
+            vm.RestoreAdministratorLogin = "admin";
+            vm.RestoreAdministratorPassword = vm.RestoreAdministratorPasswordConfirmation = Password;
+            vm.RestoreReason = "回帰テストの復旧";
+            target.Interaction.FailRecovery = true;
+
+            await Assert.ThrowsAsync<IOException>(() => vm.RestoreWorkspaceCommand.ExecuteAsync());
+            Assert.True(vm.IsWorkspaceOpen); Assert.True(vm.HasPendingRecoveryCode);
+            Assert.Empty(vm.RestoreRecoveryCode); Assert.Empty(vm.RestoreAdministratorPassword); Assert.Empty(vm.RestoreAdministratorPasswordConfirmation); Assert.Empty(vm.RestoreExistingAdministratorPassword);
+
+            target.Interaction.FailRecovery = false;
+            target.Interaction.AcknowledgeRecovery = false;
+            vm.RestoreArchivePath = string.Empty; // Showing the pending code must not start restoration again.
+            Assert.Equal("RECOVERY_CODE_PENDING", (await Assert.ThrowsAsync<UseCaseException>(() => vm.ShowRecoveryCodeCommand.ExecuteAsync())).Code);
+            Assert.True(vm.IsWorkspaceOpen); Assert.True(vm.HasPendingRecoveryCode);
+            target.Interaction.AcknowledgeRecovery = true;
+            await vm.ShowRecoveryCodeCommand.ExecuteAsync();
+            Assert.False(vm.HasPendingRecoveryCode); Assert.Equal(3, target.Interaction.RecoveryCalls);
+        }
+        finally { if (File.Exists(archive)) File.Delete(archive); }
+    }
+
+    private static async Task<MapEditor> CreateMapAsync(UiFixture fixture)
+    {
+        var vm = fixture.ViewModel;
+        await vm.OpenWorkspaceCommand.ExecuteAsync(); await fixture.SignInAsync("admin");
+        var burialTab = vm.Tabs.Single(value => value.Editor is BurialEditor);
+        Assert.True(await vm.SelectTabAsync(burialTab));
+        var burial = (BurialEditor)burialTab.Editor!;
+        await burial.NewSiteCommand.ExecuteAsync(); burial.SiteName = "回帰用施設"; await burial.SaveSiteCommand.ExecuteAsync();
+        var mapTab = vm.Tabs.Single(value => value.Editor is MapEditor);
+        Assert.True(await vm.SelectTabAsync(mapTab));
+        var map = (MapEditor)mapTab.Editor!;
+        Assert.True(await map.SelectSiteAsync(map.Sites.Single(value => value.Id == burial.SelectedSite!.Id)));
+        await map.NewBlankMapCommand.ExecuteAsync();
+        return map;
+    }
+
     private sealed class Interaction : IWorkspaceInteraction, IWorkspaceFileInteraction
     {
         internal bool Confirm = true, FailRecovery;
@@ -279,11 +472,21 @@ public sealed class WorkspaceViewModelTests
         internal int RecoveryCalls;
         internal TaskCompletionSource<string?>? PickerResult;
         internal TaskCompletionSource PickerStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal PickedImage? Image;
+        internal TaskCompletionSource<bool>? VisitorConfirmation;
+        internal TaskCompletionSource VisitorConfirmationStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal int VisitorConfirmationCalls;
+        internal string? ArchivePath;
         internal string? OutputPath;
-        public ValueTask<PickedImage?> ChooseImageAsync(CancellationToken cancellationToken) => new((PickedImage?)null);
+        public ValueTask<PickedImage?> ChooseImageAsync(CancellationToken cancellationToken) => new(Image);
+        public ValueTask<string?> ChooseArchiveAsync(CancellationToken cancellationToken) => new(ArchivePath);
         public ValueTask<string?> ChooseOutputPathAsync(string suggestedName, string extension, CancellationToken cancellationToken) => new(OutputPath);
         public ValueTask<bool> ConfirmGuideAsync(ReadOnlyMemory<byte> pdf, CancellationToken cancellationToken) => new(false);
-        public ValueTask<bool> ConfirmVisitorBackgroundAsync(ReadOnlyMemory<byte> png, CancellationToken cancellationToken) => new(false);
+        public async ValueTask<bool> ConfirmVisitorBackgroundAsync(ReadOnlyMemory<byte> png, CancellationToken cancellationToken)
+        {
+            Assert.NotEqual(0, png.Length); VisitorConfirmationCalls++; VisitorConfirmationStarted.TrySetResult();
+            return VisitorConfirmation is null ? false : await VisitorConfirmation.Task.WaitAsync(cancellationToken);
+        }
         public async ValueTask<string?> ChooseDirectoryAsync(CancellationToken cancellationToken)
         {
             PickerStarted.TrySetResult();
@@ -302,14 +505,41 @@ public sealed class WorkspaceViewModelTests
 
     private sealed class InlineDispatcher : IDispatcher { public void Post(Action action) => action(); }
 
-    private sealed class FailingTransactions(LocalWorkspaceManager inner) : IWorkspaceTransactionFactory
+    private sealed class FailingTransactions(LocalWorkspaceManager inner, AuthenticationSession session) : IWorkspaceTransactionFactory
     {
-        internal int Calls, FailOnCall, ExpireOnCall;
-        public ValueTask<IWorkspaceTransaction> BeginAsync(CancellationToken cancellationToken)
+        internal int Calls, FailOnCall, ExpireOnCall, ExpireAfterCommitOnCall;
+        internal List<Guid> ReceiptLookups { get; } = [];
+        internal List<OperationReceipt> CommittedReceipts { get; } = [];
+
+        public async ValueTask<IWorkspaceTransaction> BeginAsync(CancellationToken cancellationToken)
         {
-            if (++Calls == FailOnCall) throw new IOException("fixture-refresh-failure");
-            if (Calls == ExpireOnCall) throw new UseCaseException("SESSION_EXPIRED", "再ログインしてください。");
-            return inner.BeginAsync(cancellationToken);
+            var call = ++Calls;
+            if (call == FailOnCall) throw new IOException("fixture-refresh-failure");
+            if (call == ExpireOnCall) throw new UseCaseException("SESSION_EXPIRED", "再ログインしてください。");
+            return new TrackingTransaction(await inner.BeginAsync(cancellationToken), this, call == ExpireAfterCommitOnCall ? session : null);
+        }
+
+        private sealed class TrackingTransaction(IWorkspaceTransaction inner, FailingTransactions owner, AuthenticationSession? expireAfterCommit) : IWorkspaceTransaction
+        {
+            public long ContentChangeSequence => inner.ContentChangeSequence;
+            public IHouseholdRepository Households => inner.Households;
+            public IPeopleRepository People => inner.People;
+            public Danka.NET.Application.Memorial.IMemorialRepository Memorials => inner.Memorials;
+            public Danka.NET.Application.Burial.IBurialRepository Burials => inner.Burials;
+            public Danka.NET.Application.Maps.IMapRepository Maps => inner.Maps;
+            public ValueTask<UserAccess?> ReadUserAccessAsync(Guid userId, CancellationToken cancellationToken) => inner.ReadUserAccessAsync(userId, cancellationToken);
+            public async ValueTask<OperationReceipt?> FindReceiptAsync(Guid operationId, CancellationToken cancellationToken)
+            {
+                owner.ReceiptLookups.Add(operationId);
+                return await inner.FindReceiptAsync(operationId, cancellationToken);
+            }
+            public void Commit(OperationReceipt receipt, IReadOnlyList<AuditEvent> audits, CancellationToken cancellationToken)
+            {
+                inner.Commit(receipt, audits, cancellationToken);
+                owner.CommittedReceipts.Add(receipt);
+                expireAfterCommit?.Lock();
+            }
+            public ValueTask DisposeAsync() => inner.DisposeAsync();
         }
     }
 
@@ -320,12 +550,15 @@ public sealed class WorkspaceViewModelTests
         internal Interaction Interaction => interaction;
         internal IAuthenticationSession Session => services.GetRequiredService<IAuthenticationSession>();
         internal FailingTransactions Transactions => services.GetRequiredService<FailingTransactions>();
+        internal string RecoveryCode { get; private set; } = string.Empty;
 
         internal static async Task<UiFixture> CreateAsync(bool seed, bool editors = false)
         {
+            var recoveryCode = string.Empty;
             var directory = Path.Combine(Path.GetTempPath(), "Danka.NET.UiFixtures", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
             var registrations = new ServiceCollection().AddDankaApplication().AddDankaLocalWorkspace();
+            registrations.AddSingleton<IMapImageCodec, FixtureMapImageCodec>();
             registrations.AddSingleton<FailingTransactions>();
             registrations.AddSingleton<IWorkspaceTransactionFactory>(provider => provider.GetRequiredService<FailingTransactions>());
             var interaction = new Interaction();
@@ -339,11 +572,13 @@ public sealed class WorkspaceViewModelTests
                 registrations.AddScoped<WorkspaceEditor, BurialEditor>();
                 registrations.AddScoped<WorkspaceEditor, DeceasedEditor>();
                 registrations.AddScoped<WorkspaceEditor, MapEditor>();
+                registrations.AddScoped<WorkspaceEditor, ProtectionEditor>();
             }
             var services = registrations.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
             if (seed)
             {
                 var created = await services.GetRequiredService<WorkspaceBootstrap>().CreateAsync(directory, new("架空寺院", true, "admin", "架空管理者", Password));
+                recoveryCode = created.RecoveryCode;
                 using (created.Workspace)
                 using (var db = created.Workspace.Database.OpenContext())
                 {
@@ -356,7 +591,7 @@ public sealed class WorkspaceViewModelTests
             var vm = new WorkspaceViewModel(scope.ServiceProvider.GetRequiredService<IZendiator>(), services.GetRequiredService<IAuthenticationSession>(),
                 services.GetRequiredService<IWorkspaceLifecycle>(), new InlineDispatcher(), interaction, scope.ServiceProvider.GetServices<WorkspaceEditor>()) { WorkspaceDirectory = directory };
             await vm.ActivateAsync();
-            return new(services, scope, directory, vm, interaction);
+            return new(services, scope, directory, vm, interaction) { RecoveryCode = recoveryCode };
         }
 
         internal async Task SignInAsync(string login)
@@ -369,5 +604,11 @@ public sealed class WorkspaceViewModelTests
             await vm.DisposeAsync(); await scope.DisposeAsync(); await services.DisposeAsync();
             Directory.Delete(directory, true); // This fixture owns its unique empty starting directory.
         }
+    }
+
+    private sealed class FixtureMapImageCodec : IMapImageCodec
+    {
+        private static readonly byte[] Png = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0, 0, 0, 0, 0];
+        public ValueTask<DecodedMapImage> DecodeAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken) => new(new DecodedMapImage("image/png", 1, 1, 1, 1, Png.ToArray()));
     }
 }

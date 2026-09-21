@@ -1,0 +1,38 @@
+[
+  {
+    "Path": "src/Danka.NET.Application/Storage/WorkspaceRestoreSetup.cs",
+    "Sha256": "2C8DC0F5B5B28342D18070397E63FD5B917D6ED15081CC44E79B65427BA6F9C1"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Storage/RestoreWorkspace.cs",
+    "Sha256": "DDC9589F9D8A4B142D2C96CD76F0258E72260C1422805208EAF5457240644745"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Storage/RestoreWorkspaceHandler.cs",
+    "Sha256": "9645A1E006D7587B6A86F6BE4A9DBAAC7A705A827A014FB542981A77F7E8E454"
+  },
+  {
+    "Path": "src/Danka.NET.Application/Storage/IWorkspaceLifecycle.cs",
+    "Sha256": "9CD1C7A4CBBB1EE4BA8C5C4406006E74336E90A102292173AFD34BE5F4236A7F"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/LocalWorkspaceManager.cs",
+    "Sha256": "9F0945A3A2A5C7933F03E62C8449EDCF2745364CA42BA2CEF522A9A3E7DEA142"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/PortableTableCodec.cs",
+    "Sha256": "15C2BF39EF5DF71F6D9D1D4D2BEBBA718D203E4B43FCFE4C6D4DC80B69BAE88E"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/WorkspaceBootstrap.Restore.cs",
+    "Sha256": "3A3AEC57FC2E3912DDFEA715AA08A8FFE49767C776033A6C14099455181A54A9"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/WorkspaceBootstrap.Archive.cs",
+    "Sha256": "CFE79874B4750F67F92D2A0797CA22DD650C8A093432B24D6230B58E059CF94B"
+  },
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/WorkspaceBootstrap.RestoreValidation.cs",
+    "Sha256": "5CBFA284228697C954ED85C9DE0CA0E0E93DB223B03FC041BAB1EE32CC2043B6"
+  }
+]

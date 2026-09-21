@@ -209,7 +209,7 @@ public sealed partial class MapEditor
         NotifyBackgroundState();
     }
 
-    private bool IsEditableDraft() => IsEditing && SelectedVersion is { Status: MapRevisionStatus.Draft };
+    private bool IsEditableDraft() => IsEditing && !saveRequiresConfirmation && SelectedVersion is { Status: MapRevisionStatus.Draft };
     private bool IsCurrentPublishedSelection() => SelectedDocument?.PublishedRevisionId == SelectedVersion?.Id && SelectedVersion?.Status == MapRevisionStatus.Published;
 
     private bool MatchesPendingImageImport(PendingImageImport pending, SessionLease lease, bool visitor) => pending.OwnerId == lease.User.UserId

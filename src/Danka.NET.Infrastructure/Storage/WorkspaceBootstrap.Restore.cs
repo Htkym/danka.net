@@ -1,0 +1,166 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Danka.NET.Application.Common;
+using Danka.NET.Application.Storage;
+using Danka.NET.Domain.Records;
+using Danka.NET.Infrastructure.Protection;
+using Danka.NET.Infrastructure.Security;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+namespace Danka.NET.Infrastructure.Storage;
+
+public sealed partial class WorkspaceBootstrap
+{
+    public ValueTask<CreatedWorkspace> RestoreAsync(string directory, WorkspaceRestoreSetup setup, CancellationToken cancellationToken = default) =>
+        RestoreCoreAsync(directory, setup, static (_, _, publish) => publish(), cancellationToken);
+
+    internal async ValueTask<CreatedWorkspace> RestoreCoreAsync(string directory, WorkspaceRestoreSetup setup,
+        Action<WorkspaceHandle, bool, Action> commit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(setup);
+        ValidateText(setup.Reason, 2048);
+        var login = SqliteAuthenticationGateway.NormalizeLogin(setup.AdministratorLogin);
+        // Validate and hash before creating a generation; the selected historical user ID is retained below.
+        var passwordHash = passwords.Hash(new AppUser(), setup.AdministratorPassword);
+        var root = ValidateDirectory(directory);
+        var generations = Path.Combine(root, "generations");
+        FileStream? ownership = AcquireLock(root);
+        DatasetKeys? keys = null;
+        byte[]? archiveKey = null;
+        string? ownedGeneration = null, ownedPending = null;
+        var published = false;
+        var createdContainer = false;
+        try
+        {
+            await AuthorizeReplacementAsync(root, setup, authenticate: false, cancellationToken).ConfigureAwait(false);
+            var archivePath = Path.GetFullPath(setup.ArchivePath);
+            for (var entry = new FileInfo(archivePath).Directory; entry is not null; entry = entry.Parent) CheckNotLink(entry.FullName);
+            CheckNotLink(archivePath);
+            await using var input = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            var header = await ProtectedArchive.ReadHeaderAsync(input, cancellationToken).ConfigureAwait(false);
+            WrappedKeyRing ring;
+            string recoveryCode;
+            if (header.Kind == ArchiveKind.Backup)
+            {
+                ring = new() { DatasetId = header.DatasetId, KeyId = header.KeyId, RecoveryWrappedPayload = header.WrappedKeyMaterial };
+                keys = KeyProtection.UnlockRecovery(ring, setup.RecoveryCode);
+                archiveKey = keys.BackupKey.ToArray();
+                ring = KeyProtection.RewrapLocal(ring, keys);
+                recoveryCode = setup.RecoveryCode;
+            }
+            else
+            {
+                archiveKey = KeyProtection.UnwrapPortableKey(header.DatasetId, header.ArchiveId, header.WrappedKeyMaterial, setup.RecoveryCode);
+                var created = KeyProtection.Create(header.DatasetId);
+                keys = created.Keys; ring = created.KeyRing; recoveryCode = created.RecoveryCode;
+            }
+
+            if (!Directory.Exists(generations)) { Directory.CreateDirectory(generations); createdContainer = true; }
+            CheckNotLink(generations);
+            var generationId = Guid.NewGuid();
+            var staging = Path.Combine(generations, ".restoring-" + generationId.ToString("N"));
+            if (Path.Exists(staging)) throw InvalidWorkspace();
+            Directory.CreateDirectory(staging); ownedGeneration = staging;
+            Directory.CreateDirectory(Path.Combine(staging, "assets"));
+            var manifest = await ReadArchiveGenerationAsync(input, header, archiveKey, staging, keys, cancellationToken).ConfigureAwait(false);
+            var database = new EncryptedDatasetDatabase(Path.Combine(staging, "dataset.db"), keys, clock);
+            await ValidateRestoredGenerationAsync(database, staging, keys, header, manifest, cancellationToken).ConfigureAwait(false);
+            await ResetRecoveryAdministratorAsync(database, keys.KeyId, login, passwordHash, setup.Reason, header, manifest, cancellationToken).ConfigureAwait(false);
+            await ValidateDatabaseAsync(database, keys.KeyId, cancellationToken).ConfigureAwait(false);
+            bool demo;
+            await using (var db = database.OpenContext())
+                demo = await db.Set<DatasetMetadata>().Select(row => row.IsDemo).SingleAsync(cancellationToken).ConfigureAwait(false);
+            await WriteNewJsonAsync(Path.Combine(staging, "keyring.json"), ring, cancellationToken).ConfigureAwait(false);
+            await WriteNewJsonAsync(Path.Combine(staging, "generation.json"),
+                new GenerationManifest(1, keys.DatasetId, keys.KeyId, generationId, DatasetMetadata.CurrentSchemaVersion, EncryptedSqlite.CryptoProfile), cancellationToken).ConfigureAwait(false);
+            var pointer = new WorkspacePointer(1, Guid.NewGuid(), keys.DatasetId, generationId);
+            cancellationToken.ThrowIfCancellationRequested();
+            var final = Path.Combine(generations, generationId.ToString("N"));
+            Directory.Move(staging, final); ownedGeneration = final;
+            var pending = Path.Combine(root, "workspace.pending-" + generationId.ToString("N") + ".json");
+            ownedPending = pending;
+            await WriteNewJsonAsync(pending, pointer, cancellationToken).ConfigureAwait(false);
+            if (setup.ReplaceExisting)
+                await AuthorizeReplacementAsync(root, setup, authenticate: true, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            var handle = new WorkspaceHandle(root, final, pointer, keys, ownership, clock);
+            var result = new CreatedWorkspace(handle, recoveryCode);
+            commit(handle, demo, () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (setup.ReplaceExisting)
+                    File.Replace(pending, Path.Combine(root, "workspace.json"), Path.Combine(root, "workspace.previous-" + generationId.ToString("N") + ".json"));
+                else File.Move(pending, Path.Combine(root, "workspace.json"), overwrite: false);
+                published = true;
+            });
+            keys = null; ownership = null;
+            return result;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or SqliteException or CryptographicException or ArgumentException or OverflowException)
+        {
+            throw Error("WORKSPACE_RESTORE_FAILED", "復旧できませんでした。回復情報、書出しファイル、保存先を確認してください。以前のデータは保持しています。");
+        }
+        finally
+        {
+            if (archiveKey is not null) CryptographicOperations.ZeroMemory(archiveKey);
+            keys?.Dispose();
+            if (!published)
+            {
+                if (ownedPending is not null) TryDeleteFile(ownedPending);
+                if (ownedGeneration is not null) TryDeleteGeneration(ownedGeneration, generations);
+                if (createdContainer)
+                {
+                    try { Directory.Delete(generations, recursive: false); }
+                    catch (IOException) { } catch (UnauthorizedAccessException) { }
+                }
+            }
+            ownership?.Dispose();
+        }
+    }
+
+    private async Task AuthorizeReplacementAsync(string root, WorkspaceRestoreSetup setup, bool authenticate, CancellationToken token)
+    {
+        if (!setup.ReplaceExisting)
+        {
+            if (Directory.EnumerateFileSystemEntries(root).Any(path => Path.GetFileName(path) != "workspace.lock"))
+                throw Error("WORKSPACE_NOT_EMPTY", "新しい空のフォルダーを選ぶか、既存データの置換を明示してください。");
+            return;
+        }
+        var (_, manifest, ring, generation) = await ReadGenerationAsync(root, token).ConfigureAwait(false);
+        using var keys = KeyProtection.UnlockLocal(ring);
+        var database = new EncryptedDatasetDatabase(Path.Combine(generation, "dataset.db"), keys, clock, manifest.SchemaVersion);
+        await ValidateDatabaseAsync(database, keys.KeyId, token).ConfigureAwait(false);
+        if (!authenticate) return;
+        using var gateway = new SqliteAuthenticationGateway(database, passwords, clock);
+        var actor = await gateway.AuthenticateAsync(setup.ExistingAdministratorLogin ?? "", setup.ExistingAdministratorPassword ?? "", token).ConfigureAwait(false);
+        if (actor is not { Role: UserRole.Administrator, Status: UserStatus.Active })
+            throw Error("RESTORE_AUTH_FAILED", "既存データの置換には、現在の管理者の利用者名とパスワードが必要です。");
+    }
+
+    private async Task ResetRecoveryAdministratorAsync(EncryptedDatasetDatabase database, Guid keyId, string login, string hash,
+        string reason, ArchiveHeader header, ArchiveDatasetManifest manifest, CancellationToken token)
+    {
+        await using var db = database.OpenContext();
+        await using var transaction = await db.Database.BeginTransactionAsync(token).ConfigureAwait(false);
+        var administrator = await db.Set<AppUser>().SingleOrDefaultAsync(user => user.NormalizedLoginName == login && user.Role == UserRole.Administrator, token).ConfigureAwait(false)
+            ?? throw Error("RESTORE_ADMIN_REQUIRED", "復旧データに登録されている管理者の利用者名を指定してください。");
+        administrator.Status = UserStatus.Active; administrator.CredentialHash = hash; administrator.CredentialProfileVersion = 1;
+        administrator.CredentialUpdatedAtUtc = clock.GetUtcNow(); administrator.FailedAttemptCount = 0; administrator.LockoutUntilUtc = null;
+        administrator.SecurityVersion = checked(administrator.SecurityVersion + 1);
+        var protection = await db.Set<ProtectionSettings>().SingleAsync(token).ConfigureAwait(false);
+        protection.RecoveryKeyId = keyId; protection.BackupTarget = null; protection.LastRecoveryVerifiedAtUtc = clock.GetUtcNow();
+        foreach (var run in await db.Set<MaintenanceRun>().Where(row => row.Status == MaintenanceStatus.Running).ToArrayAsync(token).ConfigureAwait(false))
+        { run.Status = MaintenanceStatus.Interrupted; run.FinishedAtUtc = clock.GetUtcNow(); run.ErrorCode = "RECOVERY_INTERRUPTED"; }
+        var metadata = await db.Set<DatasetMetadata>().SingleAsync(token).ConfigureAwait(false);
+        metadata.ContentChangeSequence = checked(metadata.ContentChangeSequence + 1);
+        db.Add(new AuditEvent
+        {
+            Id = Guid.NewGuid(), OperationId = Guid.NewGuid(), ActorKind = ActorKind.Recovery, OccurredAtUtc = clock.GetUtcNow(),
+            EntityType = nameof(DatasetMetadata), EntityId = header.DatasetId, Action = header.Kind == ArchiveKind.Backup ? "RestoreBackup" : "ImportPortable",
+            Reason = reason, BeforeAfterJson = JsonSerializer.Serialize(new { formatVersion = 1, header.ArchiveId, manifest.SnapshotContentSequence, administratorId = administrator.Id, authenticationReset = true })
+        });
+        await db.SaveChangesAsync(token).ConfigureAwait(false);
+        await transaction.CommitAsync(token).ConfigureAwait(false);
+    }
+}

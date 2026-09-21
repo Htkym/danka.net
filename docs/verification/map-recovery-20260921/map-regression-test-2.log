@@ -1,0 +1,17 @@
+[rtk] /!\ No hook installed — run `rtk init -g` for automatic token savings
+Failed Tests:
+  Danka.NET.Tests.WorkspaceViewModelTests.MapImageImportRetriesTheCommittedReceiptAfterTheLeaseExpiresBeforeApply
+    Error Message:
+    Assert.Equal() Failure: Values differ
+    Expected: 2
+    Actual:   1
+    Stack Trace:
+    at Danka.NET.Tests.WorkspaceViewModelTests.MapImageImportRetriesTheCommittedReceiptAfterTheLeaseExpiresBeforeApply() in D:\gitroot\danka.net\tests\Danka.NET.Presentation.Tests\WorkspaceViewModelTests.cs:line 294
+    at Danka.NET.Tests.WorkspaceViewModelTests.MapImageImportRetriesTheCommittedReceiptAfterTheLeaseExpiresBeforeApply() in D:\gitroot\danka.net\tests\Danka.NET.Presentation.Tests\WorkspaceViewModelTests.cs:line 296
+    --- End of stack trace from previous location ---
+    Results File: C:\Users\h_tky\AppData\Local\Temp\rtk_dotnet_testresults_1a0c41cc436c7781\h_tky_MY_OMNI_2026-09-21_22_17_04_net10.0.trx
+    
+
+
+fail dotnet test: 2 passed, 1 failed, 0 skipped, 0 warnings in 1 projects (8.1 s)
+RTK command failed with exit code 1. If diagnostics are insufficient, run the same skill command once with -Raw.

@@ -23,6 +23,16 @@ public sealed class WorkspaceInteraction(Func<XamlRoot?> getRoot, Func<IntPtr> g
         return folder?.Path;
     }
 
+    public async ValueTask<string?> ChooseArchiveAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var picker = new FileOpenPicker();
+        picker.FileTypeFilter.Add(".dankabackup"); picker.FileTypeFilter.Add(".dankaexport");
+        InitializeWithWindow.Initialize(picker, _getWindowHandle());
+        var file = await picker.PickSingleFileAsync().AsTask(cancellationToken);
+        return file?.Path;
+    }
+
     public async ValueTask<UnsavedDecision> ConfirmUnsavedAsync(bool canSave, CancellationToken cancellationToken)
     {
         var dialog = Dialog("入力内容を保存しますか。", "現在の入力内容を保存または破棄してください。キャンセルすると編集を続けられます。");

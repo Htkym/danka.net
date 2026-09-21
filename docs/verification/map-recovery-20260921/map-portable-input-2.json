@@ -1,0 +1,34 @@
+[
+  {
+    "Path": "src/Danka.NET.Infrastructure/Storage/PortableTableCodec.cs",
+    "Sha256": "15C2BF39EF5DF71F6D9D1D4D2BEBBA718D203E4B43FCFE4C6D4DC80B69BAE88E"
+  },
+  {
+    "Path": "tests/Danka.NET.Infrastructure.Tests/Storage/PortableTableCodecTests.cs",
+    "Sha256": "B426F0232C19F3534E321AA00818A6E4AD43889011C966497C6EC2E1B5B9FB52"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/Maps/MapEditor.cs",
+    "Sha256": "A89AFB68B8E148A089FFD544DC3629EC927DA5E39AA7F9918BAF6270BD0C78FA"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/Maps/MapEditor.Media.cs",
+    "Sha256": "7C1DCCA4F747CFE2777109C31D5349BBEC0556ACA2FE32372CE7212EC0B32AB7"
+  },
+  {
+    "Path": "src/Danka.NET.Presentation/IWorkspaceFileInteraction.cs",
+    "Sha256": "64F9D45EF534D6FE506C827ED73C63C8AEA08EC79D8740321FE4A30D78468833"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/WorkspaceFileInteraction.cs",
+    "Sha256": "F85C484BD9B3ECDAE5A4D39ACB2E5C43678E74484987BB4427EEC1D716B7233F"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/MapEditorView.Media.cs",
+    "Sha256": "5DE48F7BE0E1E3265F4A172A2F43447DFE8BDB76485B1AFE348AA406D0BDA8D1"
+  },
+  {
+    "Path": "src/Danka.NET.UI.WinUI/MapEditorView.xaml",
+    "Sha256": "876118880BF12934C54156097A6DE60336CEEF4741D874AAAE2FEAF95D786F05"
+  }
+]

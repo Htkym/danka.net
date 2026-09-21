@@ -38,6 +38,26 @@ public sealed class LocalWorkspaceManager(WorkspaceBootstrap bootstrap, Password
         finally { candidate?.Dispose(); FinishOpening(); }
     }
 
+    public async ValueTask<WorkspaceCreationResult> RestoreAsync(string directory, WorkspaceRestoreSetup setup, CancellationToken cancellationToken = default)
+    {
+        ReserveOpening();
+        try
+        {
+            var restored = await Task.Run(async () => await bootstrap.RestoreCoreAsync(directory, setup, (candidate, demo, publish) =>
+            {
+                lock (gate)
+                {
+                    EnsureNotClosing();
+                    // Publication and ownership transfer are indivisible with respect to DisposeAsync.
+                    // All cancellation checks and fallible data reads precede this point.
+                    publish(); workspace = candidate; isDemo = demo;
+                }
+            }, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+            return new(restored.RecoveryCode);
+        }
+        finally { FinishOpening(); }
+    }
+
     public async ValueTask OpenAsync(string directory, CancellationToken cancellationToken = default)
     {
         ReserveOpening();

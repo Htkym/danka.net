@@ -1,0 +1,36 @@
+<UserControl
+    x:Class="Danka.NET.UI.WinUI.ProtectionEditorView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Danka.NET.UI.WinUI"
+    xmlns:presentation="using:Danka.NET.Presentation.Protection">
+    <ContentControl IsEnabled="{x:Bind local:ProtectionEditorView.IsAvailable(ViewModel.IsBusy), Mode=OneWay}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <StackPanel MaxWidth="680" Spacing="16">
+                <TextBlock Text="保護と持ち出し" Style="{ThemeResource TitleTextBlockStyle}" />
+                <TextBlock Text="バックアップは現在の保存先を保護します。可搬形式には全個人情報が含まれます。" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <InfoBar IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}" IsClosable="False" Severity="Error" Title="操作できませんでした" Message="{x:Bind ViewModel.ErrorText, Mode=OneWay}" />
+                <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                <Border Padding="16" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" CornerRadius="4">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="暗号化バックアップ" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="保存先を選択して、現在の保存先の暗号化バックアップを作成します。" TextWrapping="Wrap" />
+                        <Button Content="バックアップを保存" Command="{x:Bind ViewModel.CreateBackupCommand}" IsEnabled="{x:Bind ViewModel.CanCreateBackup, Mode=OneWay}" HorizontalAlignment="Left" AutomationProperties.AutomationId="CreateWorkspaceBackup" />
+                    </StackPanel>
+                </Border>
+
+                <Border Padding="16" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" CornerRadius="4">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="可搬形式の持ち出し" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="全個人情報を含む可搬形式を作成します。保存先の管理と持ち出し範囲を確認してください。" TextWrapping="Wrap" />
+                        <PasswordBox Header="回復コード" Password="{x:Bind ViewModel.PortableRecoveryCode, Mode=TwoWay}" PasswordChanged="OnPasswordChanged" AutomationProperties.AutomationId="PortableRecoveryCode" />
+                        <Button Content="可搬形式を保存" Command="{x:Bind ViewModel.ExportPortableCommand}" IsEnabled="{x:Bind ViewModel.CanExportPortable, Mode=OneWay}" HorizontalAlignment="Left" AutomationProperties.AutomationId="ExportPortableWorkspace" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="{x:Bind ViewModel.LastArchiveSummary, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AutomationId="ProtectionArchiveSummary" />
+            </StackPanel>
+        </ScrollViewer>
+    </ContentControl>
+</UserControl>

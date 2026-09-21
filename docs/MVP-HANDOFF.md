@@ -1,6 +1,20 @@
 # Danka.NET v0.1 MVP 再開メモ
 
-2026-09-21更新。ゴールはv0.1 MVP全体で、未完了。ユーザーの「一度きりのいいところでとめてください」に合わせ、下記の追加修正と証跡を保存して再度一時停止する。次の再開はユーザーの指示後とし、completeにはしない。
+2026-09-21更新。b61473cの停止後に継続指示を受け、get_goalのactiveを確認して再開した。ゴールはv0.1 MVP全体で、未完了。以下の停止記録は過去時点の証跡である。
+
+## 現在の作業
+
+ユーザーの指示により、今後のFleet worktree・一時資料・生成物はすべてD:/gitroot/danka.net内に置く。gitroot直下の旧danka.net-*16個とzen.mvvm-danka-generator1個は、HEAD/差分/追加ファイル/検証資料をartifacts/fleet-mvp/retired-worktrees-20260921へ退避してSHA-256を照合した後、git worktree removeで削除した。再生成可能なbin/obj/.vs以外を保存し、ブランチは残している。現用danka.netとconcept10原本には触れていない。
+
+現在の環境はdanger-full-access / approval never。sandbox_permissionsは付けない。SDK10.0.300のPATHを明示し、全dotnetをRootだけが逐次実行する。
+
+- Map回帰3件を回収。test-1はfixtureのValueTask型推論とAssert.Single analyzerを修正。test-2は2成功/1失敗で、commit結果を保持できた経路に余分な再要求を期待する試験を修正した。test-3で対象1件成功。3経路と警告0を確認し、map-portable-review-2は指摘なし（SHA F2B4528FF12EBFB6FF5A810396141D511580538703632B0A2219B8FACB7C71AA）。IsEditableDraftには不確定保存中のguardを追加した。旧worktreeのtestsを再コピーしない。
+- 保全UIを回収してDI/template/selectorへ登録済み。protection-ui-test-2.logは3件成功・警告0。初回は別fixtureのChooseArchive stub不足を修正した。review rev1のpassword残留/入力時活動通知をRootが修正し、rev2は指摘なし（SHA24E744FEA7C191ADB3E14BB49FD610F4F311507BE5470801288FA9D6E58C0F0D）。最終protection-ui-build-3.logは8projects/0errors/0warnings。build-2はnative launch時restoreでZen.WinUIのRID targetが消えたNETSDK1047、同projectを-r win-x64でrestoreして解消。SDK/参照版は変更していない。
+- Native PID46816で架空新規作成→ログイン→保全tab→FileSavePicker→659348byte backup保存→正常終了exit0を確認。debug attached session28792は終了済み。protection-native-saved.pngを目視確認。nativeは最後のpassword消去/活動通知の前の版、後者はunit/build/static reviewまで。fixture artifacts/fleet-mvp/protection-native-20260921とencrypted native-backupはコミットしない。
+- /root/resumed_portable_repairの全30表fixtureを回収。Rootがreader変数名重複とPublished部分uniqueindexのseed更新順を直し、restore-full-tables-test-2.logで2件成功・警告0。全30表非空、主キー・Entity revision、raw値、関連、3地図版、4素材の実バイトと復旧時のRunInterruptedを確認。素材のpayloadはこの試験用であり、復旧後の実画像/字体描画の受入とは分ける。旧小fixtureのrestore-test-1.logは8件成功（SHA A1772C9701A95A7B7623883FCF0C1C7A5DBA43406FAAA33EE9F0B3CEC10F41DB）。同じ8件を全体反復せず、変更した往復2件だけを追加実行した。
+- Restore rev2はHigh0/Medium1。input SHA456921E861BD79370D93904C439FDA235A360D1CAA27FBF17A59196539105D16、review SHA2B54AE97D3838A9AA3402EB0733F708849C15675F3B50739018BBDDFF2276708。残件はT-SAFE-13のjournal/完了印からの電源断復帰。backlog実体Markdown line562とTest Spec line180の明示要件であり、別folder再復旧の案内だけでは完了としない。Highのcommit後取消はmanager gate内publish+ownership移譲で解消。旧root再認証はarchive全検証後へ移した。
+- 3子の今回の実装/レビュー/設計提案はすべて完了。Rootの次作業はjournal/完了印。artifacts/fleet-mvp/resume-full-20260921/restore-journal-proposal.md（SHA6AFF100BF644686AB634CF72BB3028E4F5029903F6A35F56B1F39E5FB46EEC8A）は未採用案であり、portable新回復コードをpointer前に確認するprepare/commit境界を提案する。既存の成功後ack契約と調整し、RootがAPI/永続形式を決めてから実装する。MaintenanceRun/scheduler/管理画面等も未完成。
+- TEMP/TMPは検証時にartifacts/fleet-mvp/tempへ設定する。Zen.MVVM側には別作業のdocs/HANDOFF.md、docs/PLAN.md、docs/IMPROVEMENT-PLAN.mdの差分があるので触れない。今回の証跡はdocs/verification/map-recovery-20260921、詳細作業物はartifacts/fleet-mvp/resume-full-20260921。
 
 ## 今回の停止境界
 

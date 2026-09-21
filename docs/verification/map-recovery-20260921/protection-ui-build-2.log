@@ -1,0 +1,19 @@
+[rtk] /!\ No hook installed — run `rtk init -g` for automatic token savings
+  Danka.NET.Domain -> D:\gitroot\danka.net\src\Danka.NET.Domain\bin\Release\net10.0\Danka.NET.Domain.dll
+  Danka.NET.Application -> D:\gitroot\danka.net\src\Danka.NET.Application\bin\Release\net10.0\Danka.NET.Application.dll
+  Zen.MVVM -> D:\gitroot\zen.mvvm\src\Zen.MVVM\bin\Release\net10.0\Zen.MVVM.dll
+  Zen.MVVM.SourceGenerator -> D:\gitroot\zen.mvvm\src\Zen.MVVM.SourceGenerator\bin\Release\netstandard2.0\Zen.MVVM.SourceGenerator.dll
+  Danka.NET.Presentation -> D:\gitroot\danka.net\src\Danka.NET.Presentation\bin\Release\net10.0\Danka.NET.Presentation.dll
+  Danka.NET.Infrastructure -> D:\gitroot\danka.net\src\Danka.NET.Infrastructure\bin\Release\net10.0\Danka.NET.Infrastructure.dll
+C:\Users\h_tky\AppData\Local\dotnet\sdk\10.0.300\Sdks\Microsoft.NET.Sdk\targets\Microsoft.PackageDependencyResolution.targets(266,5): error NETSDK1047: Assets file 'D:\gitroot\zen.mvvm\src\Zen.MVVM.WinUI\obj\project.assets.json' doesn't have a target for 'net10.0-windows10.0.26100.0/win-x64'. Ensure that restore has run and that you have included 'net10.0-windows10.0.26100.0' in the TargetFrameworks for your project. You may also need to include 'win-x64' in your project's RuntimeIdentifiers. [D:\gitroot\zen.mvvm\src\Zen.MVVM.WinUI\Zen.MVVM.WinUI.csproj]
+
+Build FAILED.
+
+C:\Users\h_tky\AppData\Local\dotnet\sdk\10.0.300\Sdks\Microsoft.NET.Sdk\targets\Microsoft.PackageDependencyResolution.targets(266,5): error NETSDK1047: Assets file 'D:\gitroot\zen.mvvm\src\Zen.MVVM.WinUI\obj\project.assets.json' doesn't have a target for 'net10.0-windows10.0.26100.0/win-x64'. Ensure that restore has run and that you have included 'net10.0-windows10.0.26100.0' in the TargetFrameworks for your project. You may also need to include 'win-x64' in your project's RuntimeIdentifiers. [D:\gitroot\zen.mvvm\src\Zen.MVVM.WinUI\Zen.MVVM.WinUI.csproj]
+    0 Warning(s)
+    1 Error(s)
+
+Time Elapsed 00:00:01.49
+
+
+RTK command failed with exit code 1. If diagnostics are insufficient, run the same skill command once with -Raw.

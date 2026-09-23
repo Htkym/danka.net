@@ -5,10 +5,19 @@ namespace Danka.NET.Infrastructure.Storage;
 
 internal sealed partial class SqliteBurialRepository
 {
-    public async ValueTask<IReadOnlyList<BurialSpace>> SpacesAsync(Guid? siteId, Guid? locationId, string key, bool deleted, int skip, int take, CancellationToken token)
+    public async ValueTask<IReadOnlyList<BurialSpace>> SpacesAsync(Guid? siteId, Guid? locationId, string key, bool deleted, int skip, int take, CancellationToken token, Guid? householdId = null)
     {
         var spaces = db.Set<BurialSpace>().AsNoTracking().Where(value => value.IsDeleted == deleted &&
             (siteId == null || value.BurialSiteId == siteId) && (locationId == null || value.NumberingScopeNodeId == locationId));
+        if (householdId is { } requestedHousehold)
+        {
+            spaces = spaces.Where(space =>
+                db.Set<Household>().Any(household => household.Id == requestedHousehold && !household.IsDeleted) &&
+                (db.Set<BurialRight>().Any(right => right.BurialSpaceId == space.Id && right.HouseholdId == requestedHousehold && right.Status == CurrentRecordStatus.Current) ||
+                 db.Set<IntermentRecord>().Any(interment => interment.BurialSpaceId == space.Id && interment.Status == CurrentRecordStatus.Current &&
+                    db.Set<DeceasedRecord>().Any(deceased => deceased.Id == interment.DeceasedRecordId && !deceased.IsDeleted &&
+                        db.Set<DeceasedHouseholdLink>().Any(link => link.DeceasedRecordId == deceased.Id && link.HouseholdId == requestedHousehold && !link.IsDeleted)))));
+        }
         if (key.Length != 0)
         {
             var people = db.Set<Person>().Where(person => !person.IsDeleted && (person.SearchKey.Contains(key) ||

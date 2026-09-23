@@ -36,16 +36,16 @@ public sealed partial class BurialService
         }, cancellationToken);
 
     public ValueTask<IReadOnlyList<BurialSpaceDetails>> SearchAsync(Guid? siteId = null, Guid? locationId = null, string? search = null,
-        bool deleted = false, int skip = 0, int take = 100, CancellationToken cancellationToken = default)
+        bool deleted = false, int skip = 0, int take = 100, CancellationToken cancellationToken = default, Guid? householdId = null)
     {
         InputValidation.Text(search, "検索語", 1024);
-        if (skip < 0 || take is < 1 or > 100) throw Invalid();
+        if (skip < 0 || take is < 1 or > 100 || householdId == Guid.Empty) throw Invalid();
         var key = Danka.NET.Domain.Text.SearchText.Normalize(search);
         return executor.ReadAsync<IReadOnlyList<BurialSpaceDetails>>(deleted ? Permission.DeleteOrRestore : Permission.Read, async (transaction, token) =>
         {
             var results = new List<BurialSpaceDetails>();
             // ponytail: load relations for at most100 displayed rows; batch if measured list latency requires it.
-            foreach (var row in await transaction.Burials.SpacesAsync(siteId, locationId, key, deleted, skip, take, token).ConfigureAwait(false))
+            foreach (var row in await transaction.Burials.SpacesAsync(siteId, locationId, key, deleted, skip, take, token, householdId).ConfigureAwait(false))
                 results.Add(await DetailsAsync(transaction.Burials, row, token).ConfigureAwait(false));
             return results;
         }, cancellationToken);

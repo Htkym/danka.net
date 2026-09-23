@@ -9,7 +9,7 @@ public interface IBurialRepository
     ValueTask<IntermentRecord?> FindIntermentAsync(Guid id, CancellationToken token);
     ValueTask<IReadOnlyList<BurialSite>> SitesAsync(CancellationToken token);
     ValueTask<IReadOnlyList<LocationNode>> LocationsAsync(Guid siteId, CancellationToken token);
-    ValueTask<IReadOnlyList<BurialSpace>> SpacesAsync(Guid? siteId, Guid? locationId, string key, bool deleted, int skip, int take, CancellationToken token);
+    ValueTask<IReadOnlyList<BurialSpace>> SpacesAsync(Guid? siteId, Guid? locationId, string key, bool deleted, int skip, int take, CancellationToken token, Guid? householdId = null);
     ValueTask<IReadOnlyList<BurialRight>> RightsAsync(Guid spaceId, CancellationToken token);
     ValueTask<IReadOnlyList<IntermentRecord>> IntermentsAsync(Guid spaceId, CancellationToken token);
     ValueTask<bool> HasCurrentIntermentAsync(Guid deceasedId, Guid? exceptId, CancellationToken token);

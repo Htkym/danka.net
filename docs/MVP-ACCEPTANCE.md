@@ -2,6 +2,8 @@
 
 正本は concept/v0.1/DankaNET_v0.1_Test_Spec.md。全84ケース。各ケースは資料の全期待結果を満たした時だけ完了にする。部分的な単体成功は総合成功にしない。実見本・別PC・利用者確認は自動fixtureと別に記録する。
 
+主要画面の利用者による通し操作には[V0.1-OPERATION-CHECK.md](V0.1-OPERATION-CHECK.md)を使う。手順書の結果欄は未記入で、利用者受入済みとは扱わない。
+
 2026-09-19のユーザー変更: 別PCの実機試験は不要。元環境のDPAPIに依存しない隔離環境へのexport/importと、件数・原文・関連・全地図版・素材・監査の一致を確認する。T-P0-04/T-SAFE/T-UATの別PC条件はこの試験へ置き換える。寺院見本担当は未定。PDFはMIT/Apache 2.0/自作に限定する。
 
 部分証拠: Domain15b7153の21試験と、artifacts/fleet-mvp/sqlite-probe-final-2.txtの暗号化DB基礎3試験が成功。T-P0-04/T-ARC-02/T-SAFE-01/04などの一部を検証しているが、統合条件は未達のため行全体を完了扱いにしない。

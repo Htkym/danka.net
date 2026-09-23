@@ -2,6 +2,7 @@ using Danka.NET.Application.Ledger;
 using Danka.NET.Presentation;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 
 namespace Danka.NET.UI.WinUI;
 
@@ -13,7 +14,12 @@ public sealed partial class WorkspacePage : Page
     {
         InitializeComponent();
         DataContextChanged += (_, _) => Bindings.Update();
+        AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => RecordUserActivity()), true);
+        AddHandler(PointerWheelChangedEvent, new PointerEventHandler((_, _) => RecordUserActivity()), true);
+        AddHandler(KeyDownEvent, new KeyEventHandler((_, _) => RecordUserActivity()), true);
     }
+
+    private void RecordUserActivity() => (DataContext as WorkspaceViewModel)?.RecordActivity();
 
     public static Visibility BoolToVisibility(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
     public static bool IsAvailable(bool busy) => !busy;

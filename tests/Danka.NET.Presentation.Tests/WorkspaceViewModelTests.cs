@@ -19,6 +19,7 @@ using Danka.NET.Presentation.Deceased;
 using Danka.NET.Presentation.Maps;
 using Danka.NET.Presentation.Protection;
 using Danka.NET.Presentation.Settings;
+using Danka.NET.Presentation.Security;
 using Microsoft.Extensions.DependencyInjection;
 using Zen.Mvvm;
 
@@ -27,6 +28,104 @@ namespace Danka.NET.Tests;
 public sealed class WorkspaceViewModelTests
 {
     private const string Password = "Presentation-Fixture-Only!";
+
+    [Fact, Trait("Acceptance", "T-AUTH-02")]
+    public async Task AdministratorScreenCreatesUserAndHidesAuditAfterAccountSwitch()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var vm = fixture.ViewModel;
+        await vm.OpenWorkspaceCommand.ExecuteAsync(); await fixture.SignInAsync("admin");
+        var tab = vm.Tabs.Single(value => value.Editor is AdminEditor);
+        Assert.True(await vm.SelectTabAsync(tab));
+        var admin = (AdminEditor)tab.Editor!;
+        await admin.NewUserCommand.ExecuteAsync();
+        Assert.True(await admin.SelectUserAsync(null)); // A ListView clearing its selection must not discard a new draft.
+        admin.LoginName = "new-user"; admin.DisplayName = "架空利用者"; admin.Password = "Fresh-Presentation-Only!";
+        admin.Reason = "登録";
+        await admin.SaveCommand.ExecuteAsync();
+        Assert.Contains(admin.Users, value => value.LoginName == "new-user");
+        Assert.Empty(admin.Password);
+        Assert.NotEmpty(admin.AuditEvents);
+        Assert.DoesNotContain(admin.AuditEvents, value => value.ChangesJson.Contains("Fresh-Presentation-Only!", StringComparison.Ordinal));
+
+        await vm.LockCommand.ExecuteAsync(); await fixture.SignInAsync("editor");
+        Assert.Empty(admin.Users); Assert.Empty(admin.AuditEvents); Assert.Empty(admin.Password);
+        await admin.RefreshAsync();
+        Assert.False(admin.IsAdministrator);
+    }
+
+    [Fact, Trait("Acceptance", "T-AUTH-04")]
+    public async Task AdministratorSaveRetriesSameReceiptAfterReadFailureAndSameUserLock()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var vm = fixture.ViewModel;
+        await vm.OpenWorkspaceCommand.ExecuteAsync(); await fixture.SignInAsync("admin");
+        var tab = vm.Tabs.Single(value => value.Editor is AdminEditor);
+        Assert.True(await vm.SelectTabAsync(tab));
+        var admin = (AdminEditor)tab.Editor!;
+        await admin.NewUserCommand.ExecuteAsync();
+        admin.LoginName = "retry-user"; admin.DisplayName = "再試行利用者"; admin.Password = "Retry-Presentation-Only!";
+        admin.Reason = "登録";
+        fixture.Transactions.FailOnCall = fixture.Transactions.Calls + 2; // Write commits, then the user-list read fails.
+        await Assert.ThrowsAsync<IOException>(() => admin.SaveCommand.ExecuteAsync());
+        Assert.True(admin.HasPendingUserSave); Assert.Empty(admin.Password);
+        var receipt = Assert.Single(fixture.Transactions.CommittedReceipts, value => value.OperationKind == "Security.AppUser.v1");
+
+        await vm.LockCommand.ExecuteAsync();
+        Assert.Empty(admin.Users); Assert.Empty(admin.AuditEvents); Assert.Empty(admin.Password);
+        await fixture.SignInAsync("admin");
+        Assert.Equal("retry-user", admin.LoginName); Assert.Equal("再試行利用者", admin.DisplayName);
+        Assert.True(admin.HasPendingUserSave);
+        admin.Password = "Retry-Presentation-Only!";
+        await admin.SaveCommand.ExecuteAsync();
+        Assert.False(admin.HasPendingUserSave); Assert.Empty(admin.Password);
+        Assert.Single(fixture.Transactions.CommittedReceipts, value => value.OperationKind == "Security.AppUser.v1");
+        Assert.Contains(fixture.Transactions.ReceiptLookups, value => value == receipt.OperationId);
+    }
+
+    [Fact, Trait("Acceptance", "T-AUTH-05")]
+    public async Task AdministratorDraftSurvivesRejectedDifferentUserSignIn()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var vm = fixture.ViewModel;
+        await vm.OpenWorkspaceCommand.ExecuteAsync(); await fixture.SignInAsync("admin");
+        var tab = vm.Tabs.Single(value => value.Editor is AdminEditor);
+        Assert.True(await vm.SelectTabAsync(tab));
+        var admin = (AdminEditor)tab.Editor!;
+        await admin.NewUserCommand.ExecuteAsync();
+        admin.LoginName = "unfinished-user"; admin.DisplayName = "未保存の利用者";
+        await vm.LockCommand.ExecuteAsync();
+        fixture.Interaction.Confirm = false;
+        await fixture.SignInAsync("editor");
+        Assert.Null(fixture.Session.Current);
+        Assert.Equal("unfinished-user", admin.LoginName);
+        fixture.Interaction.Confirm = true;
+        await fixture.SignInAsync("admin");
+        Assert.Equal("未保存の利用者", admin.DisplayName);
+        Assert.True(admin.HasDraft);
+        await vm.LockCommand.ExecuteAsync();
+        await fixture.SignInAsync("editor");
+        Assert.False(admin.HasDraft); Assert.Empty(admin.Users); Assert.Empty(admin.AuditEvents);
+    }
+
+    [Fact, Trait("Acceptance", "T-AUTH-08")]
+    public async Task AdministratorCanCorrectRejectedPasswordWithoutDiscardingOtherInput()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var vm = fixture.ViewModel;
+        await vm.OpenWorkspaceCommand.ExecuteAsync(); await fixture.SignInAsync("admin");
+        var tab = vm.Tabs.Single(value => value.Editor is AdminEditor);
+        Assert.True(await vm.SelectTabAsync(tab));
+        var admin = (AdminEditor)tab.Editor!;
+        await admin.NewUserCommand.ExecuteAsync();
+        admin.LoginName = "correctable-user"; admin.DisplayName = "修正する利用者"; admin.Password = "short"; admin.Reason = "登録";
+        Assert.Equal("PASSWORD_POLICY", (await Assert.ThrowsAsync<UseCaseException>(() => admin.SaveCommand.ExecuteAsync())).Code);
+        Assert.False(admin.HasPendingUserSave); Assert.Empty(admin.Password);
+        Assert.Equal("correctable-user", admin.LoginName);
+        admin.Password = "Corrected-Presentation-Only!";
+        await admin.SaveCommand.ExecuteAsync();
+        Assert.Contains(admin.Users, value => value.LoginName == "correctable-user");
+    }
 
     [Fact]
     public async Task DirectorySettingsKeepAnUncertainSaveAndGuardModeChangesAndUserSwitches()
@@ -917,6 +1016,7 @@ public sealed class WorkspaceViewModelTests
                 registrations.AddScoped<WorkspaceEditor, MapEditor>();
                 registrations.AddScoped<WorkspaceEditor, ProtectionEditor>();
                 registrations.AddScoped<WorkspaceEditor, DirectorySettingsEditor>();
+                registrations.AddScoped<WorkspaceEditor, AdminEditor>();
             }
             var services = registrations.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
             if (seed)

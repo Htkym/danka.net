@@ -11,6 +11,28 @@ public sealed class AdminSecurityServiceTests
 {
     private const string Password = "Fixture-password-123!";
 
+    [Fact, Trait("Acceptance", "T-AUTH-08")]
+    public async Task AuditPagesCoverAllEventsWithoutRepeatingOrExposingCredentials()
+    {
+        using var fixture = new WorkspaceFixture();
+        await fixture.SignInAsync();
+        using (var db = fixture.Database.OpenContext())
+        {
+            for (var index = 0; index < 55; index++)
+                db.Add(new AuditEvent { Id = Guid.NewGuid(), ActorKind = ActorKind.User, ActorUserId = fixture.AdministratorId,
+                    OperationId = Guid.NewGuid(), EntityType = nameof(AppUser), EntityId = Guid.NewGuid(), Action = "Test",
+                    BeforeAfterJson = "{\"CredentialHash\":\"secret-hash\",\"displayName\":\"架空\"}" });
+            db.SaveChanges();
+        }
+        var service = new AdminSecurityService(fixture.Transactions, fixture.Session, new PasswordCredentials(), fixture.Clock);
+        var first = await service.GetAuditEventsAsync(new GetAuditEvents());
+        var second = await service.GetAuditEventsAsync(new GetAuditEvents(first[^1].Sequence));
+        Assert.Equal(50, first.Count);
+        Assert.Equal(5, second.Count);
+        Assert.Equal(55, first.Concat(second).Select(value => value.Sequence).Distinct().Count());
+        Assert.DoesNotContain(first.Concat(second), value => value.ChangesJson.Contains("secret-hash", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task LastAdministratorCannotBeDisabledUntilAnotherAdministratorExists()
     {

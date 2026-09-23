@@ -21,6 +21,11 @@ public sealed partial class AdminEditor : WorkspaceEditor
     private Guid listOwnerId;
     private bool applyingUserSelection;
     private bool hasMoreAudit;
+    private PendingUserSave? pendingSave;
+    private static readonly PropertyChangedEventArgs HasPendingUserSaveChanged = new(nameof(HasPendingUserSave));
+
+    private sealed record PendingUserSave(Guid OperationId, Guid Id, long ExpectedRevision, string LoginName, string DisplayName,
+        UserRole Role, UserStatus Status, bool HasPassword, string Reason);
 
     public AdminEditor(IZendiator application, IAuthenticationSession session, IDispatcher dispatcher, IWorkspaceInteraction interaction)
         : base(application, session, dispatcher, interaction)
@@ -40,11 +45,12 @@ public sealed partial class AdminEditor : WorkspaceEditor
     public bool CanManageUsers => CanRead && IsAdministrator;
     public bool CanSaveUser => CanManageUsers && draftId != Guid.Empty;
     public bool CanLoadMoreAudit => CanManageUsers && hasMoreAudit;
+    public bool HasPendingUserSave => pendingSave is not null;
     public bool IsApplyingUserSelection => applyingUserSelection;
-    public override bool HasDraft => draftId != Guid.Empty && (baseline is null
+    public override bool HasDraft => draftId != Guid.Empty && (pendingSave is not null || (baseline is null
         ? !string.IsNullOrEmpty(LoginName) || !string.IsNullOrEmpty(DisplayName) || !string.IsNullOrEmpty(Password) || !string.IsNullOrEmpty(Reason)
         : LoginName != baseline.LoginName || DisplayName != baseline.DisplayName || Role != baseline.Role
-            || Status != baseline.Status || !string.IsNullOrEmpty(Password) || !string.IsNullOrEmpty(Reason));
+            || Status != baseline.Status || !string.IsNullOrEmpty(Password) || !string.IsNullOrEmpty(Reason)));
 
     [Observable, Notify(nameof(HasDraft))] public partial string LoginName { get; set; }
     [Observable, Notify(nameof(HasDraft))] public partial string DisplayName { get; set; }
@@ -85,7 +91,15 @@ public sealed partial class AdminEditor : WorkspaceEditor
         try
         {
             var request = CreateSaveRequest();
-            var saved = await Application.SendAsync(request, cancellationToken);
+            AppUserDetails saved;
+            try { saved = await Application.SendAsync(request, cancellationToken); }
+            catch (UseCaseException error) when (error.Code is "PASSWORD_POLICY" or "LOGIN_CONFLICT" or "LAST_ADMINISTRATOR" or "VALIDATION_FAILED")
+            {
+                pendingSave = null;
+                OnPropertyChanged(HasPendingUserSaveChanged);
+                NotifyDraft();
+                throw;
+            }
             var users = await Application.SendAsync(new GetAppUsers(), cancellationToken);
             var audit = await Application.SendAsync(new GetAuditEvents(), cancellationToken);
             Apply(lease, () =>
@@ -124,6 +138,7 @@ public sealed partial class AdminEditor : WorkspaceEditor
 
     public async Task<bool> SelectUserAsync(AppUserDetails? user, CancellationToken cancellationToken = default)
     {
+        if (user is null && baseline is null && draftId != Guid.Empty) return true;
         if (user?.Id == SelectedUser?.Id && (user is not null || draftId == Guid.Empty)) return true;
         if (!await CanLeaveAsync(cancellationToken)) return false;
         await RunAsync(Permission.ManageUsers, (lease, _) =>
@@ -153,14 +168,17 @@ public sealed partial class AdminEditor : WorkspaceEditor
 
     protected override void ClearPrivateLists()
     {
-        if (Session.Current is not { Role: UserRole.Administrator } user || listOwnerId != Guid.Empty && listOwnerId != user.UserId)
-            ClearAdminState();
-        else Password = string.Empty;
+        Password = string.Empty;
+        ReplaceUsers([]);
+        AuditEvents.Clear();
+        hasMoreAudit = false;
+        OnPropertyChanged(CanLoadMoreAuditChanged);
+        LoadMoreAuditCommand.NotifyCanExecuteChanged();
     }
 
     protected override ValueTask OnActivatedAsync(ActivationScope scope, CancellationToken cancellationToken)
     {
-        if (Session.Current is not { Role: UserRole.Administrator } user || listOwnerId != Guid.Empty && listOwnerId != user.UserId)
+        if (Session.Current is { } user && (user.Role != UserRole.Administrator || listOwnerId != Guid.Empty && listOwnerId != user.UserId))
             ClearAdminState();
         return base.OnActivatedAsync(scope, cancellationToken);
     }
@@ -187,10 +205,26 @@ public sealed partial class AdminEditor : WorkspaceEditor
     {
         if (draftId == Guid.Empty) throw new UseCaseException("USER_REQUIRED", "利用者を選択してください。");
         if (string.IsNullOrWhiteSpace(Reason)) throw new UseCaseException("VALIDATION_FAILED", "変更理由を入力してください。");
+        if (pendingSave?.HasPassword == true && string.IsNullOrEmpty(Password))
+            throw new UseCaseException("USER_SAVE_CONFIRMATION_REQUIRED", "前と同じパスワードを再入力して保存結果を確認してください。");
         if (baseline is null && string.IsNullOrEmpty(Password))
             throw new UseCaseException("PASSWORD_POLICY", "新しい利用者には初期パスワードを入力してください。");
-        return new SaveAppUser(Guid.NewGuid(), draftId, baseline?.Revision ?? 0, LoginName, DisplayName,
-            Role, Status, string.IsNullOrEmpty(Password) ? null : Password, Reason);
+        var candidate = new PendingUserSave(Guid.NewGuid(), draftId, baseline?.Revision ?? 0, LoginName, DisplayName,
+            Role, Status, !string.IsNullOrEmpty(Password), Reason);
+        if (pendingSave is { } pending)
+        {
+            if (candidate with { OperationId = pending.OperationId } != pending)
+                throw new UseCaseException("USER_SAVE_CONFIRMATION_REQUIRED", "保存結果を確認中です。同じ内容とパスワードを再入力して保存するか、入力を破棄して更新してください。");
+            candidate = pending;
+        }
+        else
+        {
+            pendingSave = candidate;
+            OnPropertyChanged(HasPendingUserSaveChanged);
+            NotifyDraft();
+        }
+        return new SaveAppUser(candidate.OperationId, candidate.Id, candidate.ExpectedRevision, candidate.LoginName, candidate.DisplayName,
+            candidate.Role, candidate.Status, candidate.HasPassword ? Password : null, candidate.Reason);
     }
 
     private void LoadUser(AppUserDetails? user)
@@ -199,6 +233,8 @@ public sealed partial class AdminEditor : WorkspaceEditor
         try
         {
             baseline = user;
+            pendingSave = null;
+            OnPropertyChanged(HasPendingUserSaveChanged);
             draftId = user?.Id ?? Guid.Empty;
             SelectedUser = user;
             LoginName = user?.LoginName ?? string.Empty;
@@ -235,6 +271,8 @@ public sealed partial class AdminEditor : WorkspaceEditor
     private void ClearAdminState()
     {
         baseline = null;
+        pendingSave = null;
+        OnPropertyChanged(HasPendingUserSaveChanged);
         draftId = Guid.Empty;
         listOwnerId = Guid.Empty;
         LoadUser(null);

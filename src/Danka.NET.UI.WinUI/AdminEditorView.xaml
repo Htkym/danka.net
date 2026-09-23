@@ -39,6 +39,7 @@
                                 <ToggleSwitch Header="有効" IsOn="{x:Bind local:AdminEditorView.IsActive(ViewModel.Status), Mode=OneWay}" Toggled="OnStatusToggled" AutomationProperties.AutomationId="AppUserActive" />
                                 <PasswordBox Header="初期パスワード・パスワード再設定" Password="{x:Bind ViewModel.Password, Mode=TwoWay}" PasswordChanged="OnPasswordChanged" AutomationProperties.AutomationId="AppUserPassword" />
                                 <TextBlock Text="既存の利用者は、パスワードを変更しない場合は空欄のまま保存します。" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Text="自分の利用者名・役割・状態・パスワードを変更すると、保存後にログインし直す必要があります。" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <TextBox Header="変更理由" Text="{x:Bind ViewModel.Reason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="AppUserReason" />
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <Button Content="利用者を保存" Command="{x:Bind ViewModel.SaveCommand}" IsEnabled="{x:Bind ViewModel.CanSaveUser, Mode=OneWay}" AutomationProperties.AutomationId="SaveAppUser" />

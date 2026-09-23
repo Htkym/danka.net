@@ -1,5 +1,6 @@
 using Danka.NET.Application;
 using Danka.NET.Application.Assets;
+using Danka.NET.Application.Burial;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Generated;
 using Danka.NET.Application.Ledger;
@@ -8,6 +9,7 @@ using Danka.NET.Application.Security;
 using Danka.NET.Application.Storage;
 using Danka.NET.Application.Settings;
 using Danka.NET.Domain.Records;
+using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Maps;
 using Danka.NET.Infrastructure;
 using Danka.NET.Infrastructure.Storage;
@@ -125,6 +127,25 @@ public sealed class WorkspaceViewModelTests
         admin.Password = "Corrected-Presentation-Only!";
         await admin.SaveCommand.ExecuteAsync();
         Assert.Contains(admin.Users, value => value.LoginName == "correctable-user");
+    }
+
+    [Fact, Trait("Acceptance", "T-AUTH-05")]
+    public async Task AdministratorOwnPasswordChangeConfirmsSaveThenRequiresNewLogin()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var vm = fixture.ViewModel;
+        await vm.OpenWorkspaceCommand.ExecuteAsync(); await fixture.SignInAsync("admin");
+        var tab = vm.Tabs.Single(value => value.Editor is AdminEditor);
+        Assert.True(await vm.SelectTabAsync(tab));
+        var admin = (AdminEditor)tab.Editor!;
+        Assert.True(await admin.SelectUserAsync(admin.Users.Single(value => value.LoginName == "admin")));
+        admin.Password = "Changed-Administrator-Only!"; admin.Reason = "本人のパスワード変更";
+        await admin.SaveCommand.ExecuteAsync();
+        Assert.Null(fixture.Session.Current);
+        Assert.Empty(admin.Password); Assert.False(admin.HasPendingUserSave); Assert.False(admin.HasDraft);
+        vm.LoginName = "admin"; vm.LoginPassword = "Changed-Administrator-Only!";
+        await vm.SignInCommand.ExecuteAsync();
+        Assert.True(admin.IsAdministrator);
     }
 
     [Fact]
@@ -706,6 +727,87 @@ public sealed class WorkspaceViewModelTests
         Assert.Equal(chosen.ShapeId, map.SelectedShape!.Value.ShapeId);
         Assert.True(map.SelectedShape.IsSelected);
         Assert.False(map.CanEditDraft);
+    }
+
+    [Fact, Trait("Acceptance", "T-LED-01")]
+    public async Task HouseholdRelatedPersonNavigationPreservesDraftOnCancelAndOpensExactRecord()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var vm = fixture.ViewModel;
+        await vm.OpenWorkspaceCommand.ExecuteAsync(); await fixture.SignInAsync("admin");
+        var householdId = Guid.NewGuid();
+        await fixture.Application.SendAsync(new SaveHousehold(Guid.NewGuid(), householdId, 0, new HouseholdInput("架空世帯")));
+        var personId = Guid.NewGuid();
+        await fixture.Application.SendAsync(new SavePerson(Guid.NewGuid(), personId, 0, new PersonInput("関連人物"))
+        {
+            Households = [new HouseholdRelationInput(Guid.NewGuid(), householdId)]
+        });
+        await vm.GetHouseholdsCommand.ExecuteAsync();
+        Assert.True(await vm.SelectHouseholdAsync(vm.Households.Single(value => value.Id == householdId)));
+        Assert.Equal(personId, Assert.Single(vm.HouseholdPeople).Id);
+
+        vm.HouseholdNote = "未保存の備考";
+        Assert.False(await vm.OpenHouseholdPersonAsync(personId));
+        Assert.Null(vm.ActiveEditor); Assert.Equal("未保存の備考", vm.HouseholdNote);
+
+        fixture.Interaction.Unsaved = UnsavedDecision.Discard;
+        Assert.True(await vm.OpenHouseholdPersonAsync(personId));
+        var people = Assert.IsType<PeopleEditor>(vm.ActiveEditor);
+        Assert.Equal(personId, people.SelectedPerson?.Id);
+    }
+
+    [Fact, Trait("Acceptance", "T-BUR-08")]
+    public async Task HouseholdRelatedBurialSpaceOpensExactCurrentRight()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var vm = fixture.ViewModel;
+        await vm.OpenWorkspaceCommand.ExecuteAsync(); await fixture.SignInAsync("admin");
+        var householdId = Guid.NewGuid();
+        await fixture.Application.SendAsync(new SaveHousehold(Guid.NewGuid(), householdId, 0, new HouseholdInput("墓所関連世帯")));
+        var siteId = Guid.NewGuid();
+        await fixture.Application.SendAsync(new SaveBurialSite(Guid.NewGuid(), siteId, 0, new BurialSiteInput("架空墓地", BurialSiteKind.Cemetery)));
+        var root = Assert.Single(await fixture.Application.SendAsync(new GetLocations(siteId)));
+        var spaceId = Guid.NewGuid();
+        await fixture.Application.SendAsync(new SaveBurialSpace(Guid.NewGuid(), spaceId, 0,
+            new BurialSpaceInput(siteId, root.Id, "奥-01", BurialSpaceKind.GravePlot)));
+        await fixture.Application.SendAsync(new RecordBurialRight(Guid.NewGuid(), Guid.NewGuid(), new BurialRightInput(spaceId, householdId)));
+        await vm.GetHouseholdsCommand.ExecuteAsync();
+        Assert.True(await vm.SelectHouseholdAsync(vm.Households.Single(value => value.Id == householdId)));
+        Assert.Equal(spaceId, Assert.Single(vm.HouseholdBurialSpaces).Id);
+        Assert.True(await vm.OpenHouseholdBurialSpaceAsync(spaceId));
+        var burial = Assert.IsType<BurialEditor>(vm.ActiveEditor);
+        Assert.Equal(siteId, burial.SelectedSite?.Id);
+        Assert.Equal(spaceId, burial.SelectedSpace?.Id);
+        var oldSpace = burial.SelectedSpace!;
+        await fixture.Application.SendAsync(new SaveBurialSpace(Guid.NewGuid(), spaceId, oldSpace.Revision,
+            oldSpace.Input with { CodeRaw = "奥-02" }, "架空の番号訂正"));
+        Assert.True(await vm.SelectTabAsync(vm.Tabs[0]));
+        Assert.True(await vm.OpenHouseholdBurialSpaceAsync(spaceId));
+        Assert.Equal("奥-02", burial.SpaceCode);
+        Assert.Contains("地図", burial.PublishedMapStatusText);
+    }
+
+    [Fact, Trait("Acceptance", "T-LED-05")]
+    public async Task HouseholdRelatedDeceasedOpensItsDirectHouseholdLink()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var vm = fixture.ViewModel;
+        await vm.OpenWorkspaceCommand.ExecuteAsync(); await fixture.SignInAsync("admin");
+        var householdId = Guid.NewGuid();
+        await fixture.Application.SendAsync(new SaveHousehold(Guid.NewGuid(), householdId, 0, new HouseholdInput("故人関連世帯")));
+        var personId = Guid.NewGuid();
+        await fixture.Application.SendAsync(new SavePerson(Guid.NewGuid(), personId, 0, new PersonInput("架空故人")));
+        var deceasedId = Guid.NewGuid();
+        await fixture.Application.SendAsync(new SaveDeceased(Guid.NewGuid(), deceasedId, 0,
+            new DeceasedInput(personId, "架空故人", new HistoricalDate { RawText = "没年不詳" }))
+        {
+            Households = [new HouseholdRelationInput(Guid.NewGuid(), householdId)]
+        });
+        await vm.GetHouseholdsCommand.ExecuteAsync();
+        Assert.True(await vm.SelectHouseholdAsync(vm.Households.Single(value => value.Id == householdId)));
+        Assert.Equal(deceasedId, Assert.Single(vm.HouseholdDeceased).Id);
+        Assert.True(await vm.OpenHouseholdDeceasedAsync(deceasedId));
+        Assert.Equal(deceasedId, Assert.IsType<DeceasedEditor>(vm.ActiveEditor).SelectedDeceased?.Id);
     }
 
     [Fact]

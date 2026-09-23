@@ -100,6 +100,16 @@ public sealed partial class AdminEditor : WorkspaceEditor
                 NotifyDraft();
                 throw;
             }
+            if (lease.CancellationToken.IsCancellationRequested)
+            {
+                // Only a confirmed change to this actor may update the locked screen.
+                if (saved.Id == lease.User.UserId && saved.SecurityVersion != lease.User.SecurityVersion && Session.Current is null)
+                {
+                    LoadUser(saved);
+                    StatusText = "利用者を保存しました。変更後の情報でログインし直してください。";
+                }
+                return;
+            }
             var users = await Application.SendAsync(new GetAppUsers(), cancellationToken);
             var audit = await Application.SendAsync(new GetAuditEvents(), cancellationToken);
             Apply(lease, () =>
@@ -114,8 +124,15 @@ public sealed partial class AdminEditor : WorkspaceEditor
         finally
         {
             // Do not retain a credential for a retry, including when a write committed but the reply failed.
-            Password = string.Empty;
+            if (MayClearPassword(lease)) Password = string.Empty;
         }
+    }
+
+    private bool MayClearPassword(SessionLease lease)
+    {
+        if (Session.Current is null) return true;
+        try { return Session.Capture(Permission.Read).SessionId == lease.SessionId; }
+        catch (UseCaseException) { return false; }
     }
 
     [Command(CanExecute = nameof(CanManageUsers))]

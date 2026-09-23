@@ -95,12 +95,17 @@ public sealed partial class WorkspaceViewModel
             if (SelectedHousehold?.Id != household.Id || exact is null || !await belongsToHousehold(exact, household.Id, token))
                 throw new UseCaseException("RELATED_RECORD_CHANGED", "関連する記録が変更されました。世帯の関連一覧を更新してください。");
             _session.EnsureCurrent(lease);
-            if (!await ResolveUnsavedAsync(token)) return;
             await editor.ActivateAsync();
             try
             {
                 await editor.RefreshAsync(token);
-                if (!await select(editor, exact, token)) return;
+                if (!await ResolveUnsavedAsync(token)) return;
+                var currentHousehold = await _application.SendAsync(new GetHousehold(household.Id), token);
+                var currentTarget = await read(id, token);
+                if (currentHousehold is null || currentHousehold.IsDeleted || currentTarget is null
+                    || !await belongsToHousehold(currentTarget, household.Id, token))
+                    throw new UseCaseException("RELATED_RECORD_CHANGED", "関連する記録が変更されました。世帯の関連一覧を更新してください。");
+                if (!await select(editor, currentTarget, token)) return;
                 _session.EnsureCurrent(lease);
                 SelectedTab = tab;
                 accepted = true;
@@ -126,7 +131,7 @@ public sealed partial class WorkspaceViewModel
         var site = editor.Sites.FirstOrDefault(value => value.Id == space.Input.BurialSiteId);
         if (site is null) throw new UseCaseException("RELATED_RECORD_CHANGED", "区画の施設が見つかりません。世帯の関連一覧を更新してください。");
         if (!await editor.SelectSiteAsync(site, token)) return false;
-        return await editor.SelectSpaceAsync(space, token);
+        return await editor.SelectSpaceAsync(space, token, refreshIfSelected: true, useProvidedDetails: true);
     }
 
     private async Task<bool> IsRelatedBurialSpaceAsync(BurialSpaceDetails space, Guid householdId, CancellationToken token)

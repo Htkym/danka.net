@@ -281,13 +281,14 @@ public sealed partial class BurialEditor : WorkspaceEditor
         return true;
     }
 
-    public async Task<bool> SelectSpaceAsync(BurialSpaceDetails? space, CancellationToken cancellationToken = default)
+    public async Task<bool> SelectSpaceAsync(BurialSpaceDetails? space, CancellationToken cancellationToken = default,
+        bool refreshIfSelected = false, bool useProvidedDetails = false)
     {
-        if (space is null || space.Id == SelectedSpace?.Id) return true;
+        if (space is null || !refreshIfSelected && space.Id == SelectedSpace?.Id) return true;
         if (!await CanLeaveAsync(cancellationToken)) return false;
         await RunAsync(Permission.Read, async (lease, token) =>
         {
-            var detail = space.IsDeleted ? space : await Application.SendAsync(new GetBurialSpace(space.Id), token);
+            var detail = space.IsDeleted || useProvidedDetails ? space : await Application.SendAsync(new GetBurialSpace(space.Id), token);
             if (detail is null) throw new UseCaseException("RECORD_NOT_FOUND", "区画が見つかりません。");
             var resolved = await ResolveSpaceAsync(detail, token);
             var maps = detail.IsDeleted ? null : await Application.SendAsync(new GetPublishedMapTargets(detail.Id), token);

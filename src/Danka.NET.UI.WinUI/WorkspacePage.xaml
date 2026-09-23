@@ -11,6 +11,7 @@
     xmlns:maps="using:Danka.NET.Presentation.Maps"
     xmlns:protection="using:Danka.NET.Presentation.Protection"
     xmlns:settings="using:Danka.NET.Presentation.Settings"
+    xmlns:securityEditor="using:Danka.NET.Presentation.Security"
     Loaded="OnLoaded"
     Unloaded="OnUnloaded">
     <Page.Resources>
@@ -21,7 +22,8 @@
         <DataTemplate x:Key="MapEditorTemplate" x:DataType="maps:MapEditor"><local:MapEditorView /></DataTemplate>
         <DataTemplate x:Key="ProtectionEditorTemplate" x:DataType="protection:ProtectionEditor"><local:ProtectionEditorView /></DataTemplate>
         <DataTemplate x:Key="DirectorySettingsEditorTemplate" x:DataType="settings:DirectorySettingsEditor"><local:DirectorySettingsEditorView /></DataTemplate>
-        <local:WorkspaceEditorTemplateSelector x:Key="EditorTemplates" People="{StaticResource PeopleEditorTemplate}" Memorial="{StaticResource MemorialEditorTemplate}" Deceased="{StaticResource DeceasedEditorTemplate}" Burial="{StaticResource BurialEditorTemplate}" Map="{StaticResource MapEditorTemplate}" Protection="{StaticResource ProtectionEditorTemplate}" DirectorySettings="{StaticResource DirectorySettingsEditorTemplate}" />
+        <DataTemplate x:Key="AdminEditorTemplate" x:DataType="securityEditor:AdminEditor"><local:AdminEditorView /></DataTemplate>
+        <local:WorkspaceEditorTemplateSelector x:Key="EditorTemplates" People="{StaticResource PeopleEditorTemplate}" Memorial="{StaticResource MemorialEditorTemplate}" Deceased="{StaticResource DeceasedEditorTemplate}" Burial="{StaticResource BurialEditorTemplate}" Map="{StaticResource MapEditorTemplate}" Protection="{StaticResource ProtectionEditorTemplate}" DirectorySettings="{StaticResource DirectorySettingsEditorTemplate}" Admin="{StaticResource AdminEditorTemplate}" />
     </Page.Resources>
     <Grid Padding="24" RowSpacing="16">
         <Grid.RowDefinitions>

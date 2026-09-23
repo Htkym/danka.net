@@ -14,6 +14,7 @@ public sealed class WorkspaceEditorTemplateSelector : DataTemplateSelector
     public DataTemplate? Map { get; set; }
     public DataTemplate? Protection { get; set; }
     public DataTemplate? DirectorySettings { get; set; }
+    public DataTemplate? Admin { get; set; }
     protected override DataTemplate? SelectTemplateCore(object item) => item switch
     {
         PeopleEditor => People,
@@ -23,6 +24,7 @@ public sealed class WorkspaceEditorTemplateSelector : DataTemplateSelector
         Danka.NET.Presentation.Maps.MapEditor => Map,
         Danka.NET.Presentation.Protection.ProtectionEditor => Protection,
         Danka.NET.Presentation.Settings.DirectorySettingsEditor => DirectorySettings,
+        Danka.NET.Presentation.Security.AdminEditor => Admin,
         _ => base.SelectTemplateCore(item)
     };
     protected override DataTemplate? SelectTemplateCore(object item, DependencyObject container) => SelectTemplateCore(item);

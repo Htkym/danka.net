@@ -4,6 +4,7 @@ using Danka.NET.Application.Common;
 using Danka.NET.Application.Generated;
 using Danka.NET.Application.Ledger;
 using Danka.NET.Application.Security;
+using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Records;
 using Zen.Mvvm;
 
@@ -91,6 +92,7 @@ public sealed partial class DeceasedEditor : WorkspaceEditor
     [Observable, Notify(nameof(HasDraft))] public partial string DharmaReading { get; set; }
     [Observable, Notify(nameof(HasDraft))] public partial string RecordedAgeLabel { get; set; }
     [Observable, Notify(nameof(HasDraft))] public partial string RecordedAgeText { get; set; }
+    [Observable] public partial string ReferenceFullAgeText { get; private set; }
     [Observable, Notify(nameof(HasDraft))] public partial string Note { get; set; }
     [Observable, Notify(nameof(HasDraft))] public partial string Reason { get; set; }
     [Observable, Notify(nameof(HasDraft))] public partial string HouseholdRelationship { get; set; }
@@ -177,6 +179,7 @@ public sealed partial class DeceasedEditor : WorkspaceEditor
         SelectedRelatedPersonOption = null;
         IsTrashVisible = false;
         IsEditing = false;
+        ReferenceFullAgeText = "参考満年齢: 人物と没年月日を選択すると表示します。";
         OnPropertyChanged(HasDraftChanged);
     }
 
@@ -327,7 +330,11 @@ public sealed partial class DeceasedEditor : WorkspaceEditor
         HouseholdRelationshipNote = value.NoteRaw ?? string.Empty;
     }
 
-    public void SelectPerson(PersonDetails? value) => SelectedPerson = value;
+    public void SelectPerson(PersonDetails? value)
+    {
+        SelectedPerson = value;
+        RefreshReferenceFullAge();
+    }
 
     public void SelectHouseholdOption(HouseholdDetails? value) => SelectedHouseholdOption = value;
 
@@ -370,6 +377,7 @@ public sealed partial class DeceasedEditor : WorkspaceEditor
         SelectedRelatedPersonLink = null;
         SelectedRelatedPersonOption = null;
         HouseholdRelationship = HouseholdRelationshipNote = RelatedPersonRelationship = RelatedPersonRole = RelatedPersonNote = string.Empty;
+        RefreshReferenceFullAge();
         OnPropertyChanged(HasDraftChanged);
     }
 
@@ -502,6 +510,7 @@ public sealed partial class DeceasedEditor : WorkspaceEditor
         }
         finally { isReplacingReferenceOptions = false; }
         OnPropertyChanged(SelectedPersonChanged);
+        RefreshReferenceFullAge();
     }
 
     private void ReplaceRelatedPersonOptions(IReadOnlyList<PersonDetails> values)
@@ -566,7 +575,40 @@ public sealed partial class DeceasedEditor : WorkspaceEditor
         RefreshRelationRows();
     }
 
-    private void OnDeathDateChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => OnPropertyChanged(HasDraftChanged);
+    private void OnDeathDateChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        RefreshReferenceFullAge();
+        OnPropertyChanged(HasDraftChanged);
+    }
+
+    private void RefreshReferenceFullAge()
+    {
+        var death = DeathDate.Build();
+        if (death is null)
+        {
+            ReferenceFullAgeText = "参考満年齢: 没年月日が未入力のため算定できません。";
+            return;
+        }
+        if (DeathDate.HasChanges)
+        {
+            ReferenceFullAgeText = "参考満年齢: 没年月日を編集中のため、保存後に算定します。";
+            return;
+        }
+
+        var birth = SelectedDeceased?.BirthDate ?? SelectedPerson?.Input.BirthDate;
+        var result = AgeCalculator.Calculate(birth, death);
+        ReferenceFullAgeText = result.Years is { } years
+            ? $"参考満年齢: {years}歳（確認済みの生没年月日から算出）"
+            : result.UnavailableReason switch
+            {
+                "BirthDateMissing" => "参考満年齢: 生年月日が未登録のため算定できません。",
+                "BirthDateNotConfirmed" => "参考満年齢: 生年月日が未確認のため算定できません。",
+                "DeathDateNotConfirmed" => "参考満年齢: 没年月日が未確認のため算定できません。",
+                "DeathBeforeBirth" => "参考満年齢: 没年月日が生年月日より前のため算定できません。",
+                "BirthDateIncompleteOrInvalid" => "参考満年齢: 生年月日が不完全または無効のため算定できません。",
+                _ => "参考満年齢: 没年月日が不完全または無効のため算定できません。"
+            };
+    }
 
     private void RefreshRelationRows()
     {

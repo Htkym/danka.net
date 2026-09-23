@@ -739,7 +739,7 @@ public sealed class WorkspaceViewModelTests
         Assert.Same(map, vm.ActiveEditor);
         Assert.True(map.IsActive); Assert.False(burial.IsActive);
         Assert.Equal("未保存の地図入力", map.Reason);
-        map.Reason = string.Empty;
+        fixture.Interaction.Unsaved = UnsavedDecision.Discard;
         await map.OpenLinkedBurialSpaceCommand.ExecuteAsync();
         Assert.Same(burialTab, vm.SelectedTab);
         Assert.False(map.IsActive); Assert.True(burial.IsActive);

@@ -6,6 +6,8 @@
 
 部分証拠: Domain15b7153の21試験と、artifacts/fleet-mvp/sqlite-probe-final-2.txtの暗号化DB基礎3試験が成功。T-P0-04/T-ARC-02/T-SAFE-01/04などの一部を検証しているが、統合条件は未達のため行全体を完了扱いにしない。
 
+2026-09-23の追加証拠は、管理者画面と自動ロック、世帯関連一覧、区画検索から公開図とその逆移動、地図の照合分類に限る。対象試験とビルドの成功を記録し、84ケースの総合判定、寺院見本、利用者受入へ読み替えない。nativeでは架空保存先でログインし、管理画面と空の地図画面の起動まで確認した。性能条件は別に確認する。
+
 | ケース | 指定の検証方法 | 実装/自動検証 | 実機/見本/受入 | 証拠 |
 |---|---|---|---|---|
 | T-P0-01 | 文書照合 | 未実施 | 未実施 | 未登録 |
@@ -19,17 +21,17 @@
 | T-ARC-04 | UI＋DB統合 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-AUTH-01 | Application＋UI | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-AUTH-02 | Application＋UI | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
-| T-AUTH-03 | 認証統合 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
-| T-AUTH-04 | UI手動 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
-| T-AUTH-05 | UI＋Application | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
+| T-AUTH-03 | 認証統合 | 最後の有効管理者の停止防止、利用者登録・再送、自己パスワード変更後の再ログインを限定検証。誤認証・秘密漏えいを含む全条件は未判定 | native管理画面は未実施 | docs/verification/admin-autolock-20260923、対応するAdminSecurityServiceTests・WorkspaceViewModelTests |
+| T-AUTH-04 | UI手動 | 保存済み自動ロック時間の反映、仮想時刻による期限、同一利用者の管理入力保持を限定検証 | 自動／手動ロック後の画面操作は未実施 | docs/verification/admin-autolock-20260923、AuthenticationSessionTests・WorkspaceViewModelTests |
+| T-AUTH-05 | UI＋Application | 管理画面の別利用者切替で破棄確認と非秘密入力の隔離を限定検証 | native切替と他画面を含む全入力の確認は未実施 | docs/verification/admin-autolock-20260923、WorkspaceViewModelTests |
 | T-AUTH-06 | Application＋出力統合 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-AUTH-07 | 保護構成確認 | 未実施 | 未実施 | 未登録 |
-| T-AUTH-08 | 自動保存統合 | System実行、閲覧者権限分離、保存済み連番を限定検証 | 架空保存先でログイン前/lock中の自動保存を確認 | docs/verification/maintenance-20260922 |
-| T-LED-01 | Domain＋DB＋UI | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
+| T-AUTH-08 | 自動保存統合 | System実行、閲覧者権限分離、保存済み連番を限定検証。未保存入力の全画面確認は未実施 | 架空保存先でログイン前/lock中の自動保存を確認 | docs/verification/maintenance-20260922 |
+| T-LED-01 | Domain＋DB＋UI | 世帯・人物の保存と関連一覧から人物を直接開く操作を限定検証。登録から全関連再読込までの総合判定は未実施 | 世帯作成・保存のnative操作は確認済み。新しい関連一覧は未操作 | docs/verification/mvp-ledger-ui-20260920、docs/verification/household-cross-20260923 |
 | T-LED-02 | 検索統合 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-LED-03 | 文字往復＋目視 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-LED-04 | Domain＋DB | 部分検証済み・画面統合待ち | 未実施 | docs/verification/mvp-ledger-ui-20260920、対応サービス試験 |
-| T-LED-05 | DB＋UI | 部分検証済み・画面統合待ち | 未実施 | docs/verification/mvp-ledger-ui-20260920、対応サービス試験 |
+| T-LED-05 | DB＋UI | 人物・故人の関連保存と、世帯から故人の直接関係を使う移動を限定検証。複数世帯・個別関係者の全条件は未判定 | 新しい世帯関連画面のnative操作は未実施 | docs/verification/mvp-ledger-ui-20260920、docs/verification/household-cross-20260923 |
 | T-LED-06 | Domain＋DB | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-LED-07 | Domain | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-LED-08 | Domain＋UI | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
@@ -51,7 +53,7 @@
 | T-BUR-05 | Application＋DB | 部分検証済み・画面統合待ち | 未実施 | docs/verification/mvp-ledger-ui-20260920、対応サービス試験 |
 | T-BUR-06 | Application＋DB | 部分検証済み・画面統合待ち | 未実施 | docs/verification/mvp-ledger-ui-20260920、対応サービス試験 |
 | T-BUR-07 | DB fixture＋Application | 部分検証済み・画面統合待ち | 未実施 | docs/verification/mvp-ledger-ui-20260920、対応サービス試験 |
-| T-BUR-08 | 検索統合＋UI | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
+| T-BUR-08 | 検索統合＋UI | 複数の現在公開図候補の選択、差替え済み候補の拒否、未登録／未公開の区別、指定図形の強調を限定検証。全検索語・墓所／納骨堂の通し条件は未判定 | nativeの検索から公開図への操作は未実施 | docs/verification/map-search-20260923、BurialSearchOpensChosenPublishedShapeAndCancelKeepsCurrentDraft |
 | T-MAP-01 | Domain＋UI＋保存 | 未実施 | 未実施 | 未登録 |
 | T-MAP-02 | 座標単体＋Windows | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-MAP-03 | Domain＋UI | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
@@ -59,12 +61,12 @@
 | T-MAP-05 | 編集単体＋UI | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-MAP-06 | DB＋UI | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-MAP-07 | DB＋Application | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
-| T-MAP-08 | Query＋UI | 未実施 | 未実施 | 未登録 |
+| T-MAP-08 | Query＋UI | 未紐付け・図形なし・所在未確認・素材不正の診断がある。図形の有無と所在確認状態を限定1件で検証。指定状態の混在と公開拒否の一括試験は未実施 | 空の地図画面はnative起動済み。診断一覧と寺院地図の照合は未実施 | docs/verification/map-cross-20260923、DiagnosticsDistinguishUnconfirmedLocationFromMissingShape |
 | T-MAP-09 | Domain＋Application | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-MAP-10 | DB＋UI | 未実施 | 未実施 | 未登録 |
 | T-MAP-11 | DB＋障害注入 | 未実施 | 未実施 | 未登録 |
 | T-MAP-12 | Application＋業務確認 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
-| T-MAP-13 | UI＋性能測定 | 未実施 | 未実施 | 未登録 |
+| T-MAP-13 | UI＋性能測定 | 図形から台帳区画への逆移動、未保存取消・破棄、公開図形の選択を限定1件で検証。合意件数での条件付き性能測定は未実施 | 空の地図画面で逆移動ボタンの表示と無効状態をnative確認。実データでの操作録画は未実施 | docs/verification/map-cross-20260923、BurialSearchOpensChosenPublishedShapeAndCancelKeepsCurrentDraft |
 | T-PDF-01 | Application＋出力 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-PDF-02 | 出力構造＋画像確認 | 未実施 | 未実施 | 未登録 |
 | T-PDF-03 | Application＋画像確認 | 未実施 | 未実施 | 未登録 |

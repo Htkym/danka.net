@@ -45,6 +45,8 @@ public sealed partial class WorkspaceViewModel : Screen
         Tabs = [new("世帯", null), .. (editors ?? []).Select(editor => new WorkspaceTab(editor.Title, editor))];
         foreach (var burial in Tabs.Select(tab => tab.Editor).OfType<BurialEditor>())
             burial.NavigateToPublishedMapAsync = OpenPublishedMapTargetAsync;
+        foreach (var map in Tabs.Select(tab => tab.Editor).OfType<MapEditor>())
+            map.NavigateToBurialSpaceAsync = OpenMapBurialSpaceAsync;
         SelectedTab = Tabs[0];
         Households = [];
         WorkspaceDirectory = string.Empty;

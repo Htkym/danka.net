@@ -78,7 +78,8 @@ public sealed partial class MapService
                 linked.Add(spaceId);
                 var space = await transaction.Burials.FindSpaceAsync(spaceId, token).ConfigureAwait(false);
                 if (space is null || space.IsDeleted || space.BurialSiteId != document.BurialSiteId) { results.Add(new("NeedsReview", "紐付け先の区画を確認してください。", shape.ShapeId, spaceId)); continue; }
-                if (space.CheckStatus != VerificationStatus.Confirmed) results.Add(new("NeedsReview", "区画の現在確認が必要です。", shape.ShapeId, spaceId));
+                if (space.CheckStatus != VerificationStatus.Confirmed)
+                    results.Add(new("SpaceLocationUnconfirmed", "区画の所在確認が必要です。", shape.ShapeId, spaceId));
                 var digest = MapContentDigest.Evidence(content, content.Shapes.Single(value => value.ShapeId == shape.ShapeId), internalAsset);
                 if (shape.VerificationRecordId is not { } recordId || await transaction.Maps.FindVerificationAsync(recordId, token).ConfigureAwait(false) is not { Result: VerificationStatus.Confirmed } record ||
                     record.MapDocumentId != document.Id || record.ShapeId != shape.ShapeId || record.BurialSpaceId != spaceId || record.ContentDigest != digest)
@@ -87,7 +88,12 @@ public sealed partial class MapService
             for (var skip = 0; ; skip += 100)
             {
                 var spaces = await transaction.Burials.SpacesAsync(document.BurialSiteId, null, "", false, skip, 100, token).ConfigureAwait(false);
-                results.AddRange(spaces.Where(value => !linked.Contains(value.Id)).Select(value => new MapDiagnostic("SpaceWithoutShape", "地図図形がない区画です。", null, value.Id)));
+                foreach (var space in spaces.Where(value => !linked.Contains(value.Id)))
+                {
+                    results.Add(new("SpaceWithoutShape", "地図図形がない区画です。", null, space.Id));
+                    if (space.CheckStatus != VerificationStatus.Confirmed)
+                        results.Add(new("SpaceLocationUnconfirmed", "区画の所在確認が必要です。", null, space.Id));
+                }
                 if (spaces.Count < 100) break;
             }
             return results;

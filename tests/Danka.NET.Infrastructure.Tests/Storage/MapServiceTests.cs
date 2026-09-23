@@ -15,6 +15,42 @@ public sealed class MapServiceTests : IDisposable
     private readonly WorkspaceFixture fixture = new();
     private MapService Service => new(fixture.Transactions, fixture.Session, new UnusedAssetStore(), fixture.Clock);
 
+    [Fact, Trait("Acceptance", "T-MAP-08")]
+    public async Task DiagnosticsDistinguishUnconfirmedLocationFromMissingShape()
+    {
+        await fixture.SignInAsync();
+        var (siteId, spaceId) = await AddSiteAndSpaceAsync();
+        var revisionId = Guid.NewGuid();
+        await Service.SaveDraftAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, revisionId, 0, siteId, "架空墓地図", new(100, 100, [])));
+        var unconfirmed = await Service.DiagnosticsAsync(revisionId);
+        Assert.Contains(unconfirmed, value => value.Code == "SpaceWithoutShape" && value.BurialSpaceId == spaceId);
+        Assert.Contains(unconfirmed, value => value.Code == "SpaceLocationUnconfirmed" && value.BurialSpaceId == spaceId);
+
+        using (var db = fixture.Database.OpenContext())
+        {
+            var space = db.Set<BurialSpace>().Single(value => value.Id == spaceId);
+            space.CheckStatus = Danka.NET.Domain.Dates.VerificationStatus.Confirmed;
+            space.CheckedByUserId = fixture.AdministratorId;
+            space.CheckedAtUtc = DateTimeOffset.UtcNow;
+            db.SaveChanges();
+        }
+        var confirmed = await Service.DiagnosticsAsync(revisionId);
+        Assert.Contains(confirmed, value => value.Code == "SpaceWithoutShape" && value.BurialSpaceId == spaceId);
+        Assert.DoesNotContain(confirmed, value => value.Code == "SpaceLocationUnconfirmed" && value.BurialSpaceId == spaceId);
+
+        using (var db = fixture.Database.OpenContext())
+        {
+            db.Set<BurialSpace>().Single(value => value.Id == spaceId).CheckStatus = Danka.NET.Domain.Dates.VerificationStatus.NeedsReview;
+            db.SaveChanges();
+        }
+        var linkedRevisionId = Guid.NewGuid();
+        var shapeId = Guid.NewGuid();
+        await Service.SaveDraftAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, linkedRevisionId, 0, siteId, "所在未確認の図", new(100, 100,
+            [new(shapeId, new(10, 10, 20, 20), spaceId, null, 0)])));
+        Assert.Contains(await Service.DiagnosticsAsync(linkedRevisionId),
+            value => value.Code == "SpaceLocationUnconfirmed" && value.ShapeId == shapeId && value.BurialSpaceId == spaceId);
+    }
+
     [Fact, Trait("Acceptance", "T-BUR-08")]
     public async Task ViewerSearchTargetsOnlyCurrentPublishedShapesAndDistinguishesMissingMaps()
     {

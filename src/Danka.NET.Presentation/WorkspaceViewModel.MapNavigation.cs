@@ -28,16 +28,6 @@ public sealed partial class WorkspaceViewModel
                 throw new UseCaseException("MAP_TARGET_CHANGED", "地図に紐付く区画が変更されています。地図を更新してください。");
             if (!ReferenceEquals(ActiveEditor, map) || map.SelectedShape?.Value is not { } selected
                 || selected.ShapeId != shapeId || selected.BurialSpaceId != burialSpaceId || map.SelectedSite?.Id != mapSite.Id) return;
-            if (!await ResolveUnsavedAsync(token)) return;
-            _session.EnsureCurrent(lease);
-            if (!ReferenceEquals(ActiveEditor, map) || map.SelectedShape?.Value is not { } retained
-                || retained.ShapeId != shapeId || retained.BurialSpaceId != burialSpaceId || map.SelectedSite?.Id != mapSite.Id) return;
-
-            var latest = await _application.SendAsync(new GetBurialSpace(burialSpaceId), token);
-            _session.EnsureCurrent(lease);
-            if (latest is null || latest.IsDeleted || latest.Input.BurialSiteId != mapSite.Id)
-                throw new UseCaseException("MAP_TARGET_CHANGED", "地図に紐付く区画が変更されています。地図を更新してください。");
-
             try
             {
                 await burial.ActivateAsync();
@@ -45,8 +35,18 @@ public sealed partial class WorkspaceViewModel
                 var site = burial.Sites.FirstOrDefault(value => value.Id == mapSite.Id)
                     ?? throw new UseCaseException("MAP_TARGET_CHANGED", "区画の施設が変更されています。地図を更新してください。");
                 if (!await burial.SelectSiteAsync(site, token)
-                    || !await burial.SelectSpaceAsync(latest, token, refreshIfSelected: true, useProvidedDetails: true)) return;
+                    || !await burial.SelectSpaceAsync(prepared, token, refreshIfSelected: true, useProvidedDetails: true)) return;
                 _session.EnsureCurrent(lease);
+                if (!ReferenceEquals(ActiveEditor, map) || map.SelectedShape?.Value is not { } ready
+                    || ready.ShapeId != shapeId || ready.BurialSpaceId != burialSpaceId || map.SelectedSite?.Id != mapSite.Id) return;
+                if (!await ResolveUnsavedAsync(token)) return;
+                _session.EnsureCurrent(lease);
+                if (!ReferenceEquals(ActiveEditor, map)) return;
+                var current = await _application.SendAsync(new GetBurialSpace(burialSpaceId), token);
+                _session.EnsureCurrent(lease);
+                if (current is null || current.IsDeleted || current.Input.BurialSiteId != mapSite.Id
+                    || current.Revision != prepared.Revision)
+                    throw new UseCaseException("MAP_TARGET_CHANGED", "地図に紐付く区画が変更されています。地図を更新してください。");
                 await map.DeactivateAsync();
                 _session.EnsureCurrent(lease);
                 SelectedTab = tab;

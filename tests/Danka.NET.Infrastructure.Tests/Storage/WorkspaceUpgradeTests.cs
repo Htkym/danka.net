@@ -50,7 +50,7 @@ public sealed class WorkspaceUpgradeTests : IDisposable
         WriteJson(Path.Combine(root, "workspace.json"), pointer);
     }
 
-    [Fact, Trait("Acceptance", "T-SAFE-11"), Trait("Acceptance", "T-ARC-02")]
+    [Fact, Trait("Acceptance", "T-SAFE-11"), Trait("Acceptance", "T-SAFE-14"), Trait("Acceptance", "T-ARC-02")]
     public async Task UpgradePreservesOriginalsAndHistoryWhileAllowingDraftShapeRemoval()
     {
         var bootstrap = new WorkspaceBootstrap(passwords);
@@ -68,6 +68,8 @@ public sealed class WorkspaceUpgradeTests : IDisposable
             Assert.Equal(JsonSerializer.Serialize(person), JsonSerializer.Serialize(copied));
             Assert.Equal(JsonSerializer.Serialize(evidence), JsonSerializer.Serialize(db.Set<MapVerificationRecord>().Single()));
             Assert.Equal(DatasetMetadata.CurrentSchemaVersion, db.Set<DatasetMetadata>().Single().SchemaVersion);
+            var oldReader = new EncryptedDatasetDatabase(Path.Combine(root, "generations", upgraded.GenerationId.ToString("N"), "dataset.db"), keys, null, 1);
+            Assert.Equal("DATASET_INVALID", Assert.Throws<UseCaseException>(() => oldReader.OpenContext()).Code);
             Assert.Single(db.Set<AuditEvent>().Where(value => value.Action == "UpgradeSchema"));
             _ = db.Set<MapRevision>().Single(value => value.Id == draftId);
             db.Remove(db.Set<MapShape>().Single(value => value.ShapeId == shapeId)); db.SaveChanges();
@@ -81,7 +83,7 @@ public sealed class WorkspaceUpgradeTests : IDisposable
         Assert.True(File.Exists(Path.Combine(root, "workspace.previous-" + reopened.GenerationId.ToString("N") + ".json")));
     }
 
-    [Fact, Trait("Acceptance", "T-SAFE-11")]
+    [Fact, Trait("Acceptance", "T-SAFE-11"), Trait("Acceptance", "T-SAFE-14")]
     public async Task BadCredentialsAndInvalidAssetsNeverReplaceTheOriginalGeneration()
     {
         var bootstrap = new WorkspaceBootstrap(passwords);

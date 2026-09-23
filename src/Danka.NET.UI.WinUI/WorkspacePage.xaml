@@ -3,6 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:application="using:Danka.NET.Application.Ledger"
+    xmlns:burialApplication="using:Danka.NET.Application.Burial"
     xmlns:local="using:Danka.NET.UI.WinUI"
     xmlns:people="using:Danka.NET.Presentation.People"
     xmlns:memorial="using:Danka.NET.Presentation.Memorial"
@@ -179,6 +180,49 @@
                         <Button Content="保存" Command="{x:Bind ViewModel.SaveHouseholdCommand}" AutomationProperties.AutomationId="SaveHousehold" />
                         <Button Content="編集を取り消す" Command="{x:Bind ViewModel.CancelEditCommand}" AutomationProperties.AutomationId="CancelHouseholdEdit" />
                         <Button Content="{x:Bind local:WorkspacePage.DeleteButtonText(ViewModel.SelectedHousehold), Mode=OneWay}" Command="{x:Bind ViewModel.SetHouseholdDeletedCommand}" Visibility="{x:Bind local:WorkspacePage.BoolToVisibility(ViewModel.IsAdministrator), Mode=OneWay}" AutomationProperties.AutomationId="SetHouseholdDeleted" />
+                    </StackPanel>
+                    <StackPanel Spacing="12" Visibility="{x:Bind local:WorkspacePage.RelatedVisibility(ViewModel.SelectedHousehold), Mode=OneWay}">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <TextBlock Text="この世帯に関連する記録" Style="{ThemeResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
+                            <Button Content="関連を更新" Click="OnRefreshHouseholdRelations" AutomationProperties.AutomationId="RefreshHouseholdRelations" />
+                        </StackPanel>
+                        <TextBlock Text="家族・故人・墓所はそれぞれの登録済みの関連から表示します。" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="家族" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                        <ListView ItemsSource="{x:Bind ViewModel.HouseholdPeople}" MaxHeight="180" SelectionMode="None" AutomationProperties.AutomationId="HouseholdPeople">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="application:PersonDetails">
+                                    <Grid Padding="4" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <TextBlock Text="{x:Bind Input.NameRaw}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <Button Grid.Column="1" Content="開く" Tag="{x:Bind Id}" Click="OnOpenHouseholdPerson" AutomationProperties.Name="人物を開く" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <Button Content="家族をさらに読み込む" Click="OnLoadMoreHouseholdPeople" Visibility="{x:Bind local:WorkspacePage.BoolToVisibility(ViewModel.HasMoreHouseholdPeople), Mode=OneWay}" HorizontalAlignment="Left" AutomationProperties.AutomationId="LoadMoreHouseholdPeople" />
+                        <TextBlock Text="故人" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                        <ListView ItemsSource="{x:Bind ViewModel.HouseholdDeceased}" MaxHeight="180" SelectionMode="None" AutomationProperties.AutomationId="HouseholdDeceased">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="application:DeceasedDetails">
+                                    <Grid Padding="4" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <TextBlock Text="{x:Bind Input.SecularNameRaw}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <Button Grid.Column="1" Content="開く" Tag="{x:Bind Id}" Click="OnOpenHouseholdDeceased" AutomationProperties.Name="過去帳を開く" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <Button Content="故人をさらに読み込む" Click="OnLoadMoreHouseholdDeceased" Visibility="{x:Bind local:WorkspacePage.BoolToVisibility(ViewModel.HasMoreHouseholdDeceased), Mode=OneWay}" HorizontalAlignment="Left" AutomationProperties.AutomationId="LoadMoreHouseholdDeceased" />
+                        <TextBlock Text="墓所・納骨堂" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                        <ListView ItemsSource="{x:Bind ViewModel.HouseholdBurialSpaces}" MaxHeight="180" SelectionMode="None" AutomationProperties.AutomationId="HouseholdBurialSpaces">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="burialApplication:BurialSpaceDetails">
+                                    <Grid Padding="4" ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <TextBlock Text="{x:Bind Input.CodeRaw}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <Button Grid.Column="1" Content="開く" Tag="{x:Bind Id}" Click="OnOpenHouseholdBurialSpace" AutomationProperties.Name="区画を開く" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <Button Content="墓所をさらに読み込む" Click="OnLoadMoreHouseholdBurialSpaces" Visibility="{x:Bind local:WorkspacePage.BoolToVisibility(ViewModel.HasMoreHouseholdBurialSpaces), Mode=OneWay}" HorizontalAlignment="Left" AutomationProperties.AutomationId="LoadMoreHouseholdBurialSpaces" />
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>

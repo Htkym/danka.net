@@ -180,6 +180,7 @@ public sealed partial class WorkspaceViewModel : Screen
                     await LoadHouseholdsCoreAsync(token);
                     LoadDraft(Households.FirstOrDefault(value => value.Id == selectedId));
                     await ReadRepresentativePeopleAsync(lease, replace: true, token);
+                    await ReadHouseholdRelationsAsync(lease, token);
                 }
                 _session.EnsureCurrent(lease);
                 if (previous is not null) await previous.DeactivateAsync();
@@ -239,6 +240,7 @@ public sealed partial class WorkspaceViewModel : Screen
             _session.EnsureCurrent(lease);
             LoadDraft(household);
             await ReadRepresentativePeopleAsync(lease, replace: true, token);
+            await ReadHouseholdRelationsAsync(lease, token);
             accepted = true;
         }, cancellationToken);
         return accepted;
@@ -356,6 +358,7 @@ public sealed partial class WorkspaceViewModel : Screen
         {
             await LoadHouseholdsCoreAsync(token);
             await ReadRepresentativePeopleAsync(lease, replace: true, token);
+            await ReadHouseholdRelationsAsync(lease, token);
         }
         }
         finally { LoginPassword = string.Empty; _signInTransition = false; }
@@ -435,6 +438,7 @@ public sealed partial class WorkspaceViewModel : Screen
         // The committed record may no longer match the active filter or the displayed page.
         LoadDraft(new HouseholdDetails(result.HouseholdId, result.Revision, request.Input, false, null));
         await ReadRepresentativePeopleAsync(lease, replace: true, token);
+        await ReadHouseholdRelationsAsync(lease, token);
         StatusText = "世帯を保存しました。";
     }
 
@@ -490,6 +494,7 @@ public sealed partial class WorkspaceViewModel : Screen
 
     private void LoadDraft(HouseholdDetails? household)
     {
+        if (SelectedHousehold?.Id != household?.Id) ClearHouseholdRelations();
         SelectedHousehold = household;
         _draftId = household?.Id ?? Guid.NewGuid();
         _draftRevision = household?.Revision ?? 0;
@@ -604,6 +609,7 @@ public sealed partial class WorkspaceViewModel : Screen
 
     private void DiscardDraft()
     {
+        ClearHouseholdRelations();
         SelectedHousehold = null;
         _draftId = Guid.Empty;
         _draftRevision = 0;
@@ -624,6 +630,7 @@ public sealed partial class WorkspaceViewModel : Screen
         try { Households.Clear(); }
         finally { IsApplyingHouseholds = false; }
         ClearHouseholdOptionsForLock();
+        ClearHouseholdRelations();
     }
     private void CancelCommands()
     {

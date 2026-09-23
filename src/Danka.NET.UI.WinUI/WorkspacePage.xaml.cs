@@ -25,6 +25,7 @@ public sealed partial class WorkspacePage : Page
     public static bool IsAvailable(bool busy) => !busy;
     public static Visibility EditorVisibility(WorkspaceEditor? editor) => BoolToVisibility(editor is not null);
     public static Visibility HouseholdVisibility(WorkspaceEditor? editor) => BoolToVisibility(editor is null);
+    public static Visibility RelatedVisibility(HouseholdDetails? household) => BoolToVisibility(household is not null);
     public static Visibility SetupVisibility(bool workspaceOpen) => BoolToVisibility(!workspaceOpen);
     public static Visibility SignInVisibility(bool workspaceOpen, bool signedIn) => BoolToVisibility(workspaceOpen && !signedIn);
     public static bool IsPrivate(bool workspaceOpen, bool signedIn) => workspaceOpen && signedIn;
@@ -114,6 +115,51 @@ public sealed partial class WorkspacePage : Page
     private void OnClearHouseholdDistrict(object sender, RoutedEventArgs e) => (DataContext as WorkspaceViewModel)?.ClearHouseholdDistrict();
     private void OnClearHouseholdCategory(object sender, RoutedEventArgs e) => (DataContext as WorkspaceViewModel)?.ClearHouseholdCategory();
     private void OnClearRepresentativePerson(object sender, RoutedEventArgs e) => (DataContext as WorkspaceViewModel)?.ClearRepresentativePerson();
+
+    private async void OnRefreshHouseholdRelations(object sender, RoutedEventArgs e)
+    {
+        try { await ViewModel.RefreshHouseholdRelationsAsync(); }
+        catch { /* The workspace exposes a privacy-safe error. */ }
+    }
+
+    private async void OnLoadMoreHouseholdPeople(object sender, RoutedEventArgs e)
+    {
+        try { await ViewModel.LoadMoreHouseholdPeopleAsync(); }
+        catch { /* The workspace exposes a privacy-safe error. */ }
+    }
+
+    private async void OnLoadMoreHouseholdDeceased(object sender, RoutedEventArgs e)
+    {
+        try { await ViewModel.LoadMoreHouseholdDeceasedAsync(); }
+        catch { /* The workspace exposes a privacy-safe error. */ }
+    }
+
+    private async void OnLoadMoreHouseholdBurialSpaces(object sender, RoutedEventArgs e)
+    {
+        try { await ViewModel.LoadMoreHouseholdBurialSpacesAsync(); }
+        catch { /* The workspace exposes a privacy-safe error. */ }
+    }
+
+    private async void OnOpenHouseholdPerson(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: Guid id }) return;
+        try { await ViewModel.OpenHouseholdPersonAsync(id); }
+        catch { /* The workspace retains the current section and exposes a privacy-safe error. */ }
+    }
+
+    private async void OnOpenHouseholdDeceased(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: Guid id }) return;
+        try { await ViewModel.OpenHouseholdDeceasedAsync(id); }
+        catch { /* The workspace retains the current section and exposes a privacy-safe error. */ }
+    }
+
+    private async void OnOpenHouseholdBurialSpace(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: Guid id }) return;
+        try { await ViewModel.OpenHouseholdBurialSpaceAsync(id); }
+        catch { /* The workspace retains the current section and exposes a privacy-safe error. */ }
+    }
 
     private void OnInputChanged(object sender, RoutedEventArgs e) => (DataContext as WorkspaceViewModel)?.RecordActivity();
     private void OnPasswordChanged(object sender, RoutedEventArgs e) => (DataContext as WorkspaceViewModel)?.RecordActivity();

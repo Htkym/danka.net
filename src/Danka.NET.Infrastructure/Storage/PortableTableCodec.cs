@@ -352,6 +352,9 @@ internal static class PortableTableCodec
     }
 
     private static void WriteRedactedAuditJson(Utf8JsonWriter writer, string value)
+        => writer.WriteStringValue(RedactAuditJson(value));
+
+    internal static string RedactAuditJson(string value)
     {
         using var document = JsonDocument.Parse(value);
         var buffer = new ArrayBufferWriter<byte>();
@@ -360,7 +363,7 @@ internal static class PortableTableCodec
             WriteRedactedJsonValue(redacted, document.RootElement);
             redacted.Flush();
         }
-        writer.WriteStringValue(StrictUtf8.GetString(buffer.WrittenSpan));
+        return StrictUtf8.GetString(buffer.WrittenSpan);
     }
 
     private static void WriteRedactedJsonValue(Utf8JsonWriter writer, JsonElement value)

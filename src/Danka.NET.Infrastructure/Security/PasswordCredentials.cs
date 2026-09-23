@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 namespace Danka.NET.Infrastructure.Security;
 
 /// <summary>Uses the versioned ASP.NET Core Identity format, never a product-specific password hash.</summary>
-public sealed class PasswordCredentials
+public sealed class PasswordCredentials : Danka.NET.Application.Security.IPasswordCredentials
 {
     private readonly PasswordHasher<AppUser> hasher = new(Options.Create(new PasswordHasherOptions
     {
@@ -29,6 +29,8 @@ public sealed class PasswordCredentials
         try { return hasher.VerifyHashedPassword(user, user.CredentialHash, password); }
         catch (FormatException) { return PasswordVerificationResult.Failed; }
     }
+
+    public bool Matches(AppUser user, string password) => Verify(user, password) != PasswordVerificationResult.Failed;
 
     internal string UpgradeVerifiedHash(AppUser user, string password) => hasher.HashPassword(user, password);
 

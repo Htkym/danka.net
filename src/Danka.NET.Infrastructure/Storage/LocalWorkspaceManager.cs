@@ -208,6 +208,7 @@ public sealed class LocalWorkspaceManager(WorkspaceBootstrap bootstrap, Password
         public Danka.NET.Application.Burial.IBurialRepository Burials => inner.Burials;
         public Danka.NET.Application.Maps.IMapRepository Maps => inner.Maps;
         public IProtectionRepository Protection => inner.Protection;
+        public IAdminRepository Admin => inner.Admin;
         public Danka.NET.Application.Settings.IDirectoryRepository Directory => inner.Directory;
         public ValueTask<UserAccess?> ReadUserAccessAsync(Guid userId, CancellationToken cancellationToken) => inner.ReadUserAccessAsync(userId, cancellationToken);
         public ValueTask<OperationReceipt?> FindReceiptAsync(Guid operationId, CancellationToken cancellationToken) => inner.FindReceiptAsync(operationId, cancellationToken);

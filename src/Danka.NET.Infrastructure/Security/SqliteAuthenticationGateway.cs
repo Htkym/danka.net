@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Security;
@@ -81,13 +80,7 @@ public sealed class SqliteAuthenticationGateway : IAuthenticationGateway, IDispo
         finally { attempts.Release(); }
     }
 
-    public static string NormalizeLogin(string loginName)
-    {
-        if (string.IsNullOrWhiteSpace(loginName) || loginName.Length > 128)
-            throw new UseCaseException("LOGIN_INVALID", "利用者名は1文字以上、128文字以下で入力してください。");
-        try { return loginName.Trim().Normalize(NormalizationForm.FormKC).ToUpperInvariant(); }
-        catch (ArgumentException) { throw new UseCaseException("LOGIN_INVALID", "利用者名の文字を確認してください。"); }
-    }
+    public static string NormalizeLogin(string loginName) => LoginNames.Normalize(loginName);
 
     public void Dispose() => attempts.Dispose();
 }

@@ -14,6 +14,7 @@ public static class InfrastructureServices
     {
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<PasswordCredentials>();
+        services.AddSingleton<IPasswordCredentials>(provider => provider.GetRequiredService<PasswordCredentials>());
         services.AddSingleton<WorkspaceBootstrap>();
         services.AddSingleton<LocalWorkspaceManager>();
         services.AddSingleton<IWorkspaceLifecycle>(provider => provider.GetRequiredService<LocalWorkspaceManager>());
@@ -34,6 +35,7 @@ public static class InfrastructureServices
         services.AddTransient<IWorkspaceArchiveWriter, WorkspaceArchiveWriter>();
         services.AddSingleton<WorkspaceProtectionService>();
         services.AddTransient<Danka.NET.Application.Settings.DirectorySettingsService>();
+        services.AddTransient<AdminSecurityService>();
         services.AddSingleton<Danka.NET.Application.Maps.IGuidePdfRenderer, Danka.NET.Infrastructure.Pdf.GuidePdfRenderer>();
         services.AddTransient<Danka.NET.Application.Maps.VisitorGuideService>();
         return services;

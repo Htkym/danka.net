@@ -114,6 +114,19 @@ public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
     }
 
     public void Lock() => EndSession(onlyIfIdle: false);
+
+    /// <summary>Ends only the session that submitted a committed security change.</summary>
+    internal void InvalidateIfCurrent(SessionLease lease)
+    {
+        CancellationTokenSource? previous;
+        lock (gate)
+        {
+            if (disposed || user is null || sessionId != lease.SessionId || user != lease.User || cancellation?.Token != lease.CancellationToken) return;
+            previous = DetachSessionLocked(dispose: false);
+        }
+        NotifyEnded(previous, changed: true);
+    }
+
     private void ExpireIfIdle() => EndSession(onlyIfIdle: true);
 
     private void EndSession(bool onlyIfIdle, bool dispose = false)

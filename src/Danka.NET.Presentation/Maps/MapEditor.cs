@@ -89,7 +89,7 @@ public sealed partial class MapEditor : WorkspaceEditor
     [Observable] public partial BurialSiteDetails? SelectedSite { get; private set; }
     [Observable, Notify(nameof(CanExportVisitorGuide))] public partial MapDocumentDetails? SelectedDocument { get; private set; }
     [Observable, Notify(nameof(CanEditDraft)), Notify(nameof(CanPublish)), Notify(nameof(IsReadOnly)), Notify(nameof(CanApproveVisitorBackground)), Notify(nameof(CanExportVisitorGuide))] public partial MapRevisionSummary? SelectedVersion { get; private set; }
-    [Observable, Notify(nameof(CanVerify)), Notify(nameof(CanExportVisitorGuide))] public partial MapShapeEditor? SelectedShape { get; private set; }
+    [Observable, Notify(nameof(CanVerify)), Notify(nameof(CanExportVisitorGuide)), Notify(nameof(CanOpenLinkedBurialSpace)), NotifyCanExecuteFor(nameof(OpenLinkedBurialSpaceCommand))] public partial MapShapeEditor? SelectedShape { get; private set; }
     [Observable] public partial BurialSpaceDetails? SelectedBurialSpace { get; set; }
     [Observable, Notify(nameof(HasDraft)), Notify(nameof(CanPublish))] public partial string InternalName { get; set; }
     [Observable, Notify(nameof(HasDraft)), Notify(nameof(CanPublish))] public partial double CanvasWidth { get; set; }
@@ -415,9 +415,10 @@ public sealed partial class MapEditor : WorkspaceEditor
 
     public void BeginDrag(MapShapeEditor shape, MapPoint screen, bool resize)
     {
+        if (!CanRead || !Shapes.Contains(shape)) return;
+        SelectedShape = shape;
         if (!CanEditDraft || history is null) return;
         dragShapeId = shape.Value.ShapeId; dragBounds = shape.Value.Bounds; dragStart = Viewport.ToLocal(screen); dragResizes = resize;
-        SelectedShape = shape;
     }
 
     public void UpdateDrag(MapPoint screen)
@@ -659,5 +660,6 @@ public sealed partial class MapEditor : WorkspaceEditor
         NewBlankMapCommand.NotifyCanExecuteChanged(); NewDraftFromVersionCommand.NotifyCanExecuteChanged(); AddRectangleCommand.NotifyCanExecuteChanged(); DuplicateSelectedCommand.NotifyCanExecuteChanged();
         DeleteSelectedCommand.NotifyCanExecuteChanged(); UndoCommand.NotifyCanExecuteChanged(); RedoCommand.NotifyCanExecuteChanged(); SearchBurialSpacesCommand.NotifyCanExecuteChanged();
         NextBurialSpacePageCommand.NotifyCanExecuteChanged(); LinkSelectedSpaceCommand.NotifyCanExecuteChanged(); UnlinkSelectedSpaceCommand.NotifyCanExecuteChanged(); VerifySelectedCommand.NotifyCanExecuteChanged();
+        OpenLinkedBurialSpaceCommand.NotifyCanExecuteChanged();
     }
 }

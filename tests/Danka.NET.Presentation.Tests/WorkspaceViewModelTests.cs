@@ -674,7 +674,7 @@ public sealed class WorkspaceViewModelTests
         finally { if (File.Exists(archive)) File.Delete(archive); }
     }
 
-    [Fact, Trait("Acceptance", "T-BUR-08")]
+    [Fact, Trait("Acceptance", "T-BUR-08"), Trait("Acceptance", "T-MAP-13")]
     public async Task BurialSearchOpensChosenPublishedShapeAndCancelKeepsCurrentDraft()
     {
         await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
@@ -727,6 +727,23 @@ public sealed class WorkspaceViewModelTests
         Assert.Equal(chosen.ShapeId, map.SelectedShape!.Value.ShapeId);
         Assert.True(map.SelectedShape.IsSelected);
         Assert.False(map.CanEditDraft);
+        var shape = map.SelectedShape!;
+        map.SelectShape(null);
+        map.BeginDrag(shape, new MapPoint(5, 5), resize: false);
+        Assert.Same(shape, map.SelectedShape);
+        Assert.False(map.HasDraft);
+
+        map.Reason = "未保存の地図入力";
+        fixture.Interaction.Unsaved = UnsavedDecision.Cancel;
+        await map.OpenLinkedBurialSpaceCommand.ExecuteAsync();
+        Assert.Same(map, vm.ActiveEditor);
+        Assert.True(map.IsActive); Assert.False(burial.IsActive);
+        Assert.Equal("未保存の地図入力", map.Reason);
+        map.Reason = string.Empty;
+        await map.OpenLinkedBurialSpaceCommand.ExecuteAsync();
+        Assert.Same(burialTab, vm.SelectedTab);
+        Assert.False(map.IsActive); Assert.True(burial.IsActive);
+        Assert.Equal(space.Id, burial.SelectedSpace?.Id);
     }
 
     [Fact, Trait("Acceptance", "T-LED-01")]

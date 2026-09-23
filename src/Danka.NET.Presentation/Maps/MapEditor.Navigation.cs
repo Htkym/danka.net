@@ -3,11 +3,25 @@ using Danka.NET.Application.Common;
 using Danka.NET.Application.Maps;
 using Danka.NET.Application.Security;
 using Danka.NET.Domain.Records;
+using Zen.Mvvm;
 
 namespace Danka.NET.Presentation.Maps;
 
 public sealed partial class MapEditor
 {
+    internal Func<Guid, Guid, CancellationToken, Task<bool>>? NavigateToBurialSpaceAsync { get; set; }
+
+    public bool CanOpenLinkedBurialSpace => CanRead && SelectedShape?.Value.BurialSpaceId is not null && NavigateToBurialSpaceAsync is not null;
+
+    [Command(CanExecute = nameof(CanOpenLinkedBurialSpace))]
+    private async Task OpenLinkedBurialSpaceAsync(CancellationToken cancellationToken)
+    {
+        var shape = SelectedShape?.Value;
+        var navigate = NavigateToBurialSpaceAsync;
+        if (shape?.BurialSpaceId is not { } spaceId || navigate is null) return;
+        await navigate(shape.ShapeId, spaceId, cancellationToken);
+    }
+
     internal sealed record PublishedTargetPreparation(Guid BurialSpaceId, PublishedMapTarget Target, MapDocumentDetails Document,
         MapRevisionSummary Summary, MapRevisionDetails Details, IReadOnlyList<BurialSiteDetails> Sites, BurialSiteDetails Site,
         IReadOnlyList<MapDocumentDetails> Documents, IReadOnlyList<MapDiagnostic> Diagnostics,

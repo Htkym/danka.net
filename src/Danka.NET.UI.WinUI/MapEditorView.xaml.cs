@@ -72,7 +72,7 @@ public sealed partial class MapEditorView : UserControl
     {
         if (sender is not FrameworkElement { Tag: MapShapeEditor shape }) return;
         ViewModel.BeginDrag(shape, Point(e), e.KeyModifiers.HasFlag(VirtualKeyModifiers.Control));
-        if (sender is UIElement element) element.CapturePointer(e.Pointer);
+        if (ViewModel.CanEditDraft && sender is UIElement element) element.CapturePointer(e.Pointer);
         e.Handled = true;
     }
 
@@ -143,6 +143,7 @@ public sealed partial class MapEditorView : UserControl
         "NeedsReview" => "要確認",
         "UnlinkedShape" => "未紐付け",
         "SpaceWithoutShape" => "図形なし",
+        "SpaceLocationUnconfirmed" => "所在未確認",
         _ => "確認が必要"
     };
 }

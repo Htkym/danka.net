@@ -69,6 +69,11 @@ public sealed partial class MapEditor : WorkspaceEditor
         Shapes = [];
         BurialSpaces = [];
         Diagnostics = [];
+        PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(SelectedShape))
+                foreach (var shape in Shapes) shape.SetSelected(ReferenceEquals(shape, SelectedShape));
+        };
         ClearDraft();
     }
 

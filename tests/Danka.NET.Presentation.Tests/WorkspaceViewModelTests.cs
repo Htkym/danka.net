@@ -3,10 +3,12 @@ using Danka.NET.Application.Assets;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Generated;
 using Danka.NET.Application.Ledger;
+using Danka.NET.Application.Maps;
 using Danka.NET.Application.Security;
 using Danka.NET.Application.Storage;
 using Danka.NET.Application.Settings;
 using Danka.NET.Domain.Records;
+using Danka.NET.Domain.Maps;
 using Danka.NET.Infrastructure;
 using Danka.NET.Infrastructure.Storage;
 using Danka.NET.Presentation;
@@ -550,6 +552,61 @@ public sealed class WorkspaceViewModelTests
             Assert.False(vm.HasPendingRecoveryCode); Assert.Equal(3, target.Interaction.RecoveryCalls);
         }
         finally { if (File.Exists(archive)) File.Delete(archive); }
+    }
+
+    [Fact, Trait("Acceptance", "T-BUR-08")]
+    public async Task BurialSearchOpensChosenPublishedShapeAndCancelKeepsCurrentDraft()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true, editors: true);
+        var vm = fixture.ViewModel;
+        await vm.OpenWorkspaceCommand.ExecuteAsync(); await fixture.SignInAsync("admin");
+        var burialTab = vm.Tabs.Single(value => value.Editor is BurialEditor);
+        Assert.True(await vm.SelectTabAsync(burialTab));
+        var burial = (BurialEditor)burialTab.Editor!;
+        await burial.NewSiteCommand.ExecuteAsync(); burial.SiteName = "公開図試験施設"; await burial.SaveSiteCommand.ExecuteAsync();
+        await burial.NewSpaceCommand.ExecuteAsync(); burial.SpaceCode = "A-01"; await burial.SaveSpaceCommand.ExecuteAsync();
+        var space = burial.SelectedSpace!;
+        var shapes = new List<Guid>();
+        for (var index = 0; index < 2; index++)
+        {
+            var shapeId = Guid.NewGuid(); shapes.Add(shapeId);
+            var revisionId = Guid.NewGuid();
+            var saved = await fixture.Application.SendAsync(new SaveMapDraft(Guid.NewGuid(), Guid.NewGuid(), 0, revisionId, 0,
+                burial.SelectedSite!.Id, $"公開図{index + 1}", new MapDraftInput(100, 100,
+                    [new MapShapeDraft(shapeId, new MapRectangle(10, 10, 30, 30), space.Id, null, 0)])));
+            await fixture.Application.SendAsync(new PublishMap(Guid.NewGuid(), revisionId, saved.Revision, "架空の公開"));
+        }
+        Assert.True(await burial.SelectSpaceAsync(space));
+        await burial.RefreshPublishedMapTargetsCommand.ExecuteAsync();
+        Assert.Equal(2, burial.PublishedMapTargets.Count);
+        var stale = burial.PublishedMapTargets.Single(value => value.ShapeId == shapes[1]);
+        burial.SelectPublishedMapTarget(stale);
+        burial.SpaceNote = "未保存";
+        var oldDocument = (await fixture.Application.SendAsync(new GetMapDocument(stale.DocumentId)))!;
+        var replacementId = Guid.NewGuid();
+        var replacement = await fixture.Application.SendAsync(new SaveMapDraft(Guid.NewGuid(), stale.DocumentId, oldDocument.Revision,
+            replacementId, 0, burial.SelectedSite!.Id, stale.InternalNameRaw, new MapDraftInput(100, 100, []),
+            stale.PublishedRevisionId, "架空の差替え"));
+        await fixture.Application.SendAsync(new PublishMap(Guid.NewGuid(), replacementId, replacement.Revision, "架空の差替え"));
+        Assert.Equal("MAP_TARGET_CHANGED", (await Assert.ThrowsAsync<UseCaseException>(() => burial.OpenPublishedMapCommand.ExecuteAsync())).Code);
+        Assert.Same(burialTab, vm.SelectedTab);
+        Assert.Equal("未保存", burial.SpaceNote);
+
+        await burial.RefreshPublishedMapTargetsCommand.ExecuteAsync();
+        var chosen = Assert.Single(burial.PublishedMapTargets);
+        burial.SelectPublishedMapTarget(chosen);
+        await burial.OpenPublishedMapCommand.ExecuteAsync();
+        Assert.Same(burialTab, vm.SelectedTab);
+        Assert.True(burial.HasDraft);
+        Assert.Equal("未保存", burial.SpaceNote);
+
+        fixture.Interaction.Unsaved = UnsavedDecision.Discard;
+        await burial.OpenPublishedMapCommand.ExecuteAsync();
+        var map = (MapEditor)vm.ActiveEditor!;
+        Assert.Equal(chosen.PublishedRevisionId, map.SelectedVersion!.Id);
+        Assert.Equal(chosen.ShapeId, map.SelectedShape!.Value.ShapeId);
+        Assert.True(map.SelectedShape.IsSelected);
+        Assert.False(map.CanEditDraft);
     }
 
     [Fact]

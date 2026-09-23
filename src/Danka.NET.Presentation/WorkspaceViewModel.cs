@@ -4,9 +4,12 @@ using Danka.NET.Application;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Generated;
 using Danka.NET.Application.Ledger;
+using Danka.NET.Application.Maps;
 using Danka.NET.Application.Security;
 using Danka.NET.Application.Storage;
 using Danka.NET.Domain.Records;
+using Danka.NET.Presentation.Burial;
+using Danka.NET.Presentation.Maps;
 using Zen.Mvvm;
 
 namespace Danka.NET.Presentation;
@@ -40,6 +43,8 @@ public sealed partial class WorkspaceViewModel : Screen
         _dispatcher = dispatcher;
         _interaction = interaction;
         Tabs = [new("世帯", null), .. (editors ?? []).Select(editor => new WorkspaceTab(editor.Title, editor))];
+        foreach (var burial in Tabs.Select(tab => tab.Editor).OfType<BurialEditor>())
+            burial.NavigateToPublishedMapAsync = OpenPublishedMapTargetAsync;
         SelectedTab = Tabs[0];
         Households = [];
         WorkspaceDirectory = string.Empty;
@@ -187,6 +192,35 @@ public sealed partial class WorkspaceViewModel : Screen
                 if (tab.Editor is not null) await tab.Editor.DeactivateAsync();
                 if (previous is not null && _session.Current?.UserId == lease.User.UserId) await previous.ActivateAsync();
                 throw;
+            }
+        }, cancellationToken);
+        return accepted;
+    }
+
+    private async Task<bool> OpenPublishedMapTargetAsync(Guid burialSpaceId, PublishedMapTarget target, CancellationToken cancellationToken)
+    {
+        var tab = Tabs.SingleOrDefault(value => value.Editor is MapEditor);
+        if (tab?.Editor is not MapEditor map || ActiveEditor is not BurialEditor burial || burial.SelectedSpace?.Id != burialSpaceId)
+            return false;
+        var lease = _session.Capture(Permission.Read);
+        var accepted = false;
+        await RunAsync(async token =>
+        {
+            _session.EnsureCurrent(lease);
+            await map.ActivateAsync();
+            try
+            {
+                var prepared = await map.PreparePublishedTargetAsync(burialSpaceId, target, token);
+                if (!await ResolveUnsavedAsync(token)) return;
+                if (!await map.OpenPreparedPublishedTargetAsync(prepared, token)) return;
+                _session.EnsureCurrent(lease);
+                await burial.DeactivateAsync();
+                SelectedTab = tab;
+                accepted = true;
+            }
+            finally
+            {
+                if (!accepted) await map.DeactivateAsync();
             }
         }, cancellationToken);
         return accepted;

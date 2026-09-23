@@ -31,6 +31,7 @@ public sealed partial class MapEditorView : UserControl
     public static string BoundsText(double x, double y, double width, double height) => $"X {x:0.##}, Y {y:0.##}, 幅 {width:0.##}, 高さ {height:0.##}";
     public static string DiagnosticText(string code, string message) => $"{DiagnosticStatus(code)}: {message}";
     public static double SelectedValue(MapShapeEditor? shape, int part) => shape is null ? double.NaN : part switch { 0 => shape.X, 1 => shape.Y, 2 => shape.Width, _ => shape.Height };
+    public static Visibility HighlightVisibility(bool selected) => selected ? Visibility.Visible : Visibility.Collapsed;
 
     private async void OnSiteSelectionChanged(object sender, SelectionChangedEventArgs e)
     {

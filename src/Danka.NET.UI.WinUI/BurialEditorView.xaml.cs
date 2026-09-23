@@ -1,4 +1,5 @@
 using Danka.NET.Application.Burial;
+using Danka.NET.Application.Maps;
 using Danka.NET.Presentation.Burial;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -41,6 +42,12 @@ public sealed partial class BurialEditorView : UserControl
         if (ViewModel.IsApplyingSelection || sender is not ListView list) return;
         try { if (!await ViewModel.SelectSpaceAsync(list.SelectedItem as BurialSpaceDetails)) list.SelectedItem = ViewModel.SelectedSpace; }
         catch { list.SelectedItem = ViewModel.SelectedSpace; }
+    }
+
+    private void OnPublishedMapSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DataContext is BurialEditor editor && sender is ListView list)
+            editor.SelectPublishedMapTarget(list.SelectedItem as PublishedMapTarget);
     }
 
     private async void OnRightSelectionChanged(object sender, SelectionChangedEventArgs e)

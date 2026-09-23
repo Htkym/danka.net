@@ -21,6 +21,7 @@ public sealed partial class MapShapeEditor : ObservableObject
 
     private string? spaceName;
     [Observable] public partial MapShapeDraft Value { get; private set; }
+    [Observable] public partial bool IsSelected { get; private set; }
     public double X => Value.Bounds.X;
     public double Y => Value.Bounds.Y;
     public double Width => Value.Bounds.Width;
@@ -39,4 +40,6 @@ public sealed partial class MapShapeEditor : ObservableObject
         spaceName = value;
         OnPropertyChanged(LabelChanged);
     }
+
+    internal void SetSelected(bool value) => IsSelected = value;
 }

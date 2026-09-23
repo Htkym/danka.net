@@ -4,6 +4,7 @@ using Danka.NET.Application.Burial;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Generated;
 using Danka.NET.Application.Ledger;
+using Danka.NET.Application.Maps;
 using Danka.NET.Application.Security;
 using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Records;
@@ -64,6 +65,8 @@ public sealed partial class BurialEditor : WorkspaceEditor
         Deceased = [];
         Rights = [];
         Interments = [];
+        PublishedMapTargets = [];
+        PublishedMapStatusText = string.Empty;
         SiteKinds = Enum.GetValues<BurialSiteKind>();
         LocationKinds = Enum.GetValues<LocationKind>().Where(static value => value != LocationKind.Root).ToArray();
         SpaceKinds = Enum.GetValues<BurialSpaceKind>();
@@ -95,6 +98,7 @@ public sealed partial class BurialEditor : WorkspaceEditor
     public ObservableCollection<BurialReferenceOption> Deceased { get; }
     public ObservableCollection<BurialRightDisplay> Rights { get; }
     public ObservableCollection<IntermentDisplay> Interments { get; }
+    public ObservableCollection<PublishedMapTarget> PublishedMapTargets { get; }
     public IReadOnlyList<BurialSiteKind> SiteKinds { get; }
     public IReadOnlyList<LocationKind> LocationKinds { get; }
     public IReadOnlyList<BurialSpaceKind> SpaceKinds { get; }
@@ -107,6 +111,9 @@ public sealed partial class BurialEditor : WorkspaceEditor
     [Observable] public partial BurialSiteDetails? SelectedSite { get; private set; }
     [Observable] public partial LocationDetails? SelectedLocation { get; private set; }
     [Observable] public partial BurialSpaceDetails? SelectedSpace { get; private set; }
+    [Observable, Notify(nameof(CanOpenPublishedMap)), NotifyCanExecuteFor(nameof(OpenPublishedMapCommand))]
+    public partial PublishedMapTarget? SelectedPublishedMapTarget { get; private set; }
+    [Observable] public partial string PublishedMapStatusText { get; private set; }
     [Observable] public partial BurialRightDisplay? SelectedRight { get; private set; }
     [Observable] public partial IntermentDisplay? SelectedInterment { get; private set; }
     [Observable, Notify(nameof(HasDraft))] public partial BurialReferenceOption? LocationParent { get; set; }
@@ -145,6 +152,7 @@ public sealed partial class BurialEditor : WorkspaceEditor
     [Observable] public partial bool IsEditingSpace { get; private set; }
 
     public bool CanAdmin => CanRead && Session.Current is { } user && RolePermissions.Allows(user.Role, Permission.DeleteOrRestore);
+    public bool CanOpenPublishedMap => CanRead && SelectedSpace?.IsDeleted == false && SelectedPublishedMapTarget is not null && NavigateToPublishedMapAsync is not null;
     public bool CanEditSite => IsEditingSite;
     public bool CanEditLocation => IsEditingLocation;
     public bool CanEditLocationParent => CanEditLocation && locationId == Guid.Empty;
@@ -224,6 +232,7 @@ public sealed partial class BurialEditor : WorkspaceEditor
             LocationParent = NumberingScope = RightHousehold = RightHolder = RightContact = IntermentDeceased = null;
         }
         SearchText = HouseholdSearchText = PersonSearchText = DeceasedSearchText = string.Empty;
+        ClearPublishedMapTargets();
         IsTrashVisible = false; skip = 0;
         if (!retainDraft) ClearPendingRequests();
         applying = false;
@@ -281,7 +290,12 @@ public sealed partial class BurialEditor : WorkspaceEditor
             var detail = space.IsDeleted ? space : await Application.SendAsync(new GetBurialSpace(space.Id), token);
             if (detail is null) throw new UseCaseException("RECORD_NOT_FOUND", "区画が見つかりません。");
             var resolved = await ResolveSpaceAsync(detail, token);
-            Apply(lease, () => LoadSpaceDraft(detail, resolved));
+            var maps = detail.IsDeleted ? null : await Application.SendAsync(new GetPublishedMapTargets(detail.Id), token);
+            Apply(lease, () =>
+            {
+                LoadSpaceDraft(detail, resolved);
+                SetPublishedMapTargets(maps);
+            });
         }, cancellationToken);
         return true;
     }
@@ -665,6 +679,7 @@ public sealed partial class BurialEditor : WorkspaceEditor
     private void LoadLocationDraft(LocationDetails? location)
     {
         if (location is null) return;
+        ClearPublishedMapTargets();
         applying = true;
         locationId = location.Id; locationRevision = location.Revision; locationBaseline = ToInput(location); SelectedLocation = location;
         LocationParent = Scopes.FirstOrDefault(value => value.Id == location.ParentId);
@@ -690,6 +705,7 @@ public sealed partial class BurialEditor : WorkspaceEditor
 
     private void LoadSpaceDraft(BurialSpaceDetails detail, ResolvedSpace resolved)
     {
+        ClearPublishedMapTargets();
         applying = true;
         spaceId = detail.Id; spaceRevision = detail.Revision; spaceBaseline = detail.Input; SelectedSpace = detail;
         NumberingScope = Scopes.FirstOrDefault(value => value.Id == detail.Input.NumberingScopeNodeId);
@@ -706,6 +722,7 @@ public sealed partial class BurialEditor : WorkspaceEditor
 
     private void NewSpaceDraft()
     {
+        ClearPublishedMapTargets();
         ClearPendingRequests();
         var scope = SelectedLocation is { } selected ? Scopes.FirstOrDefault(value => value.Id == selected.Id) : Scopes.FirstOrDefault();
         if (SelectedSite is null || scope is null) throw new UseCaseException("VALIDATION_FAILED", "施設と番号範囲を選択してください。");
@@ -828,6 +845,8 @@ public sealed partial class BurialEditor : WorkspaceEditor
     protected override void NotifyCommands()
     {
         base.NotifyCommands();
+        OpenPublishedMapCommand.NotifyCanExecuteChanged();
+        RefreshPublishedMapTargetsCommand.NotifyCanExecuteChanged();
         SearchSpacesCommand.NotifyCanExecuteChanged(); PreviousPageCommand.NotifyCanExecuteChanged(); NextPageCommand.NotifyCanExecuteChanged(); ToggleTrashCommand.NotifyCanExecuteChanged();
         NewSiteCommand.NotifyCanExecuteChanged(); NewLocationCommand.NotifyCanExecuteChanged(); NewSpaceCommand.NotifyCanExecuteChanged();
         ReloadWithConfirmationCommand.NotifyCanExecuteChanged(); DiscardDraftCommand.NotifyCanExecuteChanged();

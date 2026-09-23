@@ -865,6 +865,7 @@ public sealed class WorkspaceViewModelTests
             public Danka.NET.Application.Burial.IBurialRepository Burials => inner.Burials;
             public Danka.NET.Application.Maps.IMapRepository Maps => inner.Maps;
             public IProtectionRepository Protection => inner.Protection;
+            public IAdminRepository Admin => inner.Admin;
             public Danka.NET.Application.Settings.IDirectoryRepository Directory => inner.Directory;
             public void CommitMaintenance(IReadOnlyList<AuditEvent> audits, CancellationToken cancellationToken) => inner.CommitMaintenance(audits, cancellationToken);
             public ValueTask<UserAccess?> ReadUserAccessAsync(Guid userId, CancellationToken cancellationToken) => inner.ReadUserAccessAsync(userId, cancellationToken);

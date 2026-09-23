@@ -11,6 +11,58 @@ namespace Danka.NET.Infrastructure.Tests.Storage;
 
 public sealed class WorkspaceMaintenanceTests
 {
+    [Fact, Trait("Acceptance", "T-AUTH-04")]
+    public async Task ShorterSavedAutoLockExpiresCurrentSessionAndAppliesAfterRelogin()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var configuration = (await fixture.Service.GetOverviewAsync()).Configuration;
+        fixture.Clock.Advance(TimeSpan.FromMinutes(2));
+        await fixture.Service.SaveConfigurationAsync(new(Guid.NewGuid(), configuration.Revision, null,
+            configuration.BackupIntervalMinutes, configuration.RetainedBackupCount, 1, "自動ロック時間の変更"));
+        Assert.Null(fixture.Session.Current);
+        await fixture.Session.SignInAsync("admin", Fixture.Password);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Null(fixture.Session.Current);
+    }
+
+    [Fact, Trait("Acceptance", "T-AUTH-04")]
+    public async Task OldConfigurationReceiptCannotLengthenCurrentIdleTimeout()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var initial = (await fixture.Service.GetOverviewAsync()).Configuration;
+        var old = new SaveProtectionConfiguration(Guid.NewGuid(), initial.Revision, null,
+            initial.BackupIntervalMinutes, initial.RetainedBackupCount, 60, "最初の設定");
+        var first = await fixture.Service.SaveConfigurationAsync(old);
+        await fixture.Service.SaveConfigurationAsync(new(Guid.NewGuid(), first.Revision, null,
+            first.BackupIntervalMinutes, first.RetainedBackupCount, 1, "短い設定"));
+
+        Assert.Equal("CONFLICT", (await Assert.ThrowsAsync<UseCaseException>(() => fixture.Service.SaveConfigurationAsync(old).AsTask())).Code);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Null(fixture.Session.Current);
+    }
+
+    [Fact, Trait("Acceptance", "T-AUTH-04")]
+    public async Task CommittedShortTimeoutSurvivesFailureToReadBackSettings()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var initial = (await fixture.Service.GetOverviewAsync()).Configuration;
+        var service = new WorkspaceProtectionService(new FailSecondTransaction(fixture.Manager), fixture.Session,
+            fixture.Writer, fixture.Manager, fixture.Clock);
+        await Assert.ThrowsAsync<IOException>(() => service.SaveConfigurationAsync(new(Guid.NewGuid(), initial.Revision, null,
+            initial.BackupIntervalMinutes, initial.RetainedBackupCount, 1, "自動ロックの短縮")).AsTask());
+        Assert.Equal(1, (await fixture.Service.GetOverviewAsync()).Configuration.AutoLockMinutes);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Null(fixture.Session.Current);
+    }
+
+    private sealed class FailSecondTransaction(IWorkspaceTransactionFactory inner) : IWorkspaceTransactionFactory
+    {
+        private int calls;
+        public ValueTask<IWorkspaceTransaction> BeginAsync(CancellationToken cancellationToken) =>
+            ++calls == 2 ? ValueTask.FromException<IWorkspaceTransaction>(new IOException("readback-failure"))
+                : inner.BeginAsync(cancellationToken);
+    }
+
     [Fact, Trait("Acceptance", "T-SAFE-06")]
     public async Task HistoryPersistenceFailureRollsBackOnlyTheNewOutput()
     {
@@ -183,7 +235,7 @@ public sealed class WorkspaceMaintenanceTests
         internal async Task ConfigureAsync()
         {
             var current = (await Service.GetOverviewAsync()).Configuration;
-            await Service.SaveConfigurationAsync(new(Guid.NewGuid(), current.Revision, Output, 1, 1, "試験用の保全設定"));
+            await Service.SaveConfigurationAsync(new(Guid.NewGuid(), current.Revision, Output, 1, 1, current.AutoLockMinutes, "試験用の保全設定"));
         }
         internal async Task<long> SequenceAsync()
         {

@@ -1,4 +1,5 @@
 using Danka.NET.Application.Common;
+using Danka.NET.Application.Security;
 using Danka.NET.Domain.Records;
 using Danka.NET.Infrastructure.Protection;
 using Danka.NET.Infrastructure.Security;
@@ -29,10 +30,26 @@ public sealed class AuthenticationGatewayTests : IDisposable
             db.Database.EnsureCreated();
             var user = new AppUser { Id = userId, LoginName = "fixture", NormalizedLoginName = "FIXTURE", DisplayNameRaw = "架空管理者", Role = UserRole.Administrator, CredentialUpdatedAtUtc = clock.GetUtcNow() };
             user.CredentialHash = passwords.Hash(user, Password);
-            db.AddRange(user, new DatasetMetadata { DatasetId = keys.DatasetId, TempleNameRaw = "架空寺院", IsDemo = true });
+            db.AddRange(user, new DatasetMetadata { DatasetId = keys.DatasetId, TempleNameRaw = "架空寺院", IsDemo = true },
+                new ProtectionSettings { Id = Guid.NewGuid(), RecoveryKeyId = keys.KeyId });
             db.SaveChanges();
         }
         database = new EncryptedDatasetDatabase(path, keys, clock);
+    }
+
+    [Fact, Trait("Acceptance", "T-AUTH-04")]
+    public async Task SavedAutoLockMinutesApplyToNewLogin()
+    {
+        using (var db = database.OpenContext())
+        {
+            db.Set<ProtectionSettings>().Single().AutoLockMinutes = 2;
+            db.SaveChanges();
+        }
+        using var gateway = new SqliteAuthenticationGateway(database, passwords, clock);
+        using var session = new AuthenticationSession(gateway, clock);
+        await session.SignInAsync("fixture", Password);
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.Null(session.Current);
     }
 
     [Fact, Trait("Acceptance", "T-AUTH-03")]

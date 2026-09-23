@@ -44,6 +44,9 @@
                             <NumberBox Header="実行間隔（分）" Minimum="1" Maximum="1440" SpinButtonPlacementMode="Compact" Value="{x:Bind ViewModel.AutomaticBackupIntervalMinutes, Mode=TwoWay}" ValueChanged="OnNumberBoxValueChanged" AutomationProperties.AutomationId="AutomaticBackupIntervalMinutes" />
                             <NumberBox Grid.Column="1" Header="保持件数" Minimum="1" Maximum="1000" SpinButtonPlacementMode="Compact" Value="{x:Bind ViewModel.AutomaticBackupRetainedCount, Mode=TwoWay}" ValueChanged="OnNumberBoxValueChanged" AutomationProperties.AutomationId="AutomaticBackupRetainedCount" />
                         </Grid>
+                        <NumberBox Header="無操作時の自動ロック（分）" Minimum="1" Maximum="1440" SpinButtonPlacementMode="Compact"
+                                   Value="{x:Bind ViewModel.AutoLockMinutes, Mode=TwoWay}" ValueChanged="OnNumberBoxValueChanged"
+                                   AutomationProperties.AutomationId="AutoLockMinutes" />
                         <TextBox Header="設定を保存する理由" Text="{x:Bind ViewModel.ProtectionConfigurationReason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="ProtectionConfigurationReason" />
                         <InfoBar IsOpen="{x:Bind ViewModel.HasPendingProtectionConfiguration, Mode=OneWay}" IsClosable="False" Severity="Warning" Title="保存結果を確認中" Message="入力を変更せずに保存を再試行するか、入力を破棄して更新してください。" />
                         <StackPanel Orientation="Horizontal" Spacing="12">

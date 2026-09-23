@@ -17,7 +17,7 @@ public sealed class AdminSecurityServiceTests
         using var fixture = new WorkspaceFixture();
         await fixture.SignInAsync();
         var service = new AdminSecurityService(fixture.Transactions, fixture.Session, new PasswordCredentials(), fixture.Clock);
-        var administrator = Assert.Single((await service.GetUsersAsync()).Where(value => value.Id == fixture.AdministratorId));
+        var administrator = Assert.Single(await service.GetUsersAsync(), value => value.Id == fixture.AdministratorId);
         var rejected = new SaveAppUser(Guid.NewGuid(), administrator.Id, administrator.Revision, administrator.LoginName,
             administrator.DisplayName, UserRole.Viewer, UserStatus.Active, null, "管理者引継ぎ");
         Assert.Equal("LAST_ADMINISTRATOR", (await Assert.ThrowsAsync<UseCaseException>(() => service.SaveUserAsync(rejected).AsTask())).Code);

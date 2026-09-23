@@ -71,7 +71,12 @@ public sealed class SqliteAuthenticationGateway : IAuthenticationGateway, IDispo
             });
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-            return verified == PasswordVerificationResult.Failed ? null : new UserAccess(user.Id, user.DisplayNameRaw, user.Role, user.Status, user.SecurityVersion);
+            var settings = await db.Set<ProtectionSettings>().SingleAsync(cancellationToken).ConfigureAwait(false);
+            return verified == PasswordVerificationResult.Failed ? null : new UserAccess(user.Id, user.DisplayNameRaw, user.Role, user.Status, user.SecurityVersion)
+            {
+                AutoLockMinutes = settings.AutoLockMinutes,
+                ProtectionSettingsRevision = settings.Revision
+            };
         }
         catch (DbUpdateConcurrencyException)
         {

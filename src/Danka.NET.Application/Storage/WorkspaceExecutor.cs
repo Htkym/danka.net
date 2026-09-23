@@ -24,7 +24,8 @@ internal sealed class WorkspaceExecutor(IWorkspaceTransactionFactory factory, Au
     }
 
     internal async ValueTask<TResult> ExecuteAsync<TRequest, TResult>(Guid operationId, string operationKind, Permission permission,
-        TRequest request, Func<WorkspaceOperation, TRequest, CancellationToken, ValueTask<TResult>> execute, CancellationToken cancellationToken)
+        TRequest request, Func<WorkspaceOperation, TRequest, CancellationToken, ValueTask<TResult>> execute, CancellationToken cancellationToken,
+        Action<TResult>? afterCommit = null)
         where TRequest : notnull where TResult : notnull
     {
         var lease = session.Capture(permission);
@@ -69,11 +70,13 @@ internal sealed class WorkspaceExecutor(IWorkspaceTransactionFactory factory, Au
             OperationId = operationId, ActorUserId = lease.User.UserId, OperationKind = operationKind, RequestDigest = digest,
             ResultReferenceJson = JsonSerializer.Serialize(result), CommittedAtUtc = clock.GetUtcNow()
         };
-        return session.Commit(lease, permission, actor, () =>
+        var committed = session.Commit(lease, permission, actor, () =>
         {
             token.ThrowIfCancellationRequested();
             transaction.Commit(receipt, operation.Audits, token);
             return result;
         });
+        afterCommit?.Invoke(committed);
+        return committed;
     }
 }

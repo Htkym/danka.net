@@ -11,7 +11,8 @@ public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
     private readonly object gate = new();
     private readonly IAuthenticationGateway gateway;
     private readonly TimeProvider clock;
-    private readonly TimeSpan idleTimeout;
+    private TimeSpan idleTimeout;
+    private readonly bool fixedIdleTimeout;
     private readonly ITimer timer;
     private readonly ILogger<AuthenticationSession> logger;
     private long notificationFailureCount;
@@ -20,6 +21,7 @@ public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
     private Guid sessionId;
     private long generation;
     private long lastActivity;
+    private long protectionSettingsRevision;
     private bool disposed;
 
     public AuthenticationSession(IAuthenticationGateway gateway, TimeProvider? timeProvider = null, TimeSpan? idleTimeout = null, ILogger<AuthenticationSession>? logger = null)
@@ -28,6 +30,7 @@ public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
         this.logger = logger ?? NullLogger<AuthenticationSession>.Instance;
         clock = timeProvider ?? TimeProvider.System;
         this.idleTimeout = idleTimeout ?? TimeSpan.FromMinutes(10);
+        fixedIdleTimeout = idleTimeout is not null;
         if (this.idleTimeout < TimeSpan.FromMinutes(1) || this.idleTimeout > TimeSpan.FromDays(1)) throw new ArgumentOutOfRangeException(nameof(idleTimeout));
         timer = clock.CreateTimer(_ => ExpireIfIdle(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
@@ -49,11 +52,15 @@ public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         if (authenticated is null || authenticated.Status != UserStatus.Active || authenticated.UserId == Guid.Empty || authenticated.SecurityVersion < 1 || !Enum.IsDefined(authenticated.Role))
             throw new UseCaseException("AUTH_FAILED", "利用者名またはパスワードを確認してください。しばらく待ってから再度お試しください。");
+        if (authenticated.AutoLockMinutes is < 1 or > 1440)
+            throw new UseCaseException("AUTH_FAILED", "自動ロック設定を確認できません。管理者に連絡してください。");
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if (generation != attempt) throw Expired();
             user = authenticated;
+            if (!fixedIdleTimeout) idleTimeout = TimeSpan.FromMinutes(authenticated.AutoLockMinutes);
+            protectionSettingsRevision = authenticated.ProtectionSettingsRevision;
             sessionId = Guid.NewGuid();
             cancellation = new CancellationTokenSource();
             lastActivity = clock.GetTimestamp();
@@ -125,6 +132,24 @@ public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
             previous = DetachSessionLocked(dispose: false);
         }
         NotifyEnded(previous, changed: true);
+    }
+
+    internal void SetIdleTimeoutIfCurrent(SessionLease lease, long settingsRevision, int minutes)
+    {
+        if (minutes is < 1 or > 1440) throw new ArgumentOutOfRangeException(nameof(minutes));
+        if (settingsRevision < 0) throw new ArgumentOutOfRangeException(nameof(settingsRevision));
+        CancellationTokenSource? expired = null;
+        lock (gate)
+        {
+            if (disposed || user is null || sessionId != lease.SessionId || user != lease.User || cancellation?.Token != lease.CancellationToken) return;
+            if (settingsRevision < protectionSettingsRevision) return;
+            protectionSettingsRevision = settingsRevision;
+            idleTimeout = TimeSpan.FromMinutes(minutes);
+            var remaining = idleTimeout - clock.GetElapsedTime(lastActivity);
+            if (remaining <= TimeSpan.Zero) expired = DetachSessionLocked(dispose: false);
+            else timer.Change(remaining, Timeout.InfiniteTimeSpan);
+        }
+        if (expired is not null) NotifyEnded(expired, changed: true);
     }
 
     private void ExpireIfIdle() => EndSession(onlyIfIdle: true);

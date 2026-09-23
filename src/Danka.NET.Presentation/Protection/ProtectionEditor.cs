@@ -33,6 +33,7 @@ public sealed partial class ProtectionEditor : WorkspaceEditor
         AutomaticBackupDirectory = string.Empty;
         AutomaticBackupIntervalMinutes = 60;
         AutomaticBackupRetainedCount = 10;
+        AutoLockMinutes = 10;
         ProtectionConfigurationReason = string.Empty;
         MaintenanceRuns = [];
     }
@@ -43,6 +44,7 @@ public sealed partial class ProtectionEditor : WorkspaceEditor
         || AutomaticBackupDirectory != (configuration.BackupDirectory ?? string.Empty)
         || AutomaticBackupIntervalMinutes != configuration.BackupIntervalMinutes
         || AutomaticBackupRetainedCount != configuration.RetainedBackupCount
+        || AutoLockMinutes != configuration.AutoLockMinutes
         || !string.IsNullOrWhiteSpace(ProtectionConfigurationReason));
 
     [Observable] public partial string PortableRecoveryCode { get; set; }
@@ -50,6 +52,7 @@ public sealed partial class ProtectionEditor : WorkspaceEditor
     [Observable, Notify(nameof(HasDraft))] public partial string AutomaticBackupDirectory { get; set; }
     [Observable, Notify(nameof(HasDraft))] public partial int AutomaticBackupIntervalMinutes { get; set; }
     [Observable, Notify(nameof(HasDraft))] public partial int AutomaticBackupRetainedCount { get; set; }
+    [Observable, Notify(nameof(HasDraft))] public partial int AutoLockMinutes { get; set; }
     [Observable, Notify(nameof(HasDraft))] public partial string ProtectionConfigurationReason { get; set; }
     [Observable] public partial long CurrentContentSequence { get; private set; }
     public ObservableCollection<MaintenanceRunDetails> MaintenanceRuns { get; }
@@ -186,6 +189,7 @@ public sealed partial class ProtectionEditor : WorkspaceEditor
             AutomaticBackupDirectory = value.BackupDirectory ?? string.Empty;
             AutomaticBackupIntervalMinutes = value.BackupIntervalMinutes;
             AutomaticBackupRetainedCount = value.RetainedBackupCount;
+            AutoLockMinutes = value.AutoLockMinutes;
         }
         OnPropertyChanged(HasDraftChanged);
         OnPropertyChanged(HasPendingProtectionConfigurationChanged);
@@ -240,17 +244,19 @@ public sealed partial class ProtectionEditor : WorkspaceEditor
         var current = configuration ?? throw new UseCaseException("PROTECTION_CONFIGURATION_REQUIRED", "自動バックアップ設定を読み込んでから保存してください。");
         if (AutomaticBackupIntervalMinutes is < 1 or > 1440) throw new UseCaseException("VALIDATION_FAILED", "自動バックアップの間隔は 1 分から 1,440 分で入力してください。");
         if (AutomaticBackupRetainedCount is < 1 or > 1000) throw new UseCaseException("VALIDATION_FAILED", "保持件数は 1 件から 1,000 件で入力してください。");
+        if (AutoLockMinutes is < 1 or > 1440) throw new UseCaseException("VALIDATION_FAILED", "自動ロック時間は 1 分から 1,440 分で入力してください。");
         if (string.IsNullOrWhiteSpace(ProtectionConfigurationReason)) throw new UseCaseException("VALIDATION_FAILED", "設定を保存する理由を入力してください。");
         var directory = string.IsNullOrWhiteSpace(AutomaticBackupDirectory) ? null : AutomaticBackupDirectory;
         if (pendingConfiguration is { } request)
         {
             if (request.ExpectedRevision == current.Revision && request.BackupDirectory == directory
                 && request.BackupIntervalMinutes == AutomaticBackupIntervalMinutes && request.RetainedBackupCount == AutomaticBackupRetainedCount
+                && request.AutoLockMinutes == AutoLockMinutes
                 && request.Reason == ProtectionConfigurationReason) return request;
             throw new UseCaseException("PROTECTION_SAVE_CONFIRMATION_REQUIRED", "前の保存結果を確認中です。入力を変更せずに保存を再試行するか、入力を破棄して更新してください。");
         }
         var created = new SaveProtectionConfiguration(Guid.NewGuid(), current.Revision, directory,
-            AutomaticBackupIntervalMinutes, AutomaticBackupRetainedCount, ProtectionConfigurationReason);
+            AutomaticBackupIntervalMinutes, AutomaticBackupRetainedCount, AutoLockMinutes, ProtectionConfigurationReason);
         pendingConfiguration = created;
         OnPropertyChanged(HasDraftChanged);
         OnPropertyChanged(HasPendingProtectionConfigurationChanged);
@@ -272,6 +278,7 @@ public sealed partial class ProtectionEditor : WorkspaceEditor
         AutomaticBackupDirectory = configuration.BackupDirectory ?? string.Empty;
         AutomaticBackupIntervalMinutes = configuration.BackupIntervalMinutes;
         AutomaticBackupRetainedCount = configuration.RetainedBackupCount;
+        AutoLockMinutes = configuration.AutoLockMinutes;
         ProtectionConfigurationReason = string.Empty;
         pendingConfiguration = null;
         CurrentContentSequence = overview.CurrentContentSequence;
@@ -295,6 +302,7 @@ public sealed partial class ProtectionEditor : WorkspaceEditor
         AutomaticBackupDirectory = string.Empty;
         AutomaticBackupIntervalMinutes = 60;
         AutomaticBackupRetainedCount = 10;
+        AutoLockMinutes = 10;
         ProtectionConfigurationReason = string.Empty;
         CurrentContentSequence = 0;
         MaintenanceRuns.Clear();

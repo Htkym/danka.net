@@ -1,0 +1,9 @@
+# 管理者バックエンドと自動ロック設定
+
+2026-09-23。利用者の登録・役割/状態/パスワード管理と監査履歴取得をApplication/Infrastructureへ追加した。管理者の書込はパスワードをJSON化する共通経路に渡さず、同一DB取引で権限、最後の有効な管理者、再送結果を確認する。自己権限変更は確定後に元セッションを失効する。独立レビューは確定したHigh/Medium指摘なし。
+
+`AdminSecurityServiceTests`は3件成功。最初の実行ではxUnit2031のコンパイルエラーがあり、既存の`Assert.Single`オーバーロードへ修正して再実行した。管理画面は別作業で統合中。
+
+自動ロックは保存済み`ProtectionSettings.AutoLockMinutes`をログイン時に読み、設定保存後は現在のセッションの残り時間を再計算する。時間を短縮して既に期限を超えていれば直ちにロックする。新規保存がDBで確定した直後にタイマーへ反映し、旧receipt再送では現行設定を読む。並行保存の完了順が逆でも古いRevisionの反映を捨てる。独立レビュー第3版は、旧receipt、並行保存、確定後の再読込失敗の指摘を解消し、確定したHigh/Medium指摘なし。
+
+`AuthenticationSessionTests`の仮想時刻16件、`AuthenticationGatewayTests`の6件、`WorkspaceMaintenanceTests`の変更後再ログイン・旧receipt再送・確定後読込失敗3件は成功。最終版のWinUI Release/win-x64 buildは8 projects、0 errors、0 warnings。設定画面のnative実操作は未確認。

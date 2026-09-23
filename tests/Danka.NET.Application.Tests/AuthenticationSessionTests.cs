@@ -47,6 +47,44 @@ public sealed class AuthenticationSessionTests
         Assert.True(lease.CancellationToken.IsCancellationRequested);
     }
 
+    [Fact, Trait("Acceptance", "T-AUTH-04")]
+    public async Task ConfiguredTimeoutAppliesOnSignInAndShorteningExpiresTheOriginalSession()
+    {
+        var clock = new FakeTimeProvider();
+        using var session = new AuthenticationSession(new Gateway(access: Gateway.Access() with { AutoLockMinutes = 3 }), clock);
+        await session.SignInAsync("fixture", "fixture");
+        var lease = session.Capture(Permission.Read);
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.NotNull(session.Current);
+        session.SetIdleTimeoutIfCurrent(lease, 1, 1);
+        Assert.Null(session.Current);
+        Assert.True(lease.CancellationToken.IsCancellationRequested);
+
+        await session.SignInAsync("fixture", "fixture");
+        var newer = session.Capture(Permission.Read);
+        session.SetIdleTimeoutIfCurrent(lease, 1, 1);
+        clock.Advance(TimeSpan.FromMinutes(2));
+        session.RecordActivity();
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.NotNull(session.Current);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Null(session.Current);
+        Assert.True(newer.CancellationToken.IsCancellationRequested);
+    }
+
+    [Fact, Trait("Acceptance", "T-AUTH-04")]
+    public async Task OlderConfigurationCompletionCannotOverrideNewerTimeout()
+    {
+        var clock = new FakeTimeProvider();
+        using var session = new AuthenticationSession(new Gateway(), clock);
+        await session.SignInAsync("fixture", "fixture");
+        var lease = session.Capture(Permission.Read);
+        session.SetIdleTimeoutIfCurrent(lease, 3, 1);
+        session.SetIdleTimeoutIfCurrent(lease, 2, 60);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Null(session.Current);
+    }
+
     [Fact, Trait("Acceptance", "T-AUTH-05")]
     public async Task LockDuringCredentialVerificationPreventsLateLoginFromUnlocking()
     {
@@ -133,10 +171,10 @@ public sealed class AuthenticationSessionTests
         Assert.Equal(2, session.NotificationFailureCount);
     }
 
-    private sealed class Gateway(Task<UserAccess?>? pending = null) : IAuthenticationGateway
+    private sealed class Gateway(Task<UserAccess?>? pending = null, UserAccess? access = null) : IAuthenticationGateway
     {
-        private readonly UserAccess access = Access();
-        public ValueTask<UserAccess?> AuthenticateAsync(string loginName, string password, CancellationToken cancellationToken) => pending is null ? new(access) : new(pending);
+        private readonly UserAccess authenticated = access ?? Access();
+        public ValueTask<UserAccess?> AuthenticateAsync(string loginName, string password, CancellationToken cancellationToken) => pending is null ? new(authenticated) : new(pending);
         public static UserAccess Access() => new(Guid.NewGuid(), "架空入力者", UserRole.Editor, UserStatus.Active, 1);
     }
 }

@@ -10,7 +10,7 @@ mainの最新HEADは`git log -1`で確認する。公開地図の区画選択か
 
 世帯から家族・故人・墓所へ移動する導線を`f29cbde`で統合した。墓所の厳密な世帯ID逆参照queryは`febad60`、削除リンクfixture修正は`e72299e`。同一区画再表示時の古い詳細保持と、関連確認後の別詳細再取得を修正した。対象Infra1件、Presentation3件、独立レビューはHigh/Medium指摘なし。`docs/V0.1-SCOPE.md`に限定試用の対象と代替運用を記載した。Root以外はdotnet build/test/restoreを実行しない。
 
-地図の図形から台帳区画へ戻る導線を`b4a7d78`で統合し、所在未確認診断も図形の有無で区別できるようにした。限定Presentation3件、Infrastructure1件とWinUI Release build（8projects/0errors/0warnings）成功。独立レビューのHigh/Medium指摘は修正済み。証跡は`docs/verification/map-cross-20260923`。隔離先へのbackup/portable復旧2件、旧スキーマ更新と失敗時の旧世代保持2件も再実行して成功した。最終ソースの自己完結publishと試験用MSIX作成を確認したが、このPCへの導入は証明書信頼で拒否された。開発用アプリは再登録し、架空保存先でログイン、管理画面、空の地図画面までnative操作した。証跡は`docs/verification/offline-package-20260923`、`native-smoke-20260923`、`schema-upgrade-20260923`。次は残る導入・更新、実見本、利用者受入の条件を照合する。寺院見本担当と対象PCは未定のため、実見本・外部利用者の受入を完了と記録しない。`concept/`元の未追跡10ファイルは変更・削除・stageしない。Fleet worktreeや資料は`artifacts/fleet-mvp/`内だけに置く。公開リリースは含めない。
+地図の図形から台帳区画へ戻る導線を`b4a7d78`で統合し、所在未確認診断も図形の有無で区別できるようにした。限定Presentation3件、Infrastructure1件とWinUI Release build（8projects/0errors/0warnings）成功。独立レビューのHigh/Medium指摘は修正済み。証跡は`docs/verification/map-cross-20260923`。隔離先へのbackup/portable復旧2件、旧スキーマ更新と失敗時の旧世代保持2件も再実行して成功した。管理者権限でマシンのTrustedPeopleへ試験証明書を登録し、自己完結MSIXをこの開発PCへ導入した。架空世帯の保存・通常終了・再起動後保持、試験用MSIXの1.0.0.0→1.0.0.1更新後の保持まで確認済み。現在インストールされているのは試験用1.0.0.1で、アプリは終了している。証跡は`docs/verification/offline-package-20260923`、`native-smoke-20260923`、`schema-upgrade-20260923`。次はSDKなしの合意対象PC、旧スキーマを伴う実アプリ更新、実見本、利用者受入の条件を照合する。寺院見本担当と対象PCは未定のため、実見本・外部利用者の受入を完了と記録しない。`concept/`元の未追跡10ファイルは変更・削除・stageしない。Fleet worktreeや資料は`artifacts/fleet-mvp/`内だけに置く。公開リリースは含めない。
 
 2026-09-22更新。b61473cの停止後に継続指示を受け、get_goalのactiveを確認して再開した。ゴールはv0.1 MVP全体で、未完了。以下の停止記録は過去時点の証跡である。
 

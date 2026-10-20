@@ -5,75 +5,133 @@
     xmlns:local="using:Danka.NET.UI.WinUI"
     xmlns:security="using:Danka.NET.Application.Security">
     <ContentControl IsEnabled="{x:Bind local:AdminEditorView.IsAvailable(ViewModel.IsBusy), Mode=OneWay}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-            <StackPanel MaxWidth="900" Spacing="16">
-                <TextBlock Text="利用者と監査" Style="{ThemeResource TitleTextBlockStyle}" />
-                <InfoBar IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}" IsClosable="False" Severity="Error" Title="操作できませんでした" Message="{x:Bind ViewModel.ErrorText, Mode=OneWay}" />
-                <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <TextBlock Text="利用者と監査履歴は管理者だけが確認できます。" Visibility="{x:Bind local:AdminEditorView.NonAdminVisibility(ViewModel.IsAdministrator), Mode=OneWay}" />
-                <StackPanel Visibility="{x:Bind local:AdminEditorView.AdminVisibility(ViewModel.IsAdministrator), Mode=OneWay}" Spacing="16">
-                    <Border Padding="16" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" CornerRadius="4">
-                        <Grid ColumnSpacing="16">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="280" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <StackPanel Spacing="8">
-                                <TextBlock Text="利用者" Style="{ThemeResource SubtitleTextBlockStyle}" />
-                                <Button Content="新しい利用者" Command="{x:Bind ViewModel.NewUserCommand}" HorizontalAlignment="Left" AutomationProperties.AutomationId="NewAppUser" />
-                                <ListView ItemsSource="{x:Bind ViewModel.Users}" SelectedItem="{x:Bind ViewModel.SelectedUser, Mode=OneWay}" SelectionChanged="OnUserSelectionChanged" MaxHeight="420" AutomationProperties.AutomationId="AppUsers">
+        <Grid RowSpacing="16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <StackPanel Spacing="12">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="利用者と監査" Style="{StaticResource PageTitleTextBlockStyle}" />
+                        <TextBlock Text="ログインできる利用者と役割を管理し、操作の監査履歴を確認します。" Style="{StaticResource PageDescriptionTextBlockStyle}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Visibility="{x:Bind local:AdminEditorView.AdminVisibility(ViewModel.IsAdministrator), Mode=OneWay}">
+                        <Button Content="入力を破棄して更新" Command="{x:Bind ViewModel.ReloadAfterDiscardingDraftCommand}" AutomationProperties.AutomationId="ReloadAppUsers" />
+                        <Button Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.NewUserCommand}" AutomationProperties.AutomationId="NewAppUser" AutomationProperties.Name="新しい利用者">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE8FA;" FontSize="14" />
+                                <TextBlock Text="新しい利用者" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+                <InfoBar Visibility="{x:Bind ViewModel.HasError, Mode=OneWay}" IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}" IsClosable="False" Severity="Error" Title="操作できませんでした" Message="{x:Bind ViewModel.ErrorText, Mode=OneWay}" />
+                <InfoBar IsOpen="True" IsClosable="False" Severity="Informational" Message="利用者と監査履歴は管理者だけが確認できます。" Visibility="{x:Bind local:AdminEditorView.NonAdminVisibility(ViewModel.IsAdministrator), Mode=OneWay}" />
+            </StackPanel>
+
+            <Grid Grid.Row="1" ColumnSpacing="16" Visibility="{x:Bind local:AdminEditorView.AdminVisibility(ViewModel.IsAdministrator), Mode=OneWay}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="320" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Style="{StaticResource ListCardStyle}">
+                    <Grid RowSpacing="8">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="利用者" Style="{StaticResource CardTitleTextBlockStyle}" Margin="4,4,4,0" />
+                        <ListView Grid.Row="1" ItemsSource="{x:Bind ViewModel.Users}" SelectedItem="{x:Bind ViewModel.SelectedUser, Mode=OneWay}" SelectionChanged="OnUserSelectionChanged" AutomationProperties.AutomationId="AppUsers">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="security:AppUserDetails">
+                                    <Grid Padding="0,8" ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <PersonPicture DisplayName="{x:Bind DisplayName}" Width="32" Height="32" />
+                                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                            <TextBlock Text="{x:Bind DisplayName}" Style="{StaticResource ListItemTitleTextBlockStyle}" />
+                                            <TextBlock Text="{x:Bind local:AdminEditorView.UserDescription(LoginName, Role, Status), Mode=OneTime}" Style="{StaticResource ListItemCaptionTextBlockStyle}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <TextBlock Grid.Row="2" Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource CardDescriptionTextBlockStyle}" AutomationProperties.LiveSetting="Polite" />
+                    </Grid>
+                </Border>
+
+                <ScrollViewer Grid.Column="1" Margin="0,0,-16,0" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Spacing="16" Margin="0,0,16,0">
+                        <Border Style="{StaticResource CardStyle}">
+                            <ContentControl IsEnabled="{x:Bind ViewModel.IsEditingUser, Mode=OneWay}" HorizontalContentAlignment="Stretch">
+                                <StackPanel Spacing="12">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="登録・編集" Style="{StaticResource CardTitleTextBlockStyle}" />
+                                        <TextBlock Text="一覧から利用者を選ぶか「新しい利用者」を押してから入力します。" Style="{StaticResource CardDescriptionTextBlockStyle}" />
+                                    </StackPanel>
+                                    <Grid ColumnSpacing="12" RowSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBox Header="利用者名" Text="{x:Bind ViewModel.LoginName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="AppUserLogin" />
+                                        <TextBox Grid.Column="1" Header="表示名" Text="{x:Bind ViewModel.DisplayName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="AppUserDisplayName" />
+                                        <ComboBox Grid.Row="1" Header="役割" HorizontalAlignment="Stretch" SelectedIndex="{x:Bind local:AdminEditorView.RoleIndex(ViewModel.Role), Mode=OneWay}" SelectionChanged="OnRoleSelectionChanged" AutomationProperties.AutomationId="AppUserRole">
+                                            <ComboBoxItem Content="管理者" />
+                                            <ComboBoxItem Content="入力担当" />
+                                            <ComboBoxItem Content="閲覧者" />
+                                        </ComboBox>
+                                        <ToggleSwitch Grid.Row="1" Grid.Column="1" Header="有効" IsOn="{x:Bind local:AdminEditorView.IsActive(ViewModel.Status), Mode=OneWay}" Toggled="OnStatusToggled" AutomationProperties.AutomationId="AppUserActive" />
+                                    </Grid>
+                                    <PasswordBox Header="初期パスワード・パスワード再設定" Password="{x:Bind ViewModel.Password, Mode=TwoWay}" PasswordChanged="OnPasswordChanged" AutomationProperties.AutomationId="AppUserPassword" />
+                                    <TextBlock Text="既存の利用者は、パスワードを変更しない場合は空欄のまま保存します。自分の利用者名・役割・状態・パスワードを変更すると、保存後にログインし直す必要があります。" Style="{StaticResource CardDescriptionTextBlockStyle}" />
+                                    <InfoBar Visibility="{x:Bind ViewModel.HasPendingUserSave, Mode=OneWay}" IsOpen="{x:Bind ViewModel.HasPendingUserSave, Mode=OneWay}" IsClosable="False" Severity="Warning" Title="保存結果を確認中" Message="同じ内容とパスワードを再入力して保存するか、入力を破棄して更新してください。" />
+                                    <TextBox Header="変更理由" Text="{x:Bind ViewModel.Reason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="AppUserReason" />
+                                    <Button Content="利用者を保存" Style="{StaticResource AccentButtonStyle}" MinWidth="96" Command="{x:Bind ViewModel.SaveCommand}" IsEnabled="{x:Bind ViewModel.CanSaveUser, Mode=OneWay}" AutomationProperties.AutomationId="SaveAppUser" />
+                                </StackPanel>
+                            </ContentControl>
+                        </Border>
+
+                        <Border Style="{StaticResource CardStyle}">
+                            <StackPanel Spacing="12">
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="監査履歴" Style="{StaticResource CardTitleTextBlockStyle}" />
+                                    <TextBlock Text="日時・操作した利用者・対象・操作・理由・変更内容を新しい順に表示します。" Style="{StaticResource CardDescriptionTextBlockStyle}" />
+                                </StackPanel>
+                                <ListView ItemsSource="{x:Bind ViewModel.AuditEvents}" MaxHeight="520" SelectionMode="None" AutomationProperties.AutomationId="AuditEvents">
                                     <ListView.ItemTemplate>
-                                        <DataTemplate x:DataType="security:AppUserDetails">
-                                            <StackPanel Padding="6" Spacing="2">
-                                                <TextBlock Text="{x:Bind DisplayName}" />
-                                                <TextBlock Text="{x:Bind local:AdminEditorView.UserDescription(LoginName, Role, Status), Mode=OneTime}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <DataTemplate x:DataType="security:AuditEventDetails">
+                                            <StackPanel Padding="0,10" Spacing="4">
+                                                <TextBlock Text="{x:Bind local:AdminEditorView.AuditHeading(OccurredAtUtc, Action), Mode=OneTime}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                                <TextBlock Text="{x:Bind local:AdminEditorView.AuditActor(ActorKind, ActorUserId), Mode=OneTime}" Style="{StaticResource CardDescriptionTextBlockStyle}" />
+                                                <TextBlock Text="{x:Bind local:AdminEditorView.AuditTarget(EntityType, EntityId), Mode=OneTime}" Style="{StaticResource CardDescriptionTextBlockStyle}" />
+                                                <TextBlock Text="{x:Bind local:AdminEditorView.AuditReason(Reason), Mode=OneTime}" TextWrapping="Wrap" />
+                                                <Border Style="{StaticResource InsetCardStyle}" Padding="10,6" Margin="0,4,0,0">
+                                                    <TextBlock Text="{x:Bind ChangesJson}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12" IsTextSelectionEnabled="True" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                </Border>
                                             </StackPanel>
                                         </DataTemplate>
                                     </ListView.ItemTemplate>
                                 </ListView>
+                                <Button Content="さらに読み込む" Command="{x:Bind ViewModel.LoadMoreAuditCommand}" IsEnabled="{x:Bind ViewModel.CanLoadMoreAudit, Mode=OneWay}" AutomationProperties.AutomationId="LoadMoreAudit" />
                             </StackPanel>
-                            <ContentControl Grid.Column="1" IsEnabled="{x:Bind ViewModel.IsEditingUser, Mode=OneWay}" HorizontalContentAlignment="Stretch">
-                            <StackPanel Spacing="8">
-                                <TextBlock Text="登録・編集" Style="{ThemeResource SubtitleTextBlockStyle}" />
-                                <TextBox Header="利用者名" Text="{x:Bind ViewModel.LoginName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="AppUserLogin" />
-                                <TextBox Header="表示名" Text="{x:Bind ViewModel.DisplayName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="AppUserDisplayName" />
-                                <ComboBox Header="役割" SelectedIndex="{x:Bind local:AdminEditorView.RoleIndex(ViewModel.Role), Mode=OneWay}" SelectionChanged="OnRoleSelectionChanged" AutomationProperties.AutomationId="AppUserRole">
-                                    <ComboBoxItem Content="管理者" /><ComboBoxItem Content="入力担当" /><ComboBoxItem Content="閲覧者" />
-                                </ComboBox>
-                                <ToggleSwitch Header="有効" IsOn="{x:Bind local:AdminEditorView.IsActive(ViewModel.Status), Mode=OneWay}" Toggled="OnStatusToggled" AutomationProperties.AutomationId="AppUserActive" />
-                                <PasswordBox Header="初期パスワード・パスワード再設定" Password="{x:Bind ViewModel.Password, Mode=TwoWay}" PasswordChanged="OnPasswordChanged" AutomationProperties.AutomationId="AppUserPassword" />
-                                <TextBlock Text="既存の利用者は、パスワードを変更しない場合は空欄のまま保存します。" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <TextBlock Text="自分の利用者名・役割・状態・パスワードを変更すると、保存後にログインし直す必要があります。" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <InfoBar IsOpen="{x:Bind ViewModel.HasPendingUserSave, Mode=OneWay}" IsClosable="False" Severity="Warning"
-                                         Title="保存結果を確認中" Message="同じ内容とパスワードを再入力して保存するか、入力を破棄して更新してください。" />
-                                <TextBox Header="変更理由" Text="{x:Bind ViewModel.Reason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" AutomationProperties.AutomationId="AppUserReason" />
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button Content="利用者を保存" Command="{x:Bind ViewModel.SaveCommand}" IsEnabled="{x:Bind ViewModel.CanSaveUser, Mode=OneWay}" AutomationProperties.AutomationId="SaveAppUser" />
-                                    <Button Content="入力を破棄して更新" Command="{x:Bind ViewModel.ReloadAfterDiscardingDraftCommand}" AutomationProperties.AutomationId="ReloadAppUsers" />
-                                </StackPanel>
-                            </StackPanel>
-                            </ContentControl>
-                        </Grid>
-                    </Border>
-                    <Border Padding="16" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" CornerRadius="4">
-                        <StackPanel Spacing="10">
-                            <TextBlock Text="監査履歴" Style="{ThemeResource SubtitleTextBlockStyle}" />
-                            <TextBlock Text="日時・操作した利用者・対象・操作・理由・変更内容を新しい順に表示します。" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <ListView ItemsSource="{x:Bind ViewModel.AuditEvents}" MaxHeight="480" AutomationProperties.AutomationId="AuditEvents">
-                                <ListView.ItemTemplate>
-                                    <DataTemplate x:DataType="security:AuditEventDetails">
-                                        <StackPanel Padding="8" Spacing="3">
-                                            <TextBlock Text="{x:Bind local:AdminEditorView.AuditHeading(OccurredAtUtc, Action), Mode=OneTime}" FontWeight="SemiBold" />
-                                            <TextBlock Text="{x:Bind local:AdminEditorView.AuditActor(ActorKind, ActorUserId), Mode=OneTime}" TextWrapping="Wrap" />
-                                            <TextBlock Text="{x:Bind local:AdminEditorView.AuditTarget(EntityType, EntityId), Mode=OneTime}" TextWrapping="Wrap" />
-                                            <TextBlock Text="{x:Bind local:AdminEditorView.AuditReason(Reason), Mode=OneTime}" TextWrapping="Wrap" />
-                                            <TextBlock Text="{x:Bind ChangesJson}" TextWrapping="Wrap" FontFamily="Consolas" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ListView.ItemTemplate>
-                            </ListView>
-                            <Button Content="さらに読み込む" Command="{x:Bind ViewModel.LoadMoreAuditCommand}" IsEnabled="{x:Bind ViewModel.CanLoadMoreAudit, Mode=OneWay}" HorizontalAlignment="Left" AutomationProperties.AutomationId="LoadMoreAudit" />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-            </StackPanel>
-        </ScrollViewer>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
     </ContentControl>
 </UserControl>

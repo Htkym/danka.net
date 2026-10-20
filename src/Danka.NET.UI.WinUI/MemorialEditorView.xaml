@@ -8,130 +8,233 @@
     xmlns:local="using:Danka.NET.UI.WinUI"
     xmlns:presentation="using:Danka.NET.Presentation.Memorial">
     <ContentControl IsEnabled="{x:Bind local:MemorialEditorView.IsAvailable(ViewModel.IsBusy), Mode=OneWay}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
-        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-            <Grid MinWidth="960" MinHeight="560" Padding="16" RowSpacing="16" ColumnSpacing="20">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
+        <Grid RowSpacing="16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <StackPanel Spacing="12">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="年忌" Style="{StaticResource PageTitleTextBlockStyle}" />
+                        <TextBlock Text="確定済みの規則版と対象年を明示して、年忌の候補を算定します。" Style="{StaticResource PageDescriptionTextBlockStyle}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button Command="{x:Bind ViewModel.RefreshCommand}" AutomationProperties.AutomationId="MemorialRefresh" AutomationProperties.Name="更新">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                                <TextBlock Text="更新" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.NewRuleCommand}" IsEnabled="{x:Bind ViewModel.CanWrite, Mode=OneWay}" AutomationProperties.AutomationId="MemorialNewRule" AutomationProperties.Name="新規規則">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE710;" FontSize="14" />
+                                <TextBlock Text="新規規則" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+                <InfoBar Visibility="{x:Bind ViewModel.HasError, Mode=OneWay}" IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}" IsClosable="False" Severity="Error" Title="処理を完了できませんでした" Message="{x:Bind ViewModel.ErrorText, Mode=OneWay}" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+
+            <Grid Grid.Row="1" ColumnSpacing="16">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="320" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <Grid Grid.ColumnSpan="2">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                    <StackPanel Spacing="2">
-                        <TextBlock Text="年忌規則と候補" Style="{ThemeResource TitleTextBlockStyle}" />
-                        <TextBlock Text="確定済みの規則版と対象年を明示して、候補を算定します。" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                        <Button Content="更新" Command="{x:Bind ViewModel.RefreshCommand}" AutomationProperties.AutomationId="MemorialRefresh" />
-                        <Button Content="新規規則" Command="{x:Bind ViewModel.NewRuleCommand}" IsEnabled="{x:Bind ViewModel.CanWrite, Mode=OneWay}" AutomationProperties.AutomationId="MemorialNewRule" />
-                    </StackPanel>
-                </Grid>
-
-                <InfoBar Grid.Row="1" Grid.ColumnSpan="2" IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}" IsClosable="False" Severity="Error"
-                         Title="処理を完了できませんでした" Message="{x:Bind ViewModel.ErrorText, Mode=OneWay}" AutomationProperties.LiveSetting="Polite" />
-
-                <StackPanel Grid.Row="2" Grid.RowSpan="2" Spacing="8">
-                    <TextBlock Text="規則版" Style="{ThemeResource SubtitleTextBlockStyle}" />
-                    <ListView x:Name="RuleList" ItemsSource="{x:Bind ViewModel.Rules}" SelectionChanged="OnRuleSelectionChanged" Height="220" AutomationProperties.AutomationId="MemorialRuleList">
-                        <ListView.ItemTemplate>
-                            <DataTemplate x:DataType="application:MemorialRuleDetails">
-                                <StackPanel Padding="8" Spacing="2">
-                                    <TextBlock Text="{x:Bind NameRaw}" />
-                                    <TextBlock Text="{x:Bind local:MemorialEditorView.RuleSummary(RuleSetCode, Snapshot.Version, Snapshot.Status)}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ListView.ItemTemplate>
-                    </ListView>
-                    <TextBlock Text="選択した規則版だけを算定に使用します。複数版が対象年に適用されても、自動では選びません。" TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />
-                </StackPanel>
-
-                <ScrollViewer Grid.Row="2" Grid.Column="1" VerticalScrollBarVisibility="Auto">
-                    <StackPanel MaxWidth="640" Spacing="10">
-                        <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                            <TextBlock Text="規則の登録・編集" Style="{ThemeResource SubtitleTextBlockStyle}" />
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                <Button Content="新版を作成" Command="{x:Bind ViewModel.NewVersionCommand}" IsEnabled="{x:Bind ViewModel.CanWrite, Mode=OneWay}" AutomationProperties.AutomationId="MemorialNewVersion" />
-                                <Button Content="編集を取り消す" Command="{x:Bind ViewModel.CancelRuleEditCommand}" AutomationProperties.AutomationId="MemorialCancelEdit" />
-                            </StackPanel>
-                        </Grid>
-                        <TextBox Header="規則コード" Text="{x:Bind ViewModel.RuleSetCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" IsReadOnly="{x:Bind local:MemorialEditorView.IsReadOnly(ViewModel.CanEditRuleIdentity), Mode=OneWay}" AutomationProperties.AutomationId="MemorialRuleCode" />
-                        <NumberBox Header="版" Value="{x:Bind ViewModel.Version, Mode=TwoWay}" ValueChanged="OnNumberChanged" Minimum="1" SpinButtonPlacementMode="Inline" IsEnabled="{x:Bind ViewModel.CanEditRuleIdentity, Mode=OneWay}" AutomationProperties.AutomationId="MemorialRuleVersion" />
-                        <TextBox Header="規則名" Text="{x:Bind ViewModel.NameRaw, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" IsReadOnly="{x:Bind local:MemorialEditorView.IsReadOnly(ViewModel.CanEditDraft), Mode=OneWay}" AutomationProperties.AutomationId="MemorialRuleName" />
-                        <Grid ColumnSpacing="12">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                            <NumberBox Header="適用開始年" Value="{x:Bind ViewModel.EffectiveFromTargetYear, Mode=TwoWay}" ValueChanged="OnNumberChanged" Minimum="1" Maximum="9999" SpinButtonPlacementMode="Inline" IsEnabled="{x:Bind ViewModel.CanEditDraft, Mode=OneWay}" AutomationProperties.AutomationId="MemorialEffectiveFrom" />
-                            <NumberBox Grid.Column="1" Header="適用終了年（任意）" Value="{x:Bind local:MemorialEditorView.OptionalYear(ViewModel.EffectiveToTargetYear), Mode=OneWay}" ValueChanged="OnEndYearChanged" Minimum="1" Maximum="9999" SpinButtonPlacementMode="Inline" IsEnabled="{x:Bind ViewModel.CanEditDraft, Mode=OneWay}" AutomationProperties.AutomationId="MemorialEffectiveTo" />
-                        </Grid>
-                        <ComboBox Header="閏日の扱い" SelectedIndex="{x:Bind ViewModel.LeapDayPolicyIndex, Mode=TwoWay}" SelectionChanged="OnInputSelectionChanged" IsEnabled="{x:Bind ViewModel.CanEditDraft, Mode=OneWay}" AutomationProperties.AutomationId="MemorialLeapDayPolicy">
-                            <ComboBoxItem Content="要確認（具体日を出さない）" />
-                            <ComboBoxItem Content="2月28日として扱う" />
-                            <ComboBoxItem Content="3月1日として扱う" />
-                        </ComboBox>
-                        <TextBlock Text="規則項目" Style="{ThemeResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />
-                        <ListView ItemsSource="{x:Bind ViewModel.RuleItems}" Height="190" AutomationProperties.AutomationId="MemorialRuleItems">
+                <Border Style="{StaticResource ListCardStyle}">
+                    <Grid RowSpacing="8">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="規則版" Style="{StaticResource CardTitleTextBlockStyle}" Margin="4,4,0,0" />
+                        <ListView x:Name="RuleList" Grid.Row="1" ItemsSource="{x:Bind ViewModel.Rules}" SelectionChanged="OnRuleSelectionChanged" AutomationProperties.AutomationId="MemorialRuleList">
                             <ListView.ItemTemplate>
-                                <DataTemplate x:DataType="presentation:MemorialRuleItemEditor">
-                                    <Grid Padding="4" ColumnSpacing="8">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="120" /><ColumnDefinition Width="*" /><ColumnDefinition Width="90" /><ColumnDefinition Width="80" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <TextBox Header="項目コード" Text="{x:Bind ItemCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" IsEnabled="{Binding DataContext.CanEditDraft, ElementName=EditorRoot}" />
-                                        <TextBox Grid.Column="1" Header="表示名" Text="{x:Bind Label, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" IsEnabled="{Binding DataContext.CanEditDraft, ElementName=EditorRoot}" />
-                                        <NumberBox Grid.Column="2" Header="加算年" Value="{x:Bind YearOffset, Mode=TwoWay}" ValueChanged="OnNumberChanged" Minimum="1" SpinButtonPlacementMode="Inline" IsEnabled="{Binding DataContext.CanEditDraft, ElementName=EditorRoot}" />
-                                        <NumberBox Grid.Column="3" Header="並び順" Value="{x:Bind SortOrder, Mode=TwoWay}" ValueChanged="OnNumberChanged" SpinButtonPlacementMode="Inline" IsEnabled="{Binding DataContext.CanEditDraft, ElementName=EditorRoot}" />
-                                        <ToggleSwitch Grid.Column="4" Header="有効" IsOn="{x:Bind IsEnabled, Mode=TwoWay}" Toggled="OnInputToggled" IsEnabled="{Binding DataContext.CanEditDraft, ElementName=EditorRoot}" />
-                                        <Button Grid.Column="5" Content="削除" Click="OnRemoveRuleItem" Tag="{x:Bind}" IsEnabled="{Binding DataContext.CanEditDraft, ElementName=EditorRoot}" AutomationProperties.AutomationId="MemorialRemoveRuleItem" />
+                                <DataTemplate x:DataType="application:MemorialRuleDetails">
+                                    <Grid Padding="0,8" ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xE787;" FontSize="16" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <StackPanel Grid.Column="1" Spacing="2">
+                                            <TextBlock Text="{x:Bind NameRaw}" Style="{StaticResource ListItemTitleTextBlockStyle}" />
+                                            <TextBlock Text="{x:Bind local:MemorialEditorView.RuleSummary(RuleSetCode, Snapshot.Version, Snapshot.Status)}" Style="{StaticResource ListItemCaptionTextBlockStyle}" />
+                                        </StackPanel>
                                     </Grid>
                                 </DataTemplate>
                             </ListView.ItemTemplate>
                         </ListView>
-                        <Button Content="規則項目を追加" Command="{x:Bind ViewModel.AddRuleItemCommand}" HorizontalAlignment="Left" IsEnabled="{x:Bind ViewModel.CanEditDraft, Mode=OneWay}" AutomationProperties.AutomationId="MemorialAddRuleItem" />
-                        <TextBox Header="変更・確定・廃止理由" Text="{x:Bind ViewModel.Reason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" IsReadOnly="{x:Bind local:MemorialEditorView.IsReadOnly(ViewModel.CanEnterReason), Mode=OneWay}" AutomationProperties.AutomationId="MemorialReason" />
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button Content="下書きを保存" Command="{x:Bind ViewModel.SaveCommand}" IsEnabled="{x:Bind ViewModel.CanEditDraft, Mode=OneWay}" AutomationProperties.AutomationId="MemorialSaveRule" />
-                            <Button Content="確定" Command="{x:Bind ViewModel.ConfirmRuleCommand}" IsEnabled="{x:Bind ViewModel.CanConfirmRule, Mode=OneWay}" AutomationProperties.AutomationId="MemorialConfirmRule" />
-                            <Button Content="廃止" Command="{x:Bind ViewModel.RetireRuleCommand}" IsEnabled="{x:Bind ViewModel.CanRetireRule, Mode=OneWay}" AutomationProperties.AutomationId="MemorialRetireRule" />
-                        </StackPanel>
+                        <TextBlock Grid.Row="2" Text="選択した規則版だけを算定に使用します。複数版が対象年に適用されても、自動では選びません。" Style="{StaticResource CardDescriptionTextBlockStyle}" Margin="4,0" />
+                    </Grid>
+                </Border>
+
+                <ScrollViewer Grid.Column="1" Margin="0,0,-16,0" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Spacing="16" Margin="0,0,16,0">
+                        <Border Style="{StaticResource CardStyle}">
+                            <StackPanel Spacing="12">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="規則の登録・編集" Style="{StaticResource CardTitleTextBlockStyle}" />
+                                        <TextBlock Text="確定済みの規則は変更できません。内容を変えるときは新しい版を作成します。" Style="{StaticResource CardDescriptionTextBlockStyle}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+                                        <Button Content="新版を作成" Command="{x:Bind ViewModel.NewVersionCommand}" IsEnabled="{x:Bind ViewModel.CanWrite, Mode=OneWay}" AutomationProperties.AutomationId="MemorialNewVersion" />
+                                        <Button Content="編集を取り消す" Command="{x:Bind ViewModel.CancelRuleEditCommand}" AutomationProperties.AutomationId="MemorialCancelEdit" />
+                                    </StackPanel>
+                                </Grid>
+                                <Grid ColumnSpacing="12" RowSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBox Header="規則コード" Text="{x:Bind ViewModel.RuleSetCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" IsReadOnly="{x:Bind local:MemorialEditorView.IsReadOnly(ViewModel.CanEditRuleIdentity), Mode=OneWay}" AutomationProperties.AutomationId="MemorialRuleCode" />
+                                    <NumberBox Grid.Column="1" Header="版" Value="{x:Bind ViewModel.Version, Mode=TwoWay}" ValueChanged="OnNumberChanged" Minimum="1" SpinButtonPlacementMode="Inline" IsEnabled="{x:Bind ViewModel.CanEditRuleIdentity, Mode=OneWay}" AutomationProperties.AutomationId="MemorialRuleVersion" />
+                                    <TextBox Grid.Row="1" Grid.ColumnSpan="2" Header="規則名" Text="{x:Bind ViewModel.NameRaw, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" IsReadOnly="{x:Bind local:MemorialEditorView.IsReadOnly(ViewModel.CanEditDraft), Mode=OneWay}" AutomationProperties.AutomationId="MemorialRuleName" />
+                                    <NumberBox Grid.Row="2" Header="適用開始年" Value="{x:Bind ViewModel.EffectiveFromTargetYear, Mode=TwoWay}" ValueChanged="OnNumberChanged" Minimum="1" Maximum="9999" SpinButtonPlacementMode="Inline" IsEnabled="{x:Bind ViewModel.CanEditDraft, Mode=OneWay}" AutomationProperties.AutomationId="MemorialEffectiveFrom" />
+                                    <NumberBox Grid.Row="2" Grid.Column="1" Header="適用終了年（任意）" Value="{x:Bind local:MemorialEditorView.OptionalYear(ViewModel.EffectiveToTargetYear), Mode=OneWay, FallbackValue=NaN}" ValueChanged="OnEndYearChanged" Minimum="1" Maximum="9999" SpinButtonPlacementMode="Inline" IsEnabled="{x:Bind ViewModel.CanEditDraft, Mode=OneWay}" AutomationProperties.AutomationId="MemorialEffectiveTo" />
+                                    <ComboBox Grid.Row="3" Grid.ColumnSpan="2" Header="閏日の扱い" HorizontalAlignment="Stretch" SelectedIndex="{x:Bind ViewModel.LeapDayPolicyIndex, Mode=TwoWay}" SelectionChanged="OnInputSelectionChanged" IsEnabled="{x:Bind ViewModel.CanEditDraft, Mode=OneWay}" AutomationProperties.AutomationId="MemorialLeapDayPolicy">
+                                        <ComboBoxItem Content="要確認（具体日を出さない）" />
+                                        <ComboBoxItem Content="2月28日として扱う" />
+                                        <ComboBoxItem Content="3月1日として扱う" />
+                                    </ComboBox>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource CardStyle}">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="規則項目" Style="{StaticResource CardTitleTextBlockStyle}" />
+                                <Grid ColumnSpacing="8" Padding="12,4,12,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="130" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="104" />
+                                        <ColumnDefinition Width="104" />
+                                        <ColumnDefinition Width="60" />
+                                        <ColumnDefinition Width="72" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="項目コード" Style="{StaticResource ColumnHeaderTextBlockStyle}" />
+                                    <TextBlock Grid.Column="1" Text="表示名" Style="{StaticResource ColumnHeaderTextBlockStyle}" />
+                                    <TextBlock Grid.Column="2" Text="加算年" Style="{StaticResource ColumnHeaderTextBlockStyle}" />
+                                    <TextBlock Grid.Column="3" Text="並び順" Style="{StaticResource ColumnHeaderTextBlockStyle}" />
+                                    <TextBlock Grid.Column="4" Text="有効" Style="{StaticResource ColumnHeaderTextBlockStyle}" />
+                                </Grid>
+                                <ListView ItemsSource="{x:Bind ViewModel.RuleItems}" SelectionMode="None" MaxHeight="280" AutomationProperties.AutomationId="MemorialRuleItems">
+                                    <ListView.ItemTemplate>
+                                        <DataTemplate x:DataType="presentation:MemorialRuleItemEditor">
+                                            <Grid Padding="0,4" ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="130" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="104" />
+                                                    <ColumnDefinition Width="104" />
+                                                    <ColumnDefinition Width="60" />
+                                                    <ColumnDefinition Width="72" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox Text="{x:Bind ItemCode, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" IsEnabled="{Binding DataContext.CanEditDraft, ElementName=EditorRoot}" AutomationProperties.Name="項目コード" />
+                                                <TextBox Grid.Column="1" Text="{x:Bind Label, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" IsEnabled="{Binding DataContext.CanEditDraft, ElementName=EditorRoot}" AutomationProperties.Name="表示名" />
+                                                <NumberBox Grid.Column="2" Value="{x:Bind YearOffset, Mode=TwoWay}" ValueChanged="OnNumberChanged" Minimum="1" SpinButtonPlacementMode="Compact" IsEnabled="{Binding DataContext.CanEditDraft, ElementName=EditorRoot}" AutomationProperties.Name="加算年" />
+                                                <NumberBox Grid.Column="3" Value="{x:Bind SortOrder, Mode=TwoWay}" ValueChanged="OnNumberChanged" SpinButtonPlacementMode="Compact" IsEnabled="{Binding DataContext.CanEditDraft, ElementName=EditorRoot}" AutomationProperties.Name="並び順" />
+                                                <ToggleSwitch Grid.Column="4" IsOn="{x:Bind IsEnabled, Mode=TwoWay}" Toggled="OnInputToggled" OnContent="" OffContent="" MinWidth="0" IsEnabled="{Binding DataContext.CanEditDraft, ElementName=EditorRoot}" AutomationProperties.Name="有効" />
+                                                <Button Grid.Column="5" Content="削除" Click="OnRemoveRuleItem" Tag="{x:Bind}" IsEnabled="{Binding DataContext.CanEditDraft, ElementName=EditorRoot}" AutomationProperties.AutomationId="MemorialRemoveRuleItem" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListView.ItemTemplate>
+                                </ListView>
+                                <Button HorizontalAlignment="Left" Command="{x:Bind ViewModel.AddRuleItemCommand}" IsEnabled="{x:Bind ViewModel.CanEditDraft, Mode=OneWay}" AutomationProperties.AutomationId="MemorialAddRuleItem" AutomationProperties.Name="規則項目を追加">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE710;" FontSize="14" />
+                                        <TextBlock Text="規則項目を追加" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource CardStyle}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="保存・確定・廃止" Style="{StaticResource CardTitleTextBlockStyle}" />
+                                <TextBox Header="変更・確定・廃止理由" Text="{x:Bind ViewModel.Reason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" TextChanged="OnInputChanged" IsReadOnly="{x:Bind local:MemorialEditorView.IsReadOnly(ViewModel.CanEnterReason), Mode=OneWay}" AutomationProperties.AutomationId="MemorialReason" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="下書きを保存" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.SaveCommand}" IsEnabled="{x:Bind ViewModel.CanEditDraft, Mode=OneWay}" AutomationProperties.AutomationId="MemorialSaveRule" />
+                                    <Button Content="確定" Command="{x:Bind ViewModel.ConfirmRuleCommand}" IsEnabled="{x:Bind ViewModel.CanConfirmRule, Mode=OneWay}" AutomationProperties.AutomationId="MemorialConfirmRule" />
+                                    <Button Content="廃止" Command="{x:Bind ViewModel.RetireRuleCommand}" IsEnabled="{x:Bind ViewModel.CanRetireRule, Mode=OneWay}" AutomationProperties.AutomationId="MemorialRetireRule" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource CardStyle}">
+                            <StackPanel Spacing="12">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="160" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="2" VerticalAlignment="Bottom">
+                                        <TextBlock Text="候補の算定" Style="{StaticResource CardTitleTextBlockStyle}" />
+                                        <TextBlock Text="候補は法要の確定や案内の発送を意味しません。" Style="{StaticResource CardDescriptionTextBlockStyle}" />
+                                    </StackPanel>
+                                    <NumberBox Grid.Column="1" Header="対象年" Value="{x:Bind ViewModel.TargetYear, Mode=TwoWay}" ValueChanged="OnNumberChanged" Minimum="1" Maximum="9999" SpinButtonPlacementMode="Compact" AutomationProperties.AutomationId="MemorialTargetYear" />
+                                    <Button Grid.Column="2" Content="候補を算定" Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.CalculateCandidatesCommand}" IsEnabled="{x:Bind ViewModel.CanCalculate, Mode=OneWay}" VerticalAlignment="Bottom" AutomationProperties.AutomationId="MemorialCalculate" />
+                                    <Button Grid.Column="3" Command="{x:Bind ViewModel.ExportCsvCommand}" IsEnabled="{x:Bind ViewModel.CanExportCsv, Mode=OneWay}" VerticalAlignment="Bottom" AutomationProperties.AutomationId="MemorialExportCsv" AutomationProperties.Name="CSVを保存">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <FontIcon Glyph="&#xE896;" FontSize="14" />
+                                            <TextBlock Text="CSVを保存" />
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+                                <TextBlock Text="{x:Bind ViewModel.CandidateConditions, Mode=OneWay}" Style="{StaticResource CardDescriptionTextBlockStyle}" />
+                                <ListView ItemsSource="{x:Bind ViewModel.Candidates}" MaxHeight="320" AutomationProperties.AutomationId="MemorialCandidates">
+                                    <ListView.ItemTemplate>
+                                        <DataTemplate x:DataType="domain:MemorialCandidate">
+                                            <StackPanel Padding="0,8" Spacing="2">
+                                                <TextBlock Text="{x:Bind local:MemorialEditorView.CandidateName(SecularName, DharmaName)}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                                <TextBlock Text="{x:Bind local:MemorialEditorView.CandidateDetail(MemorialLabel, DeathYear, YearOffset, TheoreticalDate, DateResolution)}" TextWrapping="Wrap" />
+                                                <TextBlock Text="{x:Bind local:MemorialEditorView.Households(Households)}" Style="{StaticResource CardDescriptionTextBlockStyle}" />
+                                                <TextBlock Text="{x:Bind local:MemorialEditorView.Reasons(ReviewReasons)}" Style="{StaticResource CardDescriptionTextBlockStyle}" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListView.ItemTemplate>
+                                </ListView>
+                                <Border Style="{StaticResource InsetCardStyle}">
+                                    <StackPanel Spacing="6">
+                                        <TextBlock Text="算定不能" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                        <ListView ItemsSource="{x:Bind ViewModel.UnresolvedRecords}" MaxHeight="200" SelectionMode="None" AutomationProperties.AutomationId="MemorialUnresolvedRecords">
+                                            <ListView.ItemTemplate>
+                                                <DataTemplate x:DataType="presentation:MemorialUnresolvedDisplay">
+                                                    <StackPanel Padding="0,6" Spacing="2">
+                                                        <TextBlock Text="{x:Bind Name}" Style="{StaticResource ListItemTitleTextBlockStyle}" />
+                                                        <TextBlock Text="{x:Bind Reason}" Style="{StaticResource CardDescriptionTextBlockStyle}" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ListView.ItemTemplate>
+                                        </ListView>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
-
-                <Grid Grid.Row="3" Grid.Column="1" RowSpacing="8">
-                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="120" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                        <TextBlock Text="候補の算定" Style="{ThemeResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
-                        <NumberBox Grid.Column="1" Header="対象年" Value="{x:Bind ViewModel.TargetYear, Mode=TwoWay}" ValueChanged="OnNumberChanged" Minimum="1" Maximum="9999" SpinButtonPlacementMode="Inline" AutomationProperties.AutomationId="MemorialTargetYear" />
-                        <Button Grid.Column="2" Content="候補を算定" Command="{x:Bind ViewModel.CalculateCandidatesCommand}" IsEnabled="{x:Bind ViewModel.CanCalculate, Mode=OneWay}" VerticalAlignment="Bottom" AutomationProperties.AutomationId="MemorialCalculate" />
-                        <Button Grid.Column="3" Content="CSVを保存" Command="{x:Bind ViewModel.ExportCsvCommand}" IsEnabled="{x:Bind ViewModel.CanExportCsv, Mode=OneWay}" VerticalAlignment="Bottom" AutomationProperties.AutomationId="MemorialExportCsv" />
-                    </Grid>
-                    <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.CandidateConditions, Mode=OneWay}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <ListView Grid.Row="2" ItemsSource="{x:Bind ViewModel.Candidates}" MaxHeight="260" AutomationProperties.AutomationId="MemorialCandidates">
-                        <ListView.ItemTemplate>
-                            <DataTemplate x:DataType="domain:MemorialCandidate">
-                                <StackPanel Padding="6" Spacing="2">
-                                    <TextBlock Text="{x:Bind local:MemorialEditorView.CandidateName(SecularName, DharmaName)}" />
-                                    <TextBlock Text="{x:Bind local:MemorialEditorView.CandidateDetail(MemorialLabel, DeathYear, YearOffset, TheoreticalDate, DateResolution)}" TextWrapping="Wrap" />
-                                    <TextBlock Text="{x:Bind local:MemorialEditorView.Households(Households)}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <TextBlock Text="{x:Bind local:MemorialEditorView.Reasons(ReviewReasons)}" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ListView.ItemTemplate>
-                    </ListView>
-                    <TextBlock Grid.Row="3" Text="算定不能" Style="{ThemeResource SubtitleTextBlockStyle}" />
-                    <ListView Grid.Row="4" ItemsSource="{x:Bind ViewModel.UnresolvedRecords}" MaxHeight="150" AutomationProperties.AutomationId="MemorialUnresolvedRecords">
-                        <ListView.ItemTemplate>
-                            <DataTemplate x:DataType="presentation:MemorialUnresolvedDisplay">
-                                <StackPanel Padding="6" Spacing="2"><TextBlock Text="{x:Bind Name}" /><TextBlock Text="{x:Bind Reason}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></StackPanel>
-                            </DataTemplate>
-                        </ListView.ItemTemplate>
-                    </ListView>
-                </Grid>
             </Grid>
-        </ScrollViewer>
+        </Grid>
     </ContentControl>
 </UserControl>

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Runtime.ExceptionServices;
 using Danka.NET.Application;
 using Danka.NET.Application.Common;
@@ -17,11 +18,13 @@ namespace Danka.NET.Presentation;
 [ViewModel]
 public sealed partial class WorkspaceViewModel : Screen
 {
+    private static readonly PropertyChangedEventArgs SkipSignInChanged = new(nameof(SkipSignIn));
     private readonly IZendiator _application;
     private readonly IAuthenticationSession _session;
     private readonly IWorkspaceLifecycle _lifecycle;
     private readonly IDispatcher _dispatcher;
     private readonly IWorkspaceInteraction _interaction;
+    private readonly IAppPreferences _preferences;
     private ActivationScope? _activation;
     private Guid _draftId;
     private long _draftRevision;
@@ -35,13 +38,16 @@ public sealed partial class WorkspaceViewModel : Screen
     private string? _pendingRecoveryCode;
 
     public WorkspaceViewModel(IZendiator application, IAuthenticationSession session, IWorkspaceLifecycle lifecycle,
-        IDispatcher dispatcher, IWorkspaceInteraction interaction, IEnumerable<WorkspaceEditor>? editors = null)
+        IDispatcher dispatcher, IWorkspaceInteraction interaction, IEnumerable<WorkspaceEditor>? editors = null, IAppPreferences? preferences = null)
     {
         _application = application;
         _session = session;
         _lifecycle = lifecycle;
         _dispatcher = dispatcher;
         _interaction = interaction;
+        _preferences = preferences ?? new TransientPreferences();
+        LastWorkspaceDirectory = _preferences.LastWorkspaceDirectory ?? string.Empty;
+        SignedInUserName = string.Empty;
         Tabs = [new("世帯", null), .. (editors ?? []).Select(editor => new WorkspaceTab(editor.Title, editor))];
         foreach (var burial in Tabs.Select(tab => tab.Editor).OfType<BurialEditor>())
             burial.NavigateToPublishedMapAsync = OpenPublishedMapTargetAsync;
@@ -111,12 +117,29 @@ public sealed partial class WorkspaceViewModel : Screen
     [Observable] public partial HouseholdDetails? SelectedHousehold { get; private set; }
     [Observable] public partial string StatusText { get; private set; }
     [Observable, Notify(nameof(HasError))] public partial string ErrorText { get; private set; }
+    [Observable, Notify(nameof(HasLastWorkspace))] public partial string LastWorkspaceDirectory { get; private set; }
+    [Observable] public partial string SignedInUserName { get; private set; }
+    [Observable] public partial UserRole SignedInRole { get; private set; }
 
     public bool IsPrivateVisible => IsWorkspaceOpen && IsSignedIn;
     public bool IsSetupVisible => !IsWorkspaceOpen;
     public bool HasError => !string.IsNullOrEmpty(ErrorText);
+    public bool HasLastWorkspace => LastWorkspaceDirectory.Length != 0;
     public bool HasDraft => ActiveEditor?.HasDraft ?? (IsEditing && HasDraftContent());
     public bool CanUseCommands => _activation is { Token.IsCancellationRequested: false };
+    private bool CanSignInWithoutPassword => CanUseCommands && SkipSignIn;
+
+    public bool SkipSignIn
+    {
+        get => _preferences.SkipSignIn;
+        set
+        {
+            if (_preferences.SkipSignIn == value) return;
+            if (!value || _session.Current is { Role: UserRole.Administrator }) _preferences.SkipSignIn = value;
+            OnPropertyChanged(SkipSignInChanged);
+            SignInWithoutPasswordCommand.NotifyCanExecuteChanged();
+        }
+    }
 
     protected override async ValueTask OnActivatedAsync(ActivationScope scope, CancellationToken cancellationToken)
     {
@@ -272,8 +295,11 @@ public sealed partial class WorkspaceViewModel : Screen
         IsWorkspaceOpen = _lifecycle.IsOpen;
         UpdateVisibility();
         StatusText = "保存先を作成しました。管理者としてログインしてください。";
+        LoginName = AdministratorLogin;
+        RememberWorkspace();
         SetupPassword = SetupPasswordConfirmation = string.Empty;
         await ShowRecoveryCodeCoreAsync(token);
+        await SignInIfSkippedAsync(token);
         }
         finally { SetupPassword = SetupPasswordConfirmation = string.Empty; }
     }, cancellationToken);
@@ -291,7 +317,17 @@ public sealed partial class WorkspaceViewModel : Screen
     }
 
     [Command(CanExecute = nameof(CanUseCommands))]
-    private Task OpenWorkspaceAsync(CancellationToken cancellationToken) => RunAsync(async token =>
+    private Task OpenWorkspaceAsync(CancellationToken cancellationToken) => RunAsync(OpenWorkspaceCoreAsync, cancellationToken);
+
+    [Command(CanExecute = nameof(CanUseCommands))]
+    private Task OpenLastWorkspaceAsync(CancellationToken cancellationToken) => RunAsync(async token =>
+    {
+        if (!HasLastWorkspace) throw new UseCaseException("VALIDATION_FAILED", "前回の保存先がありません。保存先フォルダーを選択してください。");
+        WorkspaceDirectory = LastWorkspaceDirectory;
+        await OpenWorkspaceCoreAsync(token);
+    }, cancellationToken);
+
+    private async Task OpenWorkspaceCoreAsync(CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(WorkspaceDirectory)) throw new UseCaseException("VALIDATION_FAILED", "保存先フォルダーを選択してください。");
         ClearError();
@@ -301,7 +337,9 @@ public sealed partial class WorkspaceViewModel : Screen
         NeedsUpgrade = false;
         UpdateVisibility();
         StatusText = "保存先を開きました。ログインしてください。";
-    }, cancellationToken);
+        RememberWorkspace();
+        await SignInIfSkippedAsync(token);
+    }
 
     [Command(CanExecute = nameof(CanUseCommands))]
     private Task UpgradeWorkspaceAsync(CancellationToken cancellationToken) => RunAsync(async token =>
@@ -314,12 +352,36 @@ public sealed partial class WorkspaceViewModel : Screen
         NeedsUpgrade = false;
         UpdateVisibility();
         StatusText = "保存形式を更新しました。以前の世代も保存先に残っています。ログインしてください。";
+        RememberWorkspace();
+        SetupPassword = SetupPasswordConfirmation = string.Empty;
+        await SignInIfSkippedAsync(token);
         }
         finally { SetupPassword = SetupPasswordConfirmation = string.Empty; }
     }, cancellationToken);
 
     [Command(CanExecute = nameof(CanUseCommands))]
-    private Task SignInAsync(CancellationToken cancellationToken) => RunAsync(async token =>
+    private Task SignInAsync(CancellationToken cancellationToken) =>
+        RunAsync(token => SignInCoreAsync(value => _application.SendAsync(new SignIn(LoginName, LoginPassword), value), token), cancellationToken);
+
+    [Command(CanExecute = nameof(CanSignInWithoutPassword))]
+    private Task SignInWithoutPasswordAsync(CancellationToken cancellationToken) => RunAsync(token => SignInCoreAsync(SignInAutomaticallyAsync, token), cancellationToken);
+
+    private ValueTask<UserAccess> SignInAutomaticallyAsync(CancellationToken token) => _application.SendAsync(new SignInAutomatically(), token);
+
+    private async Task SignInIfSkippedAsync(CancellationToken token)
+    {
+        if (!SkipSignIn || !IsSignInVisible) return;
+        try { await SignInCoreAsync(SignInAutomaticallyAsync, token); }
+        catch (UseCaseException error) { ErrorText = error.Message; }
+    }
+
+    private void RememberWorkspace()
+    {
+        _preferences.LastWorkspaceDirectory = WorkspaceDirectory;
+        LastWorkspaceDirectory = WorkspaceDirectory;
+    }
+
+    private async Task SignInCoreAsync(Func<CancellationToken, ValueTask<UserAccess>> authenticate, CancellationToken token)
     {
         _signInTransition = true;
         try
@@ -330,7 +392,7 @@ public sealed partial class WorkspaceViewModel : Screen
             _session.Lock();
         }
         ClearError();
-        var user = await _application.SendAsync(new SignIn(LoginName, LoginPassword), token);
+        var user = await authenticate(token);
         LoginPassword = string.Empty;
         token.ThrowIfCancellationRequested();
         if (_session.Current?.UserId != user.UserId) return;
@@ -364,7 +426,7 @@ public sealed partial class WorkspaceViewModel : Screen
         }
         }
         finally { LoginPassword = string.Empty; _signInTransition = false; }
-    }, cancellationToken);
+    }
 
     [Command(CanExecute = nameof(CanUseCommands))]
     private Task GetHouseholdsAsync(CancellationToken cancellationToken) => RunAsync(LoadHouseholdsCoreAsync, cancellationToken);
@@ -580,8 +642,7 @@ public sealed partial class WorkspaceViewModel : Screen
         if (user is null)
         {
             if (!_signInTransition) CancelCommands();
-            IsSignedIn = false;
-            IsAdministrator = false;
+            HideSignedInUser();
             UpdateVisibility();
             ClearHouseholds();
             StatusText = IsWorkspaceOpen ? "ログインしてください。" : StatusText;
@@ -592,17 +653,25 @@ public sealed partial class WorkspaceViewModel : Screen
         if (!IsSignedIn || _viewOwnerId != user.UserId)
         {
             CancelCommands();
-            IsSignedIn = false;
-            IsAdministrator = false;
+            HideSignedInUser();
             UpdateVisibility();
             ClearHouseholds();
         }
+    }
+
+    private void HideSignedInUser()
+    {
+        IsSignedIn = false;
+        IsAdministrator = false;
+        SignedInUserName = string.Empty;
     }
 
     private void ShowSignedInUser(UserAccess user)
     {
         IsSignedIn = true;
         IsAdministrator = user.Role == UserRole.Administrator;
+        SignedInUserName = user.DisplayName;
+        SignedInRole = user.Role;
         UpdateVisibility();
         _draftOwnerId = user.UserId;
         _viewOwnerId = user.UserId;
@@ -637,6 +706,7 @@ public sealed partial class WorkspaceViewModel : Screen
     private void CancelCommands()
     {
         ChooseDirectoryCommand.Cancel(); CreateWorkspaceCommand.Cancel(); OpenWorkspaceCommand.Cancel(); SignInCommand.Cancel();
+        OpenLastWorkspaceCommand.Cancel(); SignInWithoutPasswordCommand.Cancel();
         ShowRecoveryCodeCommand.Cancel();
         UpgradeWorkspaceCommand.Cancel();
         ChooseRestoreArchiveCommand.Cancel(); RestoreWorkspaceCommand.Cancel();
@@ -647,6 +717,7 @@ public sealed partial class WorkspaceViewModel : Screen
     private void NotifyCommands()
     {
         ChooseDirectoryCommand.NotifyCanExecuteChanged(); CreateWorkspaceCommand.NotifyCanExecuteChanged(); OpenWorkspaceCommand.NotifyCanExecuteChanged();
+        OpenLastWorkspaceCommand.NotifyCanExecuteChanged(); SignInWithoutPasswordCommand.NotifyCanExecuteChanged();
         ShowRecoveryCodeCommand.NotifyCanExecuteChanged();
         UpgradeWorkspaceCommand.NotifyCanExecuteChanged();
         ChooseRestoreArchiveCommand.NotifyCanExecuteChanged(); RestoreWorkspaceCommand.NotifyCanExecuteChanged();
@@ -654,5 +725,11 @@ public sealed partial class WorkspaceViewModel : Screen
         NewHouseholdCommand.NotifyCanExecuteChanged(); CancelEditCommand.NotifyCanExecuteChanged(); SaveHouseholdCommand.NotifyCanExecuteChanged();
         SetHouseholdDeletedCommand.NotifyCanExecuteChanged(); LockCommand.NotifyCanExecuteChanged();
         RefreshHouseholdOptionsCommand.NotifyCanExecuteChanged(); LoadMoreRepresentativePeopleCommand.NotifyCanExecuteChanged();
+    }
+
+    private sealed class TransientPreferences : IAppPreferences
+    {
+        public bool SkipSignIn { get; set; }
+        public string? LastWorkspaceDirectory { get; set; }
     }
 }

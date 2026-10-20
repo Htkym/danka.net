@@ -71,18 +71,53 @@ public sealed class SqliteAuthenticationGateway : IAuthenticationGateway, IDispo
             });
             await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-            var settings = await db.Set<ProtectionSettings>().SingleAsync(cancellationToken).ConfigureAwait(false);
-            return verified == PasswordVerificationResult.Failed ? null : new UserAccess(user.Id, user.DisplayNameRaw, user.Role, user.Status, user.SecurityVersion)
-            {
-                AutoLockMinutes = settings.AutoLockMinutes,
-                ProtectionSettingsRevision = settings.Revision
-            };
+            return verified == PasswordVerificationResult.Failed ? null : await ReadAccessAsync(db, user, cancellationToken).ConfigureAwait(false);
         }
         catch (DbUpdateConcurrencyException)
         {
             throw new UseCaseException("CONFLICT", "利用者情報が変更されました。もう一度ログインしてください。");
         }
         finally { attempts.Release(); }
+    }
+
+    public async ValueTask<UserAccess?> AuthenticateAutomaticallyAsync(CancellationToken cancellationToken)
+    {
+        await attempts.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await using var db = database.OpenContext();
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            var administrators = await db.Set<AppUser>().Where(value => value.Role == UserRole.Administrator && value.Status == UserStatus.Active)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            var user = administrators.OrderBy(value => value.CreatedAtUtc).ThenBy(value => value.Id).FirstOrDefault();
+            if (user is null) return null;
+            var metadata = await db.Set<DatasetMetadata>().SingleAsync(cancellationToken).ConfigureAwait(false);
+            metadata.ContentChangeSequence = checked(metadata.ContentChangeSequence + 1);
+            db.Add(new AuditEvent
+            {
+                Id = Guid.NewGuid(), ActorKind = ActorKind.System, OccurredAtUtc = clock.GetUtcNow(), OperationId = Guid.NewGuid(),
+                EntityType = nameof(AppUser), EntityId = user.Id, Action = "AutomaticSignIn",
+                BeforeAfterJson = JsonSerializer.Serialize(new { formatVersion = 1 })
+            });
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return await ReadAccessAsync(db, user, cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new UseCaseException("CONFLICT", "利用者情報が変更されました。もう一度ログインしてください。");
+        }
+        finally { attempts.Release(); }
+    }
+
+    private static async Task<UserAccess> ReadAccessAsync(DankaDbContext db, AppUser user, CancellationToken cancellationToken)
+    {
+        var settings = await db.Set<ProtectionSettings>().SingleAsync(cancellationToken).ConfigureAwait(false);
+        return new UserAccess(user.Id, user.DisplayNameRaw, user.Role, user.Status, user.SecurityVersion)
+        {
+            AutoLockMinutes = settings.AutoLockMinutes,
+            ProtectionSettingsRevision = settings.Revision
+        };
     }
 
     public static string NormalizeLogin(string loginName) => LoginNames.Normalize(loginName);

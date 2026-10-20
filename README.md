@@ -24,4 +24,6 @@ winapp run src/Danka.NET.UI.WinUI/Danka.NET.UI.WinUI.csproj --debug-output --arc
 
 起動したプロセス ID を `scripts/Test-Ui.ps1 -AppPid <id>` に渡すと初期画面の操作を確認できます。
 
+デモで素早く開く場合は、管理者でログインした後、左下のアカウントメニューで「ログインを省略する（このPC）」をオンにします。以後このPCでは、初期画面の「前回の保存先」の「開く」だけで管理者として台帳が開きます。自動ログインは監査履歴に `AutomaticSignIn` として残ります。この設定がオンの間はロック中でも誰でも管理者として開けるため、共用PCや実データでは使わないでください。詳細は[認証とセッションの接続](docs/MVP-AUTHENTICATION.md)にあります。
+
 比較計測の条件、生データ、制約は [性能比較の記録](docs/PERFORMANCE.md) にあります。

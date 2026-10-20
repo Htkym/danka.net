@@ -11,7 +11,7 @@ public sealed partial class MemorialEditorView : UserControl
     public MemorialEditorView()
     {
         InitializeComponent();
-        DataContextChanged += (_, _) => Bindings.Update();
+        DataContextChanged += (_, args) => { if (args.NewValue is MemorialEditor) Bindings.Update(); else Bindings.StopTracking(); };
     }
 
     public MemorialEditor ViewModel => (MemorialEditor)DataContext;

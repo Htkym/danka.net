@@ -71,7 +71,11 @@ public sealed class WorkspaceInteraction(Func<XamlRoot?> getRoot, Func<IntPtr> g
         var dialog = Dialog(title, message);
         dialog.PrimaryButtonText = "記録しました";
         dialog.CloseButtonText = closeButtonText;
-        var code = new TextBox { Text = recoveryCode, IsReadOnly = true, IsSpellCheckEnabled = false };
+        var code = new TextBox
+        {
+            Text = recoveryCode, IsReadOnly = true, IsSpellCheckEnabled = false, TextWrapping = TextWrapping.Wrap,
+            FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"), FontSize = 18
+        };
         AutomationProperties.SetName(code, "回復コード");
         dialog.Content = new StackPanel
         {
@@ -91,6 +95,7 @@ public sealed class WorkspaceInteraction(Func<XamlRoot?> getRoot, Func<IntPtr> g
         return new ContentDialog
         {
             XamlRoot = root,
+            Style = (Style)Microsoft.UI.Xaml.Application.Current.Resources["DefaultContentDialogStyle"],
             Title = title,
             Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }
         };

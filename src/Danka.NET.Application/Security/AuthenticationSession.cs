@@ -39,7 +39,15 @@ public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
     public long NotificationFailureCount => Interlocked.Read(ref notificationFailureCount);
     public UserAccess? Current { get { ExpireIfIdle(); lock (gate) return user; } }
 
-    public async ValueTask<UserAccess> SignInAsync(string loginName, string password, CancellationToken cancellationToken = default)
+    public ValueTask<UserAccess> SignInAsync(string loginName, string password, CancellationToken cancellationToken = default) =>
+        SignInCoreAsync(token => gateway.AuthenticateAsync(loginName, password, token),
+            "利用者名またはパスワードを確認してください。しばらく待ってから再度お試しください。", cancellationToken);
+
+    public ValueTask<UserAccess> SignInAutomaticallyAsync(CancellationToken cancellationToken = default) =>
+        SignInCoreAsync(gateway.AuthenticateAutomaticallyAsync,
+            "自動でログインできる有効な管理者が見つかりません。利用者名とパスワードでログインしてください。", cancellationToken);
+
+    private async ValueTask<UserAccess> SignInCoreAsync(Func<CancellationToken, ValueTask<UserAccess?>> authenticate, string failureMessage, CancellationToken cancellationToken)
     {
         long attempt;
         lock (gate)
@@ -48,10 +56,10 @@ public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
             if (user is not null) throw new UseCaseException("ALREADY_AUTHENTICATED", "利用者を切り替える前にロックしてください。");
             attempt = ++generation;
         }
-        var authenticated = await gateway.AuthenticateAsync(loginName, password, cancellationToken).ConfigureAwait(false);
+        var authenticated = await authenticate(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (authenticated is null || authenticated.Status != UserStatus.Active || authenticated.UserId == Guid.Empty || authenticated.SecurityVersion < 1 || !Enum.IsDefined(authenticated.Role))
-            throw new UseCaseException("AUTH_FAILED", "利用者名またはパスワードを確認してください。しばらく待ってから再度お試しください。");
+            throw new UseCaseException("AUTH_FAILED", failureMessage);
         if (authenticated.AutoLockMinutes is < 1 or > 1440)
             throw new UseCaseException("AUTH_FAILED", "自動ロック設定を確認できません。管理者に連絡してください。");
         lock (gate)

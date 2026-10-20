@@ -45,12 +45,16 @@ public sealed partial class WorkspaceViewModel
             NeedsUpgrade = false;
             UpdateVisibility();
             StatusText = "保存先を復旧しました。管理者としてログインしてください。";
+            LoginName = RestoreAdministratorLogin;
+            RememberWorkspace();
+            ClearRestoreSecrets();
             if (!result.RecoveryCodeAcknowledged)
             {
                 _pendingRecoveryCode = result.RecoveryCode;
                 HasPendingRecoveryCode = true;
                 await ShowRecoveryCodeCoreAsync(token);
             }
+            await SignInIfSkippedAsync(token);
         }
         finally { ClearRestoreSecrets(); }
     }, cancellationToken);

@@ -17,3 +17,13 @@ EncryptedDatasetDatabaseは既存DBのみを開き、DatasetId・schemaVersion�
 参照: https://github.com/dotnet/aspnetcore/blob/v10.0.12/src/Identity/Extensions.Core/src/PasswordHasher.cs 。TimeProvider試験にはMicrosoft.Extensions.TimeProvider.Testing 10.10.0を使用する（本体の10.0.12と版体系が異なる）。
 
 追記: Changedと取消callbackの例外は個別に隔離する。通知失敗の件数と固定ログコードだけを記録し、例外に含まれ得る入力値はログへ流さない。自動ロックのtimerからUIへ通知するため、UI購読側はDispatcherへ戻す必要がある。二つのgatewayを同時使用する回帰試験を追加した。SQLiteのBEGIN IMMEDIATEが利用者の読取りより先にwriterを予約するため、失敗回数を失わず5回で拒否へ移る。独立レビューで当初挙げられたこの競合の指摘は、同版の公式実装確認により撤回された。
+
+## ログインの省略（2026-10-20）
+
+デモや一人で使うPC向けに、パスワード入力を省略する設定を追加した。設定値`SkipSignIn`と前回の保存先は保存先DBではなく、このPCのアプリ設定`%LOCALAPPDATA%\Danka.NET\preferences.json`に保存する（MSIXではパッケージのLocalCacheへリダイレクトされる）。パスワードや回復コードは保存しない。
+
+- オンにできるのは、管理者としてログイン中の利用者だけである（左下のアカウントメニューの「ログインを省略する（このPC）」）。オフにする操作は初期画面とログイン画面からも行える。画面の切替を無効にするだけでなく、WorkspaceViewModelの設定時にも現在のセッションの役割を検査し、未ログインや管理者以外からのオンは保存しない。
+- オンのとき、保存先の作成・オープン・形式更新・復旧の後と、ログイン画面の「ログインせずに開く」で、Zendiator経由で`SignInAutomatically`を実行する。`SqliteAuthenticationGateway.AuthenticateAutomaticallyAsync`は有効な管理者のうち作成日時（同時刻はId）が最も古い一人を選び、通常のログインと同じUserAccess検査・SessionLease・自動ロックでセッションを開始する。パスワードの検証や資格情報・失敗回数の変更は行わず、監査には`AutomaticSignIn`を記録する。ユーザー指定により対象の保存先は限定しない（デモ用以外の保存先も含む）。
+- この設定がオンのPCでは、ロックと自動ロックは表示中の個人情報を隠すだけで、誰でも「ログインせずに開く」から管理者として再開できる。共用PCや実データの運用では使わない。初期画面とログイン画面に警告を表示する。
+
+検証: Applicationの自動セッション、Infrastructureの管理者なしの拒否・最古の管理者の選択・監査・資格情報の非変更、Presentationの前回の保存先・作成後の自動ログイン・ロック後の再開・設定オフ時の拒否・未ログイン時にオンへできないことを対象試験で確認した。WinUIは架空データの隔離コピーでUI Automationと画面写真を確認した（`artifacts/fleet-mvp/ui-modern-20261014`）。利用者による受入ではない。

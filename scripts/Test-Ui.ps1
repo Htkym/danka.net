@@ -14,6 +14,8 @@ function Invoke-UiCheck {
 
 Invoke-UiCheck 'Setup form' @('wait-for','TempleName','-a',"$AppPid",'-t','10000')
 Invoke-UiCheck 'Choose directory' @('wait-for','ChooseWorkspaceDirectory','-a',"$AppPid",'-p','IsEnabled','--value','True','-t','3000')
+Invoke-UiCheck 'Login opt-out setting' @('wait-for','SkipSignIn','-a',"$AppPid",'-t','3000')
+Invoke-UiCheck 'Restore section' @('wait-for','RestoreSection','-a',"$AppPid",'-t','3000')
 Invoke-UiCheck 'Create command validation' @('invoke','CreateWorkspace','-a',"$AppPid")
 Invoke-UiCheck 'Command completion' @('wait-for','CreateWorkspace','-a',"$AppPid",'-p','IsEnabled','--value','True','-t','3000')
 Invoke-UiCheck 'Screenshot' @('screenshot','-a',"$AppPid",'-o',(Join-Path $taskOutput 'initial.png'))

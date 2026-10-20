@@ -12,12 +12,13 @@ public sealed partial class ProtectionEditorView : UserControl
     public ProtectionEditorView()
     {
         InitializeComponent();
-        DataContextChanged += (_, _) => Bindings.Update();
+        DataContextChanged += (_, args) => { if (args.NewValue is ProtectionEditor) Bindings.Update(); else Bindings.StopTracking(); };
     }
 
     public static bool IsAvailable(bool busy) => !busy;
     public static Visibility MaintenanceVisibility(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
-    public static bool Not(bool value) => !value;
+    public static Visibility NonAdminVisibility(bool administrator) => administrator ? Visibility.Collapsed : Visibility.Visible;
+    public static Visibility TextVisibility(string value) => string.IsNullOrEmpty(value) ? Visibility.Collapsed : Visibility.Visible;
     public static string FormatContentSequence(long sequence) => $"現在の入力内容連番: {sequence:N0}";
     public static string FormatSequence(long sequence) => sequence.ToString("N0");
     public static string FormatRun(MaintenanceKind kind, MaintenanceTrigger trigger, MaintenanceStatus status) =>

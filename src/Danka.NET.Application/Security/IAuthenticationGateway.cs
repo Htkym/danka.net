@@ -4,4 +4,5 @@ namespace Danka.NET.Application.Security;
 public interface IAuthenticationGateway
 {
     ValueTask<UserAccess?> AuthenticateAsync(string loginName, string password, CancellationToken cancellationToken);
+    ValueTask<UserAccess?> AuthenticateAutomaticallyAsync(CancellationToken cancellationToken);
 }

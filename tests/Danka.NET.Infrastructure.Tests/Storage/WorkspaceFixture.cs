@@ -66,5 +66,7 @@ internal sealed class WorkspaceFixture : IDisposable
                 .Select(value => new UserAccess(value.Id, value.DisplayNameRaw, value.Role, value.Status, value.SecurityVersion))
                 .SingleOrDefaultAsync(cancellationToken);
         }
+
+        public ValueTask<UserAccess?> AuthenticateAutomaticallyAsync(CancellationToken cancellationToken) => new((UserAccess?)null);
     }
 }

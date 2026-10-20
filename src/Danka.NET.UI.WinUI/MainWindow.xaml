@@ -15,18 +15,33 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
         <TitleBar x:Name="AppTitleBar" Title="Danka.NET">
             <TitleBar.IconSource>
-                <ImageIconSource ImageSource="Assets/AppIcon.ico" />
+                <FontIconSource Glyph="&#xE8F1;" />
             </TitleBar.IconSource>
+            <TitleBar.RightHeader>
+                <Button x:Name="BackupStatus" Visibility="Collapsed" Style="{StaticResource SubtleButtonStyle}" Padding="10,4" Margin="0,0,4,0" VerticalAlignment="Center"
+                        AutomationProperties.AutomationId="AutomaticBackupStatus">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon x:Name="BackupStatusIcon" Glyph="&#xE753;" FontSize="14" />
+                        <TextBlock x:Name="BackupStatusLabel" Text="自動バックアップ" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Button.Flyout>
+                        <Flyout Placement="BottomEdgeAlignedRight">
+                            <StackPanel MaxWidth="320" Spacing="6">
+                                <TextBlock Text="自動バックアップ" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock x:Name="BackupStatusMessage" TextWrapping="Wrap" />
+                                <TextBlock x:Name="BackupStatusLastSuccess" Style="{StaticResource CardDescriptionTextBlockStyle}" />
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+            </TitleBar.RightHeader>
         </TitleBar>
 
-        <InfoBar x:Name="BackupStatus" Grid.Row="1" IsOpen="True" IsClosable="False" Severity="Informational"
-            Title="自動バックアップ" Message="保存先を開くと実行状態を確認します。" AutomationProperties.AutomationId="AutomaticBackupStatus" />
-        <Frame x:Name="RootFrame" Grid.Row="2" />
+        <Frame x:Name="RootFrame" Grid.Row="1" />
     </Grid>
 </Window>

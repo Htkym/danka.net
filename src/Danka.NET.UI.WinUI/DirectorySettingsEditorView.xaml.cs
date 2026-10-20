@@ -10,7 +10,7 @@ public sealed partial class DirectorySettingsEditorView : UserControl
     public DirectorySettingsEditorView()
     {
         InitializeComponent();
-        DataContextChanged += (_, _) => Bindings.Update();
+        DataContextChanged += (_, args) => { if (args.NewValue is DirectorySettingsEditor) Bindings.Update(); else Bindings.StopTracking(); };
     }
 
     public DirectorySettingsEditor ViewModel => (DirectorySettingsEditor)DataContext;

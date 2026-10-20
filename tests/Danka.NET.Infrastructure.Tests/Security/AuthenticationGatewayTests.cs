@@ -115,6 +115,31 @@ public sealed class AuthenticationGatewayTests : IDisposable
         Assert.Equal(5, actual.Set<AuditEvent>().Count());
     }
 
+    [Fact]
+    public async Task AutomaticSignInUsesTheEarliestActiveAdministratorAndAuditsTheSessionWithoutTouchingCredentials()
+    {
+        clock.Advance(TimeSpan.FromMinutes(1));
+        using (var db = database.OpenContext())
+        {
+            foreach (var (login, role) in new[] { ("later", UserRole.Administrator), ("editor", UserRole.Editor) })
+                db.Add(new AppUser { Id = Guid.NewGuid(), LoginName = login, NormalizedLoginName = login.ToUpperInvariant(), DisplayNameRaw = "架空利用者", Role = role, CredentialHash = "unused", CredentialUpdatedAtUtc = clock.GetUtcNow() });
+            db.SaveChanges();
+        }
+        using var gateway = new SqliteAuthenticationGateway(database, passwords, clock);
+        var access = await gateway.AuthenticateAutomaticallyAsync(default);
+        Assert.NotNull(access);
+        Assert.Equal(userId, access.UserId); Assert.Equal(UserRole.Administrator, access.Role);
+        using (var db = database.OpenContext())
+        {
+            var audit = Assert.Single(db.Set<AuditEvent>());
+            Assert.Equal("AutomaticSignIn", audit.Action); Assert.Equal(userId, audit.EntityId);
+            Assert.Equal(0, db.Set<AppUser>().Single(value => value.Id == userId).FailedAttemptCount);
+            foreach (var administrator in db.Set<AppUser>().Where(value => value.Role == UserRole.Administrator)) administrator.Status = UserStatus.Disabled;
+            db.SaveChanges();
+        }
+        Assert.Null(await gateway.AuthenticateAutomaticallyAsync(default));
+    }
+
     [Fact, Trait("Acceptance", "T-AUTH-03")]
     public void CredentialsUseIdentityHashesAndRejectMalformedInputWithoutChangingSecrets()
     {

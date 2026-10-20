@@ -19,7 +19,7 @@ public sealed partial class MapEditorView : UserControl
     public MapEditorView()
     {
         InitializeComponent();
-        DataContextChanged += (_, _) => { Bindings.Update(); SetEditor(DataContext as MapEditor); };
+        DataContextChanged += (_, args) => { if (args.NewValue is MapEditor) Bindings.Update(); else Bindings.StopTracking(); SetEditor(args.NewValue as MapEditor); };
         Loaded += (_, _) => RequestBackgrounds();
         Unloaded += (_, _) => ClearBackgrounds();
     }
@@ -28,6 +28,7 @@ public sealed partial class MapEditorView : UserControl
     public Array VerificationResults { get; } = new[] { VerificationStatus.Confirmed, VerificationStatus.NeedsReview };
     public static bool IsAvailable(bool busy) => !busy;
     public static string VersionText(int version, MapRevisionStatus status) => $"第{version}版 / {status switch { MapRevisionStatus.Draft => "下書き", MapRevisionStatus.Published => "公開済み", MapRevisionStatus.Superseded => "過去版", _ => "不明" }}";
+    public static string VersionCountText(int count) => $"{count} 版";
     public static string BoundsText(double x, double y, double width, double height) => $"X {x:0.##}, Y {y:0.##}, 幅 {width:0.##}, 高さ {height:0.##}";
     public static string DiagnosticText(string code, string message) => $"{DiagnosticStatus(code)}: {message}";
     public static double SelectedValue(MapShapeEditor? shape, int part) => shape is null ? double.NaN : part switch { 0 => shape.X, 1 => shape.Y, 2 => shape.Width, _ => shape.Height };
@@ -58,6 +59,7 @@ public sealed partial class MapEditorView : UserControl
     }
 
     private void OnShapeSelectionChanged(object sender, SelectionChangedEventArgs e) => ViewModel.SelectShape((sender as ListView)?.SelectedItem as MapShapeEditor);
+    private void OnBurialSpaceSearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) => CommandInput.Execute(ViewModel.SearchBurialSpacesCommand);
     private void OnInputChanged(object sender, TextChangedEventArgs e) => (DataContext as MapEditor)?.RecordActivity();
     private void OnCanvasWidthChanged(NumberBox sender, NumberBoxValueChangedEventArgs args) { if (!ViewModel.TryUpdateCanvasSize(width: args.NewValue)) sender.Value = ViewModel.CanvasWidth; }
     private void OnCanvasHeightChanged(NumberBox sender, NumberBoxValueChangedEventArgs args) { if (!ViewModel.TryUpdateCanvasSize(height: args.NewValue)) sender.Value = ViewModel.CanvasHeight; }

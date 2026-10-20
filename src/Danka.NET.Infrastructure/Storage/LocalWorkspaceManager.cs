@@ -85,6 +85,17 @@ public sealed class LocalWorkspaceManager(WorkspaceBootstrap bootstrap, Password
         finally { Release(); }
     }
 
+    public async ValueTask<UserAccess?> AuthenticateAutomaticallyAsync(CancellationToken cancellationToken)
+    {
+        var current = Acquire();
+        try
+        {
+            using var gateway = new SqliteAuthenticationGateway(current.Database, passwords, clock);
+            return await gateway.AuthenticateAutomaticallyAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally { Release(); }
+    }
+
     public async ValueTask UpgradeAsync(string directory, string administratorLogin, string administratorPassword, CancellationToken cancellationToken = default)
     {
         ReserveOpening();

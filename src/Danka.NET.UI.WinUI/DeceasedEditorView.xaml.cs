@@ -12,11 +12,12 @@ public sealed partial class DeceasedEditorView : UserControl
     public DeceasedEditorView()
     {
         InitializeComponent();
-        DataContextChanged += (_, _) => Bindings.Update();
+        DataContextChanged += (_, args) => { if (args.NewValue is DeceasedEditor) Bindings.Update(); else Bindings.StopTracking(); };
     }
 
     public static bool IsAvailable(bool busy) => !busy;
     public static Visibility BoolToVisibility(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
+    public static string TrashText(bool visible) => visible ? "通常の一覧に戻る" : "ごみ箱を表示";
 
     private async void OnDeceasedSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -49,4 +50,9 @@ public sealed partial class DeceasedEditorView : UserControl
 
     private void OnRelatedPersonSelectionChanged(object sender, SelectionChangedEventArgs e) =>
         ViewModel.SelectRelatedPerson(((sender as ListView)?.SelectedItem as DeceasedPersonLinkDisplay)?.Input);
+
+    private void OnSearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) => CommandInput.Execute(ViewModel.RefreshCommand);
+    private void OnPersonSearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) => CommandInput.Execute(ViewModel.SearchPeopleCommand);
+    private void OnHouseholdSearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) => CommandInput.Execute(ViewModel.SearchHouseholdsCommand);
+    private void OnRelatedPersonSearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) => CommandInput.Execute(ViewModel.SearchRelatedPeopleCommand);
 }

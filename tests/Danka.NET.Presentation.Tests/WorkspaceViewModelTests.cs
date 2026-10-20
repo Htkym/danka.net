@@ -316,6 +316,75 @@ public sealed class WorkspaceViewModelTests
     }
 
     [Fact]
+    public async Task SkippedSignInOpensTheWorkspaceAsAdministratorRemembersItAndResumesAfterLock()
+    {
+        var preferences = new Preferences { SkipSignIn = true };
+        await using var fixture = await UiFixture.CreateAsync(seed: true, preferences: preferences);
+        var vm = fixture.ViewModel;
+        Assert.False(vm.HasLastWorkspace);
+        await vm.OpenWorkspaceCommand.ExecuteAsync();
+        Assert.True(vm.IsSignedIn); Assert.True(vm.IsAdministrator); Assert.False(vm.IsSignInVisible);
+        Assert.Equal("架空管理者", vm.SignedInUserName); Assert.Equal(UserRole.Administrator, vm.SignedInRole);
+        Assert.Equal(fixture.DirectoryPath, preferences.LastWorkspaceDirectory); Assert.Equal(fixture.DirectoryPath, vm.LastWorkspaceDirectory);
+        await vm.NewHouseholdCommand.ExecuteAsync();
+        vm.HouseholdName = "架空自動家";
+        await vm.SaveHouseholdCommand.ExecuteAsync();
+        Assert.Single(vm.Households);
+
+        await vm.LockCommand.ExecuteAsync();
+        Assert.True(vm.IsSignInVisible); Assert.Empty(vm.Households); Assert.Empty(vm.SignedInUserName);
+        await vm.SignInWithoutPasswordCommand.ExecuteAsync();
+        Assert.True(vm.IsSignedIn); Assert.Single(vm.Households);
+
+        vm.SkipSignIn = false;
+        Assert.False(preferences.SkipSignIn);
+        await vm.LockCommand.ExecuteAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => vm.SignInWithoutPasswordCommand.ExecuteAsync());
+        Assert.False(vm.IsSignedIn); Assert.Null(fixture.Session.Current);
+    }
+
+    [Fact]
+    public async Task RememberedWorkspaceOpensWithoutChoosingAFolderAndStillRequiresSignInByDefault()
+    {
+        await using var fixture = await UiFixture.CreateAsync(seed: true);
+        var preferences = new Preferences { LastWorkspaceDirectory = fixture.DirectoryPath };
+        await using var vm = new WorkspaceViewModel(fixture.Application, fixture.Session, fixture.Lifecycle, new InlineDispatcher(), fixture.Interaction, preferences: preferences);
+        await vm.ActivateAsync();
+        Assert.True(vm.HasLastWorkspace); Assert.Empty(vm.WorkspaceDirectory); Assert.False(vm.SkipSignIn);
+        await vm.OpenLastWorkspaceCommand.ExecuteAsync();
+        Assert.True(vm.IsWorkspaceOpen); Assert.True(vm.IsSignInVisible); Assert.False(vm.IsSignedIn);
+        Assert.Equal(fixture.DirectoryPath, vm.WorkspaceDirectory);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => vm.SignInWithoutPasswordCommand.ExecuteAsync());
+        vm.SkipSignIn = true;
+        Assert.False(vm.SkipSignIn); Assert.False(preferences.SkipSignIn);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => vm.SignInWithoutPasswordCommand.ExecuteAsync());
+        Assert.False(vm.IsSignedIn);
+
+        vm.LoginName = "admin"; vm.LoginPassword = Password;
+        await vm.SignInCommand.ExecuteAsync();
+        vm.SkipSignIn = true;
+        Assert.True(preferences.SkipSignIn);
+        await vm.LockCommand.ExecuteAsync();
+        await vm.SignInWithoutPasswordCommand.ExecuteAsync();
+        Assert.True(vm.IsSignedIn); Assert.True(vm.IsAdministrator);
+    }
+
+    [Fact]
+    public async Task CreatedWorkspaceSignsInAutomaticallyAfterTheRecoveryCodeWhenSignInIsSkipped()
+    {
+        var preferences = new Preferences { SkipSignIn = true };
+        await using var fixture = await UiFixture.CreateAsync(seed: false, preferences: preferences);
+        var vm = fixture.ViewModel;
+        vm.TempleName = "架空寺院"; vm.AdministratorLogin = "admin"; vm.AdministratorName = "架空管理者";
+        vm.SetupPassword = vm.SetupPasswordConfirmation = Password; vm.IsDemo = true;
+        await vm.CreateWorkspaceCommand.ExecuteAsync();
+        Assert.Equal(1, fixture.Interaction.RecoveryCalls); Assert.False(vm.HasPendingRecoveryCode);
+        Assert.True(vm.IsSignedIn); Assert.Equal("架空管理者", vm.SignedInUserName); Assert.Equal("admin", vm.LoginName);
+        Assert.Equal(fixture.DirectoryPath, preferences.LastWorkspaceDirectory);
+        Assert.Empty(vm.SetupPassword); Assert.Empty(vm.SetupPasswordConfirmation);
+    }
+
+    [Fact]
     public async Task SaveOutsideFilterKeepsCommittedEditorAndRefreshFailureRetriesTheSameOperation()
     {
         await using var fixture = await UiFixture.CreateAsync(seed: true);
@@ -1044,6 +1113,12 @@ public sealed class WorkspaceViewModelTests
         }
     }
 
+    private sealed class Preferences : IAppPreferences
+    {
+        public bool SkipSignIn { get; set; }
+        public string? LastWorkspaceDirectory { get; set; }
+    }
+
     private sealed class InlineDispatcher : IDispatcher { public void Post(Action action) => action(); }
     private sealed class TrackingDispatcher : IDispatcher
     {
@@ -1113,7 +1188,7 @@ public sealed class WorkspaceViewModelTests
         internal FailingTransactions Transactions => services.GetRequiredService<FailingTransactions>();
         internal string RecoveryCode { get; private set; } = string.Empty;
 
-        internal static async Task<UiFixture> CreateAsync(bool seed, bool editors = false, IDispatcher? dispatcher = null)
+        internal static async Task<UiFixture> CreateAsync(bool seed, bool editors = false, IDispatcher? dispatcher = null, IAppPreferences? preferences = null)
         {
             var recoveryCode = string.Empty;
             var directory = Path.Combine(Path.GetTempPath(), "Danka.NET.UiFixtures", Guid.NewGuid().ToString("N"));
@@ -1152,7 +1227,7 @@ public sealed class WorkspaceViewModelTests
             }
             var scope = services.CreateAsyncScope();
             var vm = new WorkspaceViewModel(scope.ServiceProvider.GetRequiredService<IZendiator>(), services.GetRequiredService<IAuthenticationSession>(),
-                services.GetRequiredService<IWorkspaceLifecycle>(), services.GetRequiredService<IDispatcher>(), interaction, scope.ServiceProvider.GetServices<WorkspaceEditor>()) { WorkspaceDirectory = directory };
+                services.GetRequiredService<IWorkspaceLifecycle>(), services.GetRequiredService<IDispatcher>(), interaction, scope.ServiceProvider.GetServices<WorkspaceEditor>(), preferences) { WorkspaceDirectory = directory };
             await vm.ActivateAsync();
             return new(services, scope, directory, vm, interaction) { RecoveryCode = recoveryCode };
         }

@@ -171,10 +171,28 @@ public sealed class AuthenticationSessionTests
         Assert.Equal(2, session.NotificationFailureCount);
     }
 
-    private sealed class Gateway(Task<UserAccess?>? pending = null, UserAccess? access = null) : IAuthenticationGateway
+    [Fact]
+    public async Task AutomaticSignInOpensALockableSessionAndRejectsAMissingAdministrator()
+    {
+        var administrator = Gateway.Access() with { Role = UserRole.Administrator };
+        using var session = new AuthenticationSession(new Gateway(access: administrator));
+        Assert.Equal(administrator, await session.SignInAutomaticallyAsync());
+        Assert.Equal("ALREADY_AUTHENTICATED", (await Assert.ThrowsAsync<UseCaseException>(() => session.SignInAutomaticallyAsync().AsTask())).Code);
+        var lease = session.Capture(Permission.BackupOrRestore);
+        session.Lock();
+        Assert.Null(session.Current);
+        Assert.True(lease.CancellationToken.IsCancellationRequested);
+
+        using var unavailable = new AuthenticationSession(new Gateway(automatic: false));
+        Assert.Equal("AUTH_FAILED", (await Assert.ThrowsAsync<UseCaseException>(() => unavailable.SignInAutomaticallyAsync().AsTask())).Code);
+        Assert.Null(unavailable.Current);
+    }
+
+    private sealed class Gateway(Task<UserAccess?>? pending = null, UserAccess? access = null, bool automatic = true) : IAuthenticationGateway
     {
         private readonly UserAccess authenticated = access ?? Access();
         public ValueTask<UserAccess?> AuthenticateAsync(string loginName, string password, CancellationToken cancellationToken) => pending is null ? new(authenticated) : new(pending);
+        public ValueTask<UserAccess?> AuthenticateAutomaticallyAsync(CancellationToken cancellationToken) => new(automatic ? authenticated : null);
         public static UserAccess Access() => new(Guid.NewGuid(), "架空入力者", UserRole.Editor, UserStatus.Active, 1);
     }
 }

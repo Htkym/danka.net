@@ -34,6 +34,7 @@ public sealed class WorkspaceFileInteraction(Func<IntPtr> getWindowHandle, Works
         whole.Click += (_, _) => Fit(); actual.Click += (_, _) => scroll.ChangeView(null, null, 1);
         scroll.Loaded += (_, _) => Fit();
         var dialog = interaction.Dialog("来訪者用背景の全画像を確認", string.Empty);
+        dialog.Resources["ContentDialogMaxWidth"] = 760d;
         dialog.Content = new StackPanel { Spacing = 12, Children =
         {
             new TextBlock { Text = "原寸表示や拡大・スクロールで隅々まで確認してください。氏名などの個人情報が含まれず、来訪者への提供に適した画像であることを確認します。", TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap },
@@ -57,6 +58,7 @@ public sealed class WorkspaceFileInteraction(Func<IntPtr> getWindowHandle, Works
         var bitmap = new BitmapImage();
         await bitmap.SetSourceAsync(imageStream).AsTask(cancellationToken);
         var dialog = interaction.Dialog("案内PDFを確認してください", string.Empty);
+        dialog.Resources["ContentDialogMaxWidth"] = 1040d;
         dialog.Content = new StackPanel
         {
             Spacing = 12,

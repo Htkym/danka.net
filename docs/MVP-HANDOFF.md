@@ -2,6 +2,16 @@
 
 2026-09-23更新。ユーザーは、機能実装と利用者向け手順書の引渡しをv0.1 MVP開発の一旦の完了境界とし、画面の動作確認は自身で行うと指定した。手順は`docs/V0.1-OPERATION-CHECK.md`。受入台帳の未実施項目を合格に変更せず、実データ試用と公開リリースは含めない。2026-09-22の停止記録は過去の区切りである。
 
+## 2026-10-20 UI刷新とログインの省略
+
+ユーザー指示でWinUIの全画面をゼロベースで見直した。App.xamlの共通スタイル（カード、見出し、アイコンボタン、列挙値の日本語表示）、Micaのタイトルバーと自動バックアップ表示、左ナビゲーションとアカウントメニュー、各編集画面の見出しとカード構成へ刷新した。既存のAutomationIdは維持し、旧「表示する台帳」ComboBox（WorkspaceTab）だけをナビゲーション項目（NavHouseholds、NavPeople〜NavAdmin）へ置き換えた。
+
+デモ用に、前回の保存先を一操作で開く機能と、PC単位のログイン省略を追加した。ログイン省略をオンにできるのはログイン中の管理者だけで、自動ログインは監査に`AutomaticSignIn`として残る（`docs/MVP-AUTHENTICATION.md`）。`System.Security.Cryptography.Pkcs`は新しい脆弱性警告（NU1902/NU1903）のため、ユーザー承認のうえ10.0.13へ更新した。
+
+刷新中に既存の不具合も直した。x:Bindの関数バインドは引数がnullへ変わると再評価されず、他の画面から「世帯」へ戻ると空白になっていた。nullにならないSelectedTabを引数にした。世帯の関連記録カード、区画の削除ボタン、地図図形の座標、年忌の終了年に古い表示が残る問題はFallbackValueで解消した。EditorHostの内容がnullになると編集ViewのDataContextが親のWorkspaceViewModelへ戻り、`(XEditor)DataContext`で例外になっていたため、対象型の時だけBindings.Updateし、それ以外はStopTrackingする。
+
+検証: WinUI Debug x64 build 0警告0エラー。Presentation 38件、Application 22件、Infrastructure 132件成功。架空データの隔離コピー（`artifacts/fleet-mvp/ui-modern-20261014/workspace`）を別identityの開発パッケージ`DankaNET.UiModernDev`で`winapp run --debug-output`起動し、全画面の遷移、世帯への復帰、ロック、再開、ログイン省略の切替をUI Automation 16項目と画面写真で確認した（同フォルダーの`run-04`）。導入済みの試験用MSIX 1.0.0.1と元のfixtureは変更していない。利用者の受入、表示倍率・ハイコントラスト・最小幅での確認、新しい試験用MSIXの作成は未実施。
+
 ## 2026-09-23 の進捗と次の位置
 
 mainの最新HEADは`git log -1`で確認する。公開地図の区画選択から複数候補・公開版・図形強調へ進む導線を`19ace98`で実装。差替え済み候補、未保存確認の取消、選択版をPresentation限定1件で確認し、WinUI Release buildは警告/エラー0。独立レビュー後に遷移先の詳細を未保存確認前へ準備し、表示前に公開ポインタを再確認した。確認後から最終照合までの競合とnative実操作は未受入として`docs/verification/map-search-20260923`に残す。

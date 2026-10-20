@@ -11,7 +11,7 @@ public sealed partial class AdminEditorView : UserControl
     public AdminEditorView()
     {
         InitializeComponent();
-        DataContextChanged += (_, _) => Bindings.Update();
+        DataContextChanged += (_, args) => { if (args.NewValue is AdminEditor) Bindings.Update(); else Bindings.StopTracking(); };
     }
 
     public AdminEditor ViewModel => (AdminEditor)DataContext;
@@ -23,7 +23,7 @@ public sealed partial class AdminEditorView : UserControl
     public static string UserDescription(string login, UserRole role, UserStatus status) =>
         $"{login} / {RoleText(role)} / {(status == UserStatus.Active ? "有効" : "停止")}";
     public static string AuditHeading(DateTimeOffset time, string action) => $"{time.LocalDateTime:yyyy/MM/dd HH:mm:ss} / {action}";
-    public static string AuditActor(ActorKind kind, Guid? userId) => $"操作: {kind} / 利用者: {userId?.ToString() ?? "-"}";
+    public static string AuditActor(ActorKind kind, Guid? userId) => $"操作: {DisplayText.Of(kind)} / 利用者: {userId?.ToString() ?? "-"}";
     public static string AuditTarget(string entityType, Guid entityId) => $"対象: {entityType} / {entityId}";
     public static string AuditReason(string? reason) => $"理由: {reason ?? "-"}";
 

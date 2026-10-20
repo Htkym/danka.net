@@ -14,11 +14,12 @@ public sealed partial class PeopleEditorView : UserControl
     public PeopleEditorView()
     {
         InitializeComponent();
-        DataContextChanged += (_, _) => Bindings.Update();
+        DataContextChanged += (_, args) => { if (args.NewValue is PeopleEditor) Bindings.Update(); else Bindings.StopTracking(); };
     }
 
     public static bool IsAvailable(bool busy) => !busy;
     public static Visibility BoolToVisibility(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
+    public static string TrashText(bool visible) => visible ? "通常の一覧に戻る" : "ごみ箱を表示";
 
     private async void OnPersonSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -36,4 +37,7 @@ public sealed partial class PeopleEditorView : UserControl
 
     private void OnHouseholdLinkSelectionChanged(object sender, SelectionChangedEventArgs e) =>
         ViewModel.SelectHouseholdLink(((sender as ListView)?.SelectedItem as HouseholdLinkDisplay)?.Input);
+
+    private void OnSearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) => CommandInput.Execute(ViewModel.RefreshCommand);
+    private void OnHouseholdSearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) => CommandInput.Execute(ViewModel.SearchHouseholdsCommand);
 }

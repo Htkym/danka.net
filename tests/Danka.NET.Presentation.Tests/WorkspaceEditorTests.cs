@@ -72,6 +72,7 @@ public sealed class WorkspaceEditorTests
         private readonly Guid id = Guid.NewGuid();
         private readonly Guid otherId = Guid.NewGuid();
         public ValueTask<UserAccess?> AuthenticateAsync(string loginName, string password, CancellationToken cancellationToken) => new(new UserAccess(loginName == "other" ? otherId : id, "架空利用者", UserRole.Editor, UserStatus.Active, 1));
+        public ValueTask<UserAccess?> AuthenticateAutomaticallyAsync(CancellationToken cancellationToken) => new((UserAccess?)null);
     }
     private sealed class Interaction : IWorkspaceInteraction
     {

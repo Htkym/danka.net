@@ -104,5 +104,39 @@ public sealed class BurialServiceTests : IDisposable
         Assert.Equal("HAS_DEPENDENCIES", (await Assert.ThrowsAsync<UseCaseException>(() => service.SetDeletedAsync(new(Guid.NewGuid(), space1.SpaceId, 1, true, "削除試行")).AsTask())).Code);
     }
 
+    [Fact, Trait("Acceptance", "T-BUR-05"), Trait("Acceptance", "T-BUR-06")]
+    public async Task CorrectingOnlyNotesPreservesBothCopiesOfTheVerifiedDates()
+    {
+        await fixture.SignInAsync();
+        var service = Service;
+        var site = Guid.NewGuid();
+        var space = Guid.NewGuid();
+        var person = Guid.NewGuid();
+        var deceased = Guid.NewGuid();
+        await service.SaveSiteAsync(new(Guid.NewGuid(), site, 0, new("架空墓地", BurialSiteKind.Cemetery)));
+        var location = Assert.Single(await service.LocationsAsync(site));
+        await service.SaveSpaceAsync(new(Guid.NewGuid(), space, 0, new(site, location.Id, "A1", BurialSpaceKind.GravePlot)));
+        await new PersonService(fixture.Transactions, fixture.Session).SaveAsync(new(Guid.NewGuid(), person, 0, new("架空人物")));
+        await new DeceasedService(fixture.Transactions, fixture.Session).SaveAsync(new(Guid.NewGuid(), deceased, 0, new(person, "架空人物", new HistoricalDate { RawText = "不詳" })));
+        var date = new HistoricalDate { RawText = "戦前頃", VerificationStatus = VerificationStatus.Confirmed };
+        await service.RecordRightAsync(new(Guid.NewGuid(), Guid.NewGuid(), new(space, HolderPersonId: person, KnownSince: date)));
+        await service.RecordIntermentAsync(new(Guid.NewGuid(), Guid.NewGuid(), new(deceased, space, date with { RawText = "戦後頃" })));
+        var original = (await service.GetAsync(space))!;
+        var right = Assert.Single(original.Rights);
+        var burial = Assert.Single(original.Interments);
+
+        fixture.Clock.Advance(TimeSpan.FromMinutes(2));
+        await service.RecordIntermentAsync(new(Guid.NewGuid(), Guid.NewGuid(), burial.Input with { NoteRaw = "訂正後" }, burial.Id, burial.Revision, "備考の誤記"));
+        await service.RecordRightAsync(new(Guid.NewGuid(), Guid.NewGuid(), right.Input with { ContactNoteRaw = "訂正後" }, right.Id, right.Revision, "連絡先の誤記"));
+
+        var updated = (await service.GetAsync(space))!;
+        Assert.Equal(2, updated.Interments.Count);
+        Assert.All(updated.Interments, item => Assert.Equal(burial.Input.IntermentDate, item.Input.IntermentDate));
+        Assert.Equal("訂正後", updated.Interments.Single(item => item.Status == CurrentRecordStatus.Current).Input.NoteRaw);
+        Assert.Equal(2, updated.Rights.Count);
+        Assert.All(updated.Rights, item => Assert.Equal(right.Input.KnownSince, item.Input.KnownSince));
+        Assert.Equal("訂正後", updated.Rights.Single(item => item.Status == CurrentRecordStatus.Current).Input.ContactNoteRaw);
+    }
+
     public void Dispose() => fixture.Dispose();
 }

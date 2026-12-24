@@ -16,7 +16,7 @@ internal static class LedgerValidation
     {
         if (value is null) return null;
         // Confirmation identities and timestamps are application-owned, never accepted from the request.
-        var normalized = value == before ? before! : value with
+        var normalized = value == before ? before! with { } : value with
         {
             VerifiedByUserId = value.VerificationStatus == VerificationStatus.Confirmed ? operation.ActorId : null,
             VerifiedAtUtc = value.VerificationStatus == VerificationStatus.Confirmed ? operation.Time : null

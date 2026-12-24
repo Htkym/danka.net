@@ -340,6 +340,10 @@ function Test-BurialRecord($Kind,$Lookup,$Target,$DateField,$Date,$NoteField) {
     if ((Find-Control "^Actions$Kind-") -eq $actions) { throw "No correction recorded for $Kind" }
 }
 
+function Get-MapNumber([string]$Id) {
+    [double](Invoke-DankaUI get-value InputBox --root $Id --json | ConvertFrom-Json).text
+}
+
 function Test-Burial {
     Invoke-Control NavBurial
     Invoke-Control BurialNewSite
@@ -369,20 +373,26 @@ function Test-Burial {
     Set-Field MapName '東地区案内図'
     Test-UiPage 'map-document' @('MapName','MapSave')
     foreach ($dimension in 'MapWidth','MapHeight') {
-        $value = (Invoke-DankaUI get-value InputBox --root $dimension --json | ConvertFrom-Json).text
-        if ([double]$value -le 0) { throw "Missing diagram dimension $dimension" }
+        if ((Get-MapNumber $dimension) -le 0) { throw "Missing diagram dimension $dimension" }
     }
     Invoke-Control MapSections2
     Wait-Control MapImportVisitor
     Test-UiPage 'map-background' @('MapLayers0','MapLayers1','MapLayers2','MapImportInternal','MapImportVisitor')
     Invoke-Control MapAddShape
+    Wait-Control '◇　図形 1　未紐付け'
     Wait-Enabled MapLinkSelected
+    $left = Get-MapNumber MapShapeX
+    $width = Get-MapNumber MapShapeWidth
     $shape = Find-Control '^MapShape_'
-    Test-UiPage 'new-map' @($shape,'MapUnlinked','MapZoomIn','MapFit') @('ChangeReason')
+    Test-UiPage 'new-map' @($shape,'MapLinkSelected','MapUnlinked','MapZoomIn','MapFit') @('ChangeReason','MapImportVisitor')
     Invoke-DankaUI focus $shape | Out-Null
     Send-Keys 'right shift+right'
+    Invoke-DankaUI wait-for InputBox --root MapShapeWidth -p Value --value ($width + 1) -t 3000 | Out-Null
+    if ((Get-MapNumber MapShapeX) -ne ($left + 1)) { throw 'The arrow key did not move the selected shape.' }
     Invoke-Control MapUndo
+    Invoke-DankaUI wait-for InputBox --root MapShapeWidth -p Value --value $width -t 3000 | Out-Null
     Invoke-Control MapRedo
+    Invoke-DankaUI wait-for InputBox --root MapShapeWidth -p Value --value ($width + 1) -t 3000 | Out-Null
     Invoke-Control MapLinkSelected
     Invoke-Control MapSave
     Invoke-Control MapNeedsReview

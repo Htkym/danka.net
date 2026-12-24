@@ -143,6 +143,7 @@ internal sealed class WorkspaceRoot : Component
         });
         UseEffect(() =>
         {
+            window.Host.Reconciler.Pool.Enabled = false;
             var root = window.NativeWindow.Content;
             runtime.StartBackups();
             void Activity(object sender, object args) => runtime.Session.RecordActivity();

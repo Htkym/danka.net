@@ -20,7 +20,7 @@ internal static partial class DankaUI
     public static ButtonElement Btn(string id, string label, Action click, bool enabled = true, bool primary = false)
     {
         var button = Button(label, click).AutomationId(id).AutomationName(label).IsEnabled(enabled);
-        return primary ? button.AccentButton() : button;
+        return primary ? button.AccentButton().WithKey(id + "-primary") : button.WithKey(id);
     }
 
     public static TextBoxElement Field(string id, string label, string? value, Action<string> change, bool enabled = true) =>
@@ -50,7 +50,7 @@ internal static partial class DankaUI
 
     public static Element Switcher(string id, string[] labels, int selected, Action<int> change) =>
         HStack(4, labels.Select((label, i) => Btn(id + i, label, () => { if (i != selected) change(i); }, primary: i == selected)
-            .AutomationName(i == selected ? label + "（選択中）" : label).WithKey(id + i)).ToArray());
+            .AutomationName(i == selected ? label + "（選択中）" : label).WithKey($"{id}{i}-{i == selected}")).ToArray());
 
     public static Element WithToolbar(Element bar, Element content) =>
         Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()], bar.Margin(bottom: 12), content.Grid(row: 1));

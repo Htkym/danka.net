@@ -17,7 +17,7 @@ internal abstract class WorkspaceComponent : Component, IWorkspaceGuard
     private bool reducedMotion;
     protected string? ContrastScheme { get; private set; }
     protected bool Narrow => width < 1024;
-    private bool showingPane;
+    private bool showingPane, awaitingDecision;
     private (double X, double Width)? resizing;
     private bool dragged;
     private Guid inlineId;
@@ -51,10 +51,11 @@ internal abstract class WorkspaceComponent : Component, IWorkspaceGuard
         UseUnsavedGuard();
         showingPane = false;
         var view = View().Margin(16);
+        var working = Busy && !awaitingDecision;
         var content = Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()],
             showingPane ? null : Feedback(), view.Grid(row: 1),
-            Busy ? ProgressIndeterminate().Grid(rowSpan: 2).VAlign(VerticalAlignment.Top) : null);
-        return SplitView(content: content).IsEnabled(!Busy) with { IsPaneOpen = false };
+            working ? ProgressIndeterminate().Grid(rowSpan: 2).VAlign(VerticalAlignment.Top) : null);
+        return SplitView(content: content).IsEnabled(!working) with { IsPaneOpen = false };
     }
 
     private SessionGuard UseProtectedQuery() => UseMemo(() => new SessionGuard(Runtime.Session, owner, lifetime.Token));
@@ -132,7 +133,10 @@ internal abstract class WorkspaceComponent : Component, IWorkspaceGuard
     {
         if (!Dirty && !HasNewPersonChanges) return true;
         var canSave = CanSave && !HasNewPersonChanges;
-        var decision = await Runtime.Interaction.ConfirmUnsavedAsync(canSave, ct);
+        UnsavedDecision decision;
+        awaitingDecision = true;
+        try { decision = await Runtime.Interaction.ConfirmUnsavedAsync(canSave, ct); }
+        finally { awaitingDecision = false; Changed(); }
         EnsureActive(ct);
         if (decision == UnsavedDecision.Discard) { Reset(); return true; }
         if (!canSave || decision != UnsavedDecision.Save) return false;

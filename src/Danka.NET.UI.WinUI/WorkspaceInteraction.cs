@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
 
@@ -40,12 +41,18 @@ public sealed class WorkspaceInteraction(Func<XamlRoot?> getRoot, Func<IntPtr> g
         dialog.SecondaryButtonText = "破棄";
         dialog.CloseButtonText = "キャンセル";
         dialog.DefaultButton = canSave ? ContentDialogButton.Primary : ContentDialogButton.Close;
-        return await ShowAsync(dialog, result => result switch
+        var root = dialog.XamlRoot;
+        var previous = FocusManager.GetFocusedElement(root) as Control;
+        var decision = await ShowAsync(dialog, result => result switch
         {
             ContentDialogResult.Primary => UnsavedDecision.Save,
             ContentDialogResult.Secondary => UnsavedDecision.Discard,
             _ => UnsavedDecision.Cancel
         }, cancellationToken);
+        if (decision == UnsavedDecision.Cancel && !cancellationToken.IsCancellationRequested &&
+            previous is { IsLoaded: true, IsEnabled: true } && previous.XamlRoot == root)
+            previous.Focus(FocusState.Programmatic);
+        return decision;
     }
 
     public async ValueTask NotifyAsync(string title, string message, CancellationToken cancellationToken)

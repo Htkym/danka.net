@@ -179,8 +179,11 @@ public static class DemoInput {
             if (![DemoInput]::Open($window)) { throw 'Switch to Japanese IME (romaji).' }
             Send-Keys "$sequence $sequence enter"
         }
-        if ((Get-Field HouseholdName) -cne ('かくうやまだたろうのかぞく' * 10)) { throw 'IME text mismatch.' }
-        Write-Host 'IME committed 130 characters'
+        $expected = 'かくうやまだたろうのかぞく' * 10
+        Invoke-DankaUI wait-for HouseholdName -p Value --value $expected -t 12000 | Out-Null
+        if (![string]::Equals((Get-Field HouseholdName), $expected, [StringComparison]::Ordinal)) { throw 'IME text mismatch.' }
+        Write-Host "IME committed $($expected.Length) characters"
+        return $expected
     } finally {
         if (!$before -and [DemoInput]::Open($window)) { Send-Keys 'vk=0x1A' }
     }
@@ -192,15 +195,23 @@ function Test-Roster {
     Invoke-DankaUI wait-for RosterSearch -p HasKeyboardFocus --value True -t 3000 | Out-Null
     Invoke-Control NewHousehold
     Wait-Control HouseholdName
-    if ($JapaneseIme) { Test-JapaneseInput }
-    Set-Field HouseholdName '架空山田家'
+    $name = '架空山田家'
+    if ($JapaneseIme) { $name = Test-JapaneseInput }
+    else {
+        Set-Field HouseholdName $name
+        Invoke-DankaUI focus HouseholdName | Out-Null
+    }
     Wait-Enabled Save
     Test-UiPage 'household' @('Save','CancelEdit','DetailSplitter') @('ChangeReason')
+    Invoke-DankaUI wait-for HouseholdName -p HasKeyboardFocus --value True -t 3000 | Out-Null
     [void]$owned.CloseMainWindow()
     Wait-Control SecondaryButton
     Invoke-Control CloseButton
+    Wait-Closed SecondaryButton
     Wait-Enabled HouseholdName
-    if ((Get-Field HouseholdName) -cne '架空山田家') { throw 'Close cancelled but draft not retained.' }
+    Invoke-DankaUI wait-for HouseholdName -p HasKeyboardFocus --value True -t 3000 | Out-Null
+    if (![string]::Equals((Get-Field HouseholdName), $name, [StringComparison]::Ordinal)) { throw 'Close cancelled but draft not retained.' }
+    if ($JapaneseIme) { Set-Field HouseholdName '架空山田家' }
     Send-Keys 'ctrl+s'
     Invoke-Control AddFamily
     Wait-Enabled PersonName
@@ -525,12 +536,20 @@ try {
     $recovery = $password = $null
     if ($owned -and !$owned.HasExited) {
         [void]$owned.CloseMainWindow()
-        if (!$owned.WaitForExit(1500)) {
-            $ids = (Get-UiControls).automationId
-            if ('SecondaryButton' -in $ids) { Invoke-Control SecondaryButton }
-            elseif ('RecoveryCodeValue' -in $ids) { Invoke-Control PrimaryButton }
-            [void]$owned.WaitForExit(5000)
+        $closing = [Diagnostics.Stopwatch]::StartNew()
+        while (!$owned.WaitForExit(250) -and $closing.Elapsed.TotalSeconds -lt 12) {
+            try { $controls = @(Get-UiControls) }
+            catch { if (!$owned.HasExited) { Write-Warning $_ }; break }
+            if ($controls | Where-Object { $_.automationId -eq 'SecondaryButton' -and $_.name -eq '破棄' }) {
+                Invoke-Control SecondaryButton
+                break
+            }
+            if ('RecoveryCodeValue' -in $controls.automationId) {
+                Invoke-Control PrimaryButton
+                break
+            }
         }
+        if (!$owned.WaitForExit(12000)) { Write-Warning "The demo process $AppPid is still open." }
     }
     if ($owned -and $owned.HasExited -and (Test-Path -LiteralPath $prefs)) {
         $last = (Get-Content -LiteralPath $prefs -Raw | ConvertFrom-Json).LastWorkspaceDirectory

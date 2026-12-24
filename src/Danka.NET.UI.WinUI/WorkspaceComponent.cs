@@ -176,7 +176,7 @@ internal abstract class WorkspaceComponent : Component, IWorkspaceGuard
         var content = Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto, GridSize.Star(), GridSize.Auto],
             VStack(8, header, Label(title ?? "", 20, true)).Margin(16),
             Btn("ClosePane", "閉じる", close).SubtleButton().ToolTip("Esc").Grid(column: 1).Margin(8),
-            ScrollViewer(body ?? Empty()).Grid(row: 1, columnSpan: 2).Padding(16, 4),
+            FormScroll(body ?? Empty()).Grid(row: 1, columnSpan: 2).Padding(16, 4),
             VStack(8, Feedback(), footer,
                 Dirty && reason is not null && setReason is not null ? Field("ChangeReason", "変更理由（必須）", reason, setReason) : null,
                 Dirty ? Toolbar(Badge("未保存", true),

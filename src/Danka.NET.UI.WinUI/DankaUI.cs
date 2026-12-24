@@ -1,6 +1,7 @@
 using Danka.NET.Application.Common;
 using Microsoft.UI.Reactor.Layout;
 using Microsoft.UI.Xaml;
+using Native = Microsoft.UI.Xaml.Controls;
 
 namespace Danka.NET.UI.WinUI;
 
@@ -24,8 +25,33 @@ internal static partial class DankaUI
     }
 
     public static TextBoxElement Field(string id, string label, string? value, Action<string> change, bool enabled = true) =>
-        TextBox(value ?? "", change, header: label)
+        TextInput(value ?? "", change, header: label)
             .AutomationId(id).AutomationName(label).IsEnabled(enabled).WithKey(id);
+
+    private sealed record InputHandler(Action<string> Change, bool Search);
+
+    public static bool IsSearchField(Native.TextBox input) => input.Tag is InputHandler { Search: true };
+
+    private static TextBoxElement TextInput(string value, Action<string> change, string? header = null, string? placeholder = null) =>
+        TextBox(placeholderText: placeholder, header: header).Set(box =>
+        {
+            if (box.Text != value)
+            {
+                box.Tag = null;
+                box.Text = value;
+            }
+            box.Tag = new InputHandler(change, placeholder is not null);
+        }).OnMount(element => ((Native.TextBox)element).TextChanging += ApplyInput)
+            .OnUnmount(element =>
+            {
+                ((Native.TextBox)element).TextChanging -= ApplyInput;
+                element.Tag = null;
+            });
+
+    private static void ApplyInput(Native.TextBox box, Native.TextBoxTextChangingEventArgs args)
+    {
+        if (box.Tag is InputHandler handler) handler.Change(box.Text);
+    }
 
     public static PasswordBoxElement Secret(string id, string label, string value, Action<string> change, bool enabled = true) =>
         PasswordBox(value, change).Header(label).AutomationId(id).AutomationName(label).IsEnabled(enabled).WithKey(id);
@@ -51,6 +77,12 @@ internal static partial class DankaUI
     public static Element Switcher(string id, string[] labels, int selected, Action<int> change) =>
         HStack(4, labels.Select((label, i) => Btn(id + i, label, () => { if (i != selected) change(i); }, primary: i == selected)
             .AutomationName(i == selected ? label + "（選択中）" : label).WithKey($"{id}{i}-{i == selected}")).ToArray());
+
+    public static ScrollViewerElement FormScroll(Element body) => ScrollViewer(body) with
+    {
+        HorizontalScrollMode = Native.ScrollMode.Disabled,
+        HorizontalScrollBarVisibility = Native.ScrollBarVisibility.Disabled
+    };
 
     public static Element WithToolbar(Element bar, Element content) =>
         Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()], bar.Margin(bottom: 12), content.Grid(row: 1));
@@ -84,8 +116,8 @@ internal static partial class DankaUI
                 _ = DebounceAsync();
                 return () => { delay.Cancel(); delay.Dispose(); };
             }, text);
-            return TextBox(text, setText, Props.Placeholder).Width(208).AutomationId(Props.Id)
-                .AutomationName(Props.Placeholder).ToolTip("Ctrl+F").Set(box => box.Tag = "WorkspaceSearch");
+            return TextInput(text, setText, placeholder: Props.Placeholder).Width(208).AutomationId(Props.Id)
+                .AutomationName(Props.Placeholder).ToolTip("Ctrl+F");
         }
     }
 

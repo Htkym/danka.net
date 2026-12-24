@@ -86,7 +86,7 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
             .WithKey(mode.ToString()).Padding(32);
         return Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()],
             TitleBar("Danka.NET"),
-            ScrollViewer(Border(fields).Background(Theme.LayerFill).CornerRadius(8).MaxWidth(508).Margin(24)
+            FormScroll(Border(fields).Background(Theme.LayerFill).CornerRadius(8).MaxWidth(508).Margin(24)
                 .HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Center)).Grid(row: 1)
                 .IsEnabled(!Busy).Set(scroll => scroll.VerticalContentAlignment = VerticalAlignment.Center));
     }

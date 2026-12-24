@@ -202,7 +202,7 @@ internal sealed class WorkspaceRoot : Component
 
     private static bool FocusSearch(DependencyObject node)
     {
-        if (node is Microsoft.UI.Xaml.Controls.TextBox { Tag: "WorkspaceSearch" } input && input.Focus(FocusState.Keyboard))
+        if (node is Microsoft.UI.Xaml.Controls.TextBox input && IsSearchField(input) && input.Focus(FocusState.Keyboard))
         {
             input.SelectAll();
             return true;

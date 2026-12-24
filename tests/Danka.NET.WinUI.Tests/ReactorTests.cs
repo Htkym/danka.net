@@ -16,18 +16,35 @@ public sealed class ReactorTests
     [TestMethod]
     public Task ClearingTextBeforeTheNextRenderClearsTheDraft() => RunAsync(async window =>
     {
-        var typed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var cleared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        window.Mount(_ => DankaUI.Field("Directory", "保存先", "", value =>
+        var changes = new List<string>();
+        Action<string>? select = null;
+        window.Mount(ctx =>
         {
-            if (value == "架空台帳") typed.TrySetResult();
-            if (typed.Task.IsCompleted && value.Length == 0) cleared.TrySetResult();
-        }));
-        var box = await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "Directory");
+            var (value, setValue) = ctx.UseState("");
+            select = setValue;
+            return DankaUI.Field("Directory", "保存先", value, changes.Add);
+        });
+        var box = await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "Directory", control => control.IsLoaded);
         box.Text = "架空台帳";
-        await typed.Task.WaitAsync(TimeSpan.FromSeconds(5));
         box.Text = "";
-        await cleared.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        CollectionAssert.AreEqual(new[] { "架空台帳", "" }, changes);
+        select!("別の保存先");
+        await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "Directory", control => control.Text == "別の保存先");
+        Assert.AreEqual(2, changes.Count);
+    });
+
+    [TestMethod]
+    public Task RelatedRecordsWrapWithinThePaneInsteadOfClippingInputs() => RunAsync(async window =>
+    {
+        window.Mount(_ => DankaUI.FormScroll(VStack(8,
+            DankaUI.Field("FamilyName", "世帯名", "架空山田家", _ => { }),
+            DankaUI.Toolbar(DankaUI.Btn("FamilyLink", "家族", () => { }).Width(220),
+                DankaUI.Btn("SpaceLink", "墓所", () => { }).Width(220)))).Width(400).AutomationId("Pane"));
+        var scroll = await FindAsync<Microsoft.UI.Xaml.Controls.ScrollViewer>(window, "Pane", view => view.ViewportWidth > 0);
+        var first = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "FamilyLink");
+        var last = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "SpaceLink");
+        Assert.AreEqual(0d, scroll.ScrollableWidth);
+        Assert.IsGreaterThanOrEqualTo(first.ActualHeight, last.TransformToVisual(first).TransformPoint(default).Y);
     });
 
     [TestMethod]
@@ -49,11 +66,20 @@ public sealed class ReactorTests
     {
         var selected = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         var rows = Enumerable.Range(1, 500).ToArray();
-        window.Mount(_ => DankaUI.RecordTable("Sites", rows, n => n.ToString(), n => selected.TrySetResult(n),
-            n => TextBlock(n.ToString()), ("区画", 160, n => n), ("備考", 200, n => n.ToString())).Width(280));
+        Action<int[]>? filter = null;
+        window.Mount(ctx =>
+        {
+            var (visible, setVisible) = ctx.UseState(rows);
+            filter = setVisible;
+            return DankaUI.RecordTable("Sites", visible, n => n.ToString(), n => selected.TrySetResult(n),
+                n => TextBlock(n.ToString()), ("区画", 160, n => n), ("備考", 200, n => n.ToString())).Width(280);
+        });
         await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-2");
         await FindAsync<Microsoft.UI.Xaml.Controls.TextBlock>(window, "Sites-2-Expand");
         var scroll = await FindAsync<Microsoft.UI.Xaml.Controls.ScrollViewer>(window, "Sites");
+        var count = await FindAsync<Microsoft.UI.Xaml.Controls.TextBlock>(window, "Sites-Count");
+        Assert.AreEqual("500 件", count.Text);
+        Assert.AreEqual(count.Text, AutomationProperties.GetName(count));
         scroll.UpdateLayout();
         Assert.IsGreaterThan(0d, scroll.ScrollableWidth);
         Assert.IsNull(Find(window.NativeWindow.Content, "Sites-499"));
@@ -67,6 +93,13 @@ public sealed class ReactorTests
         Assert.IsTrue(AutomationProperties.GetName(toggle).StartsWith("499", StringComparison.Ordinal));
         ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(cell).GetPattern(PatternInterface.Invoke)).Invoke();
         Assert.AreEqual(499, await selected.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        filter!(rows[..4]);
+        await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-4");
+        await FindAsync<Microsoft.UI.Xaml.Controls.TextBlock>(window, "Sites-Count", label => label.Text == "4 件");
+        filter(rows[4..8]);
+        await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-8");
+        Assert.IsNull(Find(window.NativeWindow.Content, "Sites-4"));
+        Assert.AreEqual("4 件", (await FindAsync<Microsoft.UI.Xaml.Controls.TextBlock>(window, "Sites-Count")).Text);
     });
 
     [TestMethod]
@@ -117,6 +150,10 @@ public sealed class ReactorTests
             void NextFrame(object? sender, object args) => ready.TrySetResult();
             CompositionTarget.Rendering += NextFrame;
             try { await ready.Task.WaitAsync(wait.Token); }
+            catch (OperationCanceledException) when (wait.IsCancellationRequested)
+            {
+                throw new TimeoutException($"Did not find {typeof(T).Name} with AutomationId {id}.");
+            }
             finally { CompositionTarget.Rendering -= NextFrame; }
         }
     }

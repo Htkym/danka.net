@@ -27,6 +27,26 @@ internal static partial class DankaUI
         public override Element Render()
         {
             var source = UseMemo(() => new TableSource<T>(Props), Props.Rows);
+            var (view, mounted) = UseState<Native.ScrollViewer?>(null);
+            UseEffect(() =>
+            {
+                if (view is null) return static () => { };
+                var total = Props.Rows.Count;
+                var text = $"{total:N0} 件";
+                var original = $"{total:N0} items";
+                void UpdateCount(object? sender, object args)
+                {
+                    if (view.Content is not Native.Border { Child: Native.Grid grid }) return;
+                    var label = grid.Children.OfType<Native.TextBlock>().FirstOrDefault(t => t.Text == original);
+                    if (label is null) return;
+                    view.LayoutUpdated -= UpdateCount;
+                    label.Text = text;
+                    AutomationProperties.SetName(label, text);
+                    AutomationProperties.SetAutomationId(label, Props.Id + "-Count");
+                }
+                view.LayoutUpdated += UpdateCount;
+                return () => view.LayoutUpdated -= UpdateCount;
+            }, view, source);
             var columns = UseMemo(() => Props.Columns.Select(c =>
                 Advanced.Column<T>(c.Header, c.Value, width: c.Width).Build()).ToArray(), source);
             var table = Advanced.DataGrid(source, columns, selectionMode: SelectionMode.Single,
@@ -72,7 +92,8 @@ internal static partial class DankaUI
             var reduceMotion = UseReducedMotion();
             if (!reduceMotion) table = table.Transition(Transition.Enter(Transition.Fade), Curve.Ease(160, Easing.EaseOut));
             return ScrollViewer(table).Background(Theme.CardBackground).AutomationId(Props.Id)
-                .AutomationName(string.Join("、", columns.Select(c => c.Name))) with
+                .AutomationName(string.Join("、", columns.Select(c => c.Name)))
+                .OnMount(element => mounted((Native.ScrollViewer)element)) with
             {
                 Orientation = Microsoft.UI.Xaml.Controls.Orientation.Horizontal,
                 HorizontalScrollMode = Microsoft.UI.Xaml.Controls.ScrollMode.Enabled,
@@ -84,10 +105,10 @@ internal static partial class DankaUI
 
     private static void EnableDisclosure(FrameworkElement button, string id, string title)
     {
-        if (button.Parent is not Native.Grid row || row.Children[0] is not Native.TextBlock toggle ||
+        if (button.Parent is not Native.Grid row || row.Children.FirstOrDefault() is not Native.TextBlock toggle ||
             Reconciler.GetElementTag(toggle)?.Modifiers?.OnTapped is null) return;
         AutomationProperties.SetAutomationId(toggle, id + "-Expand");
-        AutomationProperties.SetName(toggle, title + " の関連記録を展開・折りたたみ");
+        AutomationProperties.SetName(toggle, title + "の関連記録を展開または折りたたむ");
         AutomationProperties.SetAcceleratorKey(button, "Ctrl+Enter");
         toggle.PointerPressed -= StopRowSelection;
         toggle.PointerPressed += StopRowSelection;
@@ -101,7 +122,7 @@ internal static partial class DankaUI
     {
         if (args.Key != VirtualKey.Enter || !Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
             .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
-        if (sender is FrameworkElement { Parent: Native.Grid row } && row.Children[0] is Native.TextBlock toggle &&
+        if (sender is FrameworkElement { Parent: Native.Grid row } && row.Children.FirstOrDefault() is Native.TextBlock toggle &&
             Reconciler.GetElementTag(toggle)?.Modifiers?.OnTapped is { } expand)
         {
             args.Handled = true;

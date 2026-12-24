@@ -11,7 +11,7 @@ try {
     if ($taskExit -ne 0) { throw "Native adapter tests exited with $taskExit" }
     [xml]$taskResults = Get-Content -LiteralPath (Join-Path $taskOutput $taskReport) -Raw
     $taskCounters = $taskResults.TestRun.ResultSummary.Counters
-    if ([int]$taskCounters.total -lt 5 -or [int]$taskCounters.passed -ne [int]$taskCounters.total) {
+    if ([int]$taskCounters.total -lt 6 -or [int]$taskCounters.passed -ne [int]$taskCounters.total) {
         throw "Expected all native tests to pass: $($taskCounters.OuterXml)"
     }
     Write-Host "Passed $($taskCounters.passed) native adapter tests: $(Join-Path $taskOutput $taskReport)"

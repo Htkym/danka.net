@@ -29,7 +29,7 @@ function Get-UiControls {
     }
 }
 
-function Test-UiPage([string]$Name, [string[]]$Required, [string[]]$Absent = @()) {
+function Test-UiPage([string]$Name, [string[]]$Required, [string[]]$Absent = @(), [switch]$NoScreenshot) {
     $controls = @(Get-UiControls)
     if (!$controls.Count) { throw "No controls in $Name" }
     $anonymous = @($controls | Where-Object { [string]::IsNullOrWhiteSpace($_.automationId) })
@@ -42,7 +42,7 @@ function Test-UiPage([string]$Name, [string[]]$Required, [string[]]$Absent = @()
         ($shapes | Where-Object { !$_.name -or $_.automationId -notmatch '^MapShape_[0-9a-f]{32}$' }))) {
         throw "Invalid or duplicate map shape in $Name"
     }
-    if ($ExerciseDemo) { Invoke-DankaUI screenshot -o (Join-Path $run "$Name.png") --json | Out-Null }
+    if ($ExerciseDemo -and !$NoScreenshot) { Invoke-DankaUI screenshot -o (Join-Path $run "$Name.png") --json | Out-Null }
     $results.Add([pscustomobject]@{ Page=$Name; Controls=$controls.Count; Shapes=$shapes.Count })
     Write-Host "$Name ($($controls.Count) controls)"
 }
@@ -119,6 +119,7 @@ function Restore-Demo([string]$Archive,[string]$Name) {
     Wait-Control RecoveryCode
     Set-Field Archive $Archive
     Set-Field WorkspaceDirectory $target
+    Test-UiPage "restore-$Name" @('ChooseArchive','ReplaceExisting','RecoveryCode','RestoreReason','HubPrimary') @('ExistingPassword')
     Set-Field RecoveryCode $recovery
     Set-Field RestoreReason '隔離した試用台帳での検証'
     Set-Credentials
@@ -219,6 +220,7 @@ function Test-Roster {
     Invoke-DankaUI focus HouseholdName | Out-Null
     Send-Keys 'esc'
     Wait-Closed HouseholdName
+    Invoke-DankaUI wait-for HouseholdsGrid-Count -p Name --value '1 件' -t 3000 | Out-Null
     $row = Find-Control '^HouseholdsGrid-[0-9a-f]{32}$'
     Invoke-DankaUI focus $row | Out-Null
     Send-Keys 'ctrl+enter'
@@ -242,6 +244,12 @@ function Test-Memorial {
     Set-Field DharmaName '架空院釋明信'
     Select-Relation DeceasedHousehold '架空山田家'
     Test-UiPage 'register' @('DeathDateDetails','Save') @('DeathDateDay','ChangeReason')
+    Invoke-Control DeathDateDetails
+    Wait-Control DeathDateYear
+    Test-UiPage 'date-evidence' @('DeathDateCalendar','DeathDatePrecision','DeathDateBasis','DeathDateVerification')
+    if ((Get-Field DeathDateYear) -ne '2025' -or (Get-Field DeathDateMonth) -or (Get-Field DeathDateDay)) { throw 'Unexpected calendar components.' }
+    Invoke-Control DeathDateDetails
+    Wait-Closed DeathDateYear
     Invoke-DankaUI focus TextBox --root DeceasedRelated | Out-Null
     Invoke-DankaUI send-keys '架空親族花子' --via send-input --verbatim | Out-Null
     Wait-Control DeceasedRelated-Create
@@ -348,6 +356,14 @@ function Test-Burial {
     Invoke-Control MapNewDocument
     Wait-Control MapName
     Set-Field MapName '東地区案内図'
+    Test-UiPage 'map-document' @('MapName','MapSave')
+    foreach ($dimension in 'MapWidth','MapHeight') {
+        $value = (Invoke-DankaUI get-value InputBox --root $dimension --json | ConvertFrom-Json).text
+        if ([double]$value -le 0) { throw "Missing diagram dimension $dimension" }
+    }
+    Invoke-Control MapSections2
+    Wait-Control MapImportVisitor
+    Test-UiPage 'map-background' @('MapLayers0','MapLayers1','MapLayers2','MapImportInternal','MapImportVisitor')
     Invoke-Control MapAddShape
     Wait-Enabled MapLinkSelected
     $shape = Find-Control '^MapShape_'
@@ -391,6 +407,18 @@ function Test-Admin {
     Invoke-Control AdminPages2
     Wait-Enabled NewDistrict
     Test-UiPage 'settings' @('NewDistrict','NewHouseholdCategory','EditTempleName')
+    Invoke-Control EditTempleName
+    Wait-Control DirectoryTempleName
+    Test-UiPage 'temple' @('DirectoryTempleName','ClosePane') @('ChangeReason')
+    Invoke-Control ClosePane
+    Invoke-Control NewDistrict
+    Wait-Control DirectoryLookupCode
+    Set-Field DirectoryLookupCode east
+    Set-Field DirectoryLookupLabel '東地区'
+    Test-UiPage 'district' @('DirectoryLookupActive','DirectoryLookupSortOrder','Save') @('ChangeReason')
+    Invoke-Control Save
+    Wait-Closed Save
+    Wait-Control DirectoryLookupsGrid
     Invoke-Control AdminPages1
     Invoke-Control NewAppUser
     Wait-Enabled AppUserLogin
@@ -411,6 +439,17 @@ function Test-Admin {
     Wait-Control HouseholdName
     Test-UiPage 'viewer' @('HouseholdName','NavMemorial','NavBurial') @('NewHousehold','NavAdmin','NavProtection','Save','AddFamily')
     if ((Get-UiControls | Where-Object automationId -eq 'HouseholdName').isEnabled) { throw 'Viewing must be read only.' }
+    Invoke-Control NavMemorial
+    Wait-Control DeceasedSearch
+    Invoke-Control (Find-Control '^DeceasedGrid-[0-9a-f]{32}$')
+    Wait-Control DeathDate
+    Test-UiPage 'viewer-register' @('DeathDate','SecularName') @('NewDeceased','Save','DeceasedTrashAction','DeceasedRelated')
+    Invoke-Control NavBurial
+    Wait-Control BurialSurface0
+    Invoke-Control (Find-Control '^BurialSpacesGrid-[0-9a-f-]{36}$')
+    Wait-Control BurialCode
+    Test-UiPage 'viewer-burial' @('BurialCode','BurialSurface1') @('NewBurialRight','NewInterment','BurialNewSpace','Save')
+    if ((Get-UiControls).automationId -match '^Actions(Right|Interment)-') { throw 'Correction actions exposed to viewer.' }
 }
 
 if (!$ExerciseDemo) {
@@ -430,6 +469,7 @@ if ($original -and ($original | ConvertFrom-Json).SkipSignIn) { throw 'Turn off 
 Write-Host $run
 try {
     Start-Demo
+    Test-UiPage 'start' @('HubCreate','HubRestore','HubPrimary') -NoScreenshot
     Invoke-Control HubCreate
     Wait-Control TempleName
     Set-Field WorkspaceDirectory $workspace
@@ -440,6 +480,7 @@ try {
     Set-Credentials
     Invoke-Control HubPrimary
     Wait-Control RecoveryCodeValue
+    Test-UiPage 'confirm-code' @('PrimaryButton','CloseButton') -NoScreenshot
     $recovery = Get-Field RecoveryCodeValue
     if (!$recovery) { throw 'No recovery code.' }
     Invoke-Control CloseButton
@@ -455,6 +496,11 @@ try {
     Invoke-Control NavProtection
     Wait-Enabled CreateBackup
     Test-UiPage 'protection' @('CreateBackup','OpenPortableExport','AutomaticBackupSettings')
+    Invoke-Control AutomaticBackupSettings
+    Wait-Control AutoLockMinutes
+    Test-UiPage 'automatic' @('ChooseAutomaticBackupDirectory','AutomaticBackupIntervalMinutes','AutomaticBackupRetainedCount','AutoLockMinutes')
+    Invoke-Control ClosePane
+    Wait-Closed AutoLockMinutes
     $backup = Join-Path $run 'manual.dankabackup'
     Invoke-Control CreateBackup
     Save-OutputFile $backup
@@ -463,6 +509,7 @@ try {
     $portable = Join-Path $run 'portable.dankaexport'
     Invoke-Control OpenPortableExport
     Wait-Control PortableRecoveryCode
+    Test-UiPage 'portable-export' @('PortableRecoveryCode','ExportPortable')
     Set-Field PortableRecoveryCode $recovery
     Invoke-Control ExportPortable
     Save-OutputFile $portable

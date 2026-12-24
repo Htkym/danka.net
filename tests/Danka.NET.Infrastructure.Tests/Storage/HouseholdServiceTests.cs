@@ -79,6 +79,7 @@ public sealed class HouseholdServiceTests : IDisposable
         var service = Service;
         var create = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, new("架空世帯", RepresentativePersonId: personId));
         await service.SaveAsync(create);
+        Assert.Equal("架空代表者", Assert.Single(await service.SearchAsync()).RepresentativeName);
         using (var db = fixture.Database.OpenContext())
         {
             Assert.Equal(personId, db.Set<Household>().Single().RepresentativePersonId);

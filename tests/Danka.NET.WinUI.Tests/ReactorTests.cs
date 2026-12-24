@@ -51,13 +51,20 @@ public sealed class ReactorTests
     public Task HistoricalDatePreservesTheOriginalAndRevealsEvidenceOnlyOnDemand() => RunAsync(async window =>
     {
         const string raw = "令和7年1月15日";
-        window.Mount(_ => DankaUI.HistoricalDateInput("Death", "没年月日", DateInput.Parse(raw), _ => { }));
+        var draft = DateInput.Parse(raw);
+        window.Mount(_ => DankaUI.HistoricalDateInput("Death", "没年月日", draft, update => draft = update(draft)));
         var box = await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "Death");
         Assert.AreEqual(raw, box.Text);
         Assert.IsNull(Find(window.NativeWindow.Content, "DeathBasis"));
         var details = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "DeathDetails");
         ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(details).GetPattern(PatternInterface.Invoke)).Invoke();
         await FindAsync<Microsoft.UI.Xaml.Controls.ComboBox>(window, "DeathCalendar");
+        var year = await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "DeathYear");
+        var month = await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "DeathMonth");
+        year.Text = "2025";
+        month.Text = "1";
+        Assert.AreEqual("2025", draft.Year);
+        Assert.AreEqual("1", draft.Month);
         Assert.AreEqual(raw, box.Text);
     });
 

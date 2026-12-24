@@ -4,10 +4,10 @@ namespace Danka.NET.UI.WinUI;
 
 internal static partial class DankaUI
 {
-    public static Element HistoricalDateInput(string id, string label, DateInput value, Action<DateInput> change, bool enabled = true) =>
+    public static Element HistoricalDateInput(string id, string label, DateInput value, Action<Func<DateInput, DateInput>> change, bool enabled = true) =>
         Component<DateField, DateProps>(new(id, label, value, change, enabled)).WithKey(id);
 
-    private sealed record DateProps(string Id, string Label, DateInput Value, Action<DateInput> Change, bool Enabled);
+    private sealed record DateProps(string Id, string Label, DateInput Value, Action<Func<DateInput, DateInput>> Change, bool Enabled);
 
     private sealed class DateField : Component<DateProps>
     {
@@ -17,41 +17,39 @@ internal static partial class DankaUI
             var (id, label, value, change, enabled) = Props;
             var preview = value.Preview;
             var line = Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto],
-                Field(id, label, value.Raw, text =>
-                {
-                    if (text != value.Raw) change(DateInput.Parse(text) with { Note = value.Note });
-                }, enabled),
+                Field(id, label, value.Raw, text => change(current =>
+                    text == current.Raw ? current : DateInput.Parse(text) with { Note = current.Note }), enabled),
                 Btn(id + "Details", preview, () => expand(!expanded))
                     .AutomationName($"{label}　{preview}　照合・根拠を編集").ToolTip("照合・根拠を編集")
                     .VAlign(Microsoft.UI.Xaml.VerticalAlignment.Bottom).Margin(8, 0, 0, 0).Grid(column: 1));
             if (!expanded) return line;
 
-            void Update(DateInput next) => change(next.Revise());
+            void Update(Func<DateInput, DateInput> edit) => change(current => edit(current).Revise());
             return VStack(8, line,
                 value.Proposal is { } proposal ? VStack(4,
                     Label("換算を確認するまでは原記載のみ保存します。", 12),
-                    Btn(id + "UseProposal", "換算候補を使う", () => change(proposal with { Note = value.Note }), enabled)) : null,
+                    Btn(id + "UseProposal", "換算候補を使う", () => change(current => current.Proposal == proposal ? proposal with { Note = current.Note } : current), enabled)) : null,
                 Grid([GridSize.Star(), GridSize.Px(8), GridSize.Star()], [GridSize.Auto],
                     Choice(id + "Calendar", "暦", Enum.GetValues<CalendarKind>(), value.Calendar, x => DisplayText.Of(x),
-                        x => Update(value with { Calendar = x }), enabled),
+                        x => Update(current => current with { Calendar = x }), enabled),
                     Choice(id + "Precision", "精度", Enum.GetValues<DatePrecision>(), value.Precision, x => DisplayText.Of(x),
-                        x => Update(value with { Precision = x }), enabled).Grid(column: 2)),
+                        x => Update(current => current with { Precision = x }), enabled).Grid(column: 2)),
                 Grid([GridSize.Star(2), GridSize.Px(8), GridSize.Star(), GridSize.Px(8), GridSize.Star()], [GridSize.Auto],
-                    Field(id + "Year", "西暦年", value.Year, x => Update(value with { Year = x }), enabled),
-                    Field(id + "Month", "月", value.Month, x => Update(value with { Month = x }), enabled).Grid(column: 2),
-                    Field(id + "Day", "日", value.Day, x => Update(value with { Day = x }), enabled).Grid(column: 4)),
+                    Field(id + "Year", "西暦年", value.Year, x => Update(current => current with { Year = x }), enabled),
+                    Field(id + "Month", "月", value.Month, x => Update(current => current with { Month = x }), enabled).Grid(column: 2),
+                    Field(id + "Day", "日", value.Day, x => Update(current => current with { Day = x }), enabled).Grid(column: 4)),
                 Choice(id + "Basis", "西暦の根拠", Enum.GetValues<GregorianBasis>(), value.Basis, x => DisplayText.Of(x),
-                    x => Update(value with { Basis = x }), enabled),
+                    x => Update(current => current with { Basis = x }), enabled),
                 Field(id + "Note", value.Basis == GregorianBasis.HumanConfirmedConversion ? "換算根拠（必須）" : "根拠メモ",
-                    value.Note, x => change((value with { Note = x }).Revise() with { Proposal = value.Proposal }), enabled),
+                    value.Note, x => change(current => (current with { Note = x }).Revise() with { Proposal = current.Proposal }), enabled),
                 Choice(id + "Verification", "確認状態", Enum.GetValues<VerificationStatus>(), value.Verification, x => DisplayText.Of(x),
-                    x => change(value with
+                    x => change(current => current with
                     {
                         Verification = x, VerifiedBy = null,
                         VerifiedAt = x == VerificationStatus.Confirmed ? DateTimeOffset.UtcNow : null
                     }), enabled && value.Proposal is null),
                 value.VerifiedAt is { } at ? Label($"確認日時　{at.ToLocalTime():yyyy/MM/dd HH:mm}", 12) : null,
-                enabled && !value.IsEmpty ? Btn(id + "Clear", "日付を外す", () => change(new())) : null);
+                enabled && !value.IsEmpty ? Btn(id + "Clear", "日付を外す", () => change(_ => new())) : null);
         }
     }
 }

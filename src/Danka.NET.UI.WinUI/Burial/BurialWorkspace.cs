@@ -210,10 +210,10 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
         BeginForm(null);
     }
 
-    private void Edit(BurialForm value)
+    private void Edit<T>(T shown, Func<T, T> change) where T : BurialForm
     {
-        if (pending || !Allowed(value.Access)) return;
-        draft = value;
+        if (pending || draft is not T latest || latest.Id != shown.Id || latest.Revision != shown.Revision || !Allowed(latest.Access)) return;
+        draft = change(latest);
         Changed();
     }
 

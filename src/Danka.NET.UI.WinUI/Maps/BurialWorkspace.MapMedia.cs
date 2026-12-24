@@ -99,6 +99,14 @@ internal sealed partial class BurialWorkspace
     private Element MapBackgroundPanel()
     {
         var visitor = mapLayer == 2;
+        var layer = MapLayer;
+        void EditPlacement(Func<MapBackgroundInput, MapBackgroundInput?> update)
+        {
+            if (MapLayer is not { } current || (mapLayer == 2) != visitor || current.AssetId != layer?.AssetId) return;
+            var next = update(current);
+            if (next != current) PlaceMapImage(visitor, next);
+        }
+
         var approved = mapSource?.Version.ActiveApprovalRevision is not null && mapContent.VisitorBackgroundApprovalId.HasValue;
         return VStack(12,
             Switcher("MapLayers", ["背景なし", "内部用", "来訪者用"], mapLayer, value => { mapLayer = value; Changed(); }),
@@ -106,13 +114,13 @@ internal sealed partial class BurialWorkspace
                 Btn("MapImportInternal", "内部用を取り込む", () => Run(ct => ImportMapImageAsync(false, ct))),
                 Btn("MapImportVisitor", "来訪者用を取り込む", () => Run(ct => ImportMapImageAsync(true, ct)))) : null,
             MapEditable ? Label("PNG / JPEG、64 MiB 以下。来訪者用に個人情報を含めないでください。", 12) : null,
-            MapLayer is { } image ? VStack(8,
+            layer is { } image ? VStack(8,
                 Label(visitor ? "来訪者用の配置" : "内部用の配置", 16, true),
-                MapNumber("MapScale", "倍率", image.Scale, scale => PlaceMapImage(visitor, image with { Scale = scale })),
+                MapNumber("MapScale", "倍率", image.Scale, scale => EditPlacement(current => current with { Scale = scale })),
                 HStack(8,
-                    MapNumber("MapOffsetX", "横位置", image.OffsetX, x => PlaceMapImage(visitor, image with { OffsetX = x })),
-                    MapNumber("MapOffsetY", "縦位置", image.OffsetY, y => PlaceMapImage(visitor, image with { OffsetY = y }))),
-                MapEditable ? Btn("MapRemoveImage", "この背景を外す", () => PlaceMapImage(visitor, null)) : null)
+                    MapNumber("MapOffsetX", "横位置", image.OffsetX, x => EditPlacement(current => current with { OffsetX = x })),
+                    MapNumber("MapOffsetY", "縦位置", image.OffsetY, y => EditPlacement(current => current with { OffsetY = y }))),
+                MapEditable ? Btn("MapRemoveImage", "この背景を外す", () => EditPlacement(_ => null)) : null)
                 : null,
             mapContent.VisitorBackground is not null ? Badge(approved ? "来訪者用背景を承認済み" : "来訪者用背景は未承認", !approved) : null,
             Allowed(Permission.ApproveVisitorBackground) && mapContent.VisitorBackground is not null && !MapDirty
@@ -197,8 +205,7 @@ internal sealed partial class BurialWorkspace
                 mapGuide = mapGuide with { Entrance = show ? new(mapContent.CanvasWidth / 2, mapContent.CanvasHeight * 0.8) : null };
                 Changed();
             }),
-            mapGuide.Entrance is { } entrance ? MapGuideFields("Entrance", "入口", entrance,
-                value => mapGuide = mapGuide with { Entrance = value }) : null,
+            MapGuideFields("Entrance", "入口", () => mapGuide.Entrance, value => mapGuide = mapGuide with { Entrance = value }),
             Check("MapGuideArrow", "矢印を表示", mapGuide.Start.HasValue, show =>
             {
                 mapGuide = mapGuide with
@@ -208,16 +215,19 @@ internal sealed partial class BurialWorkspace
                 };
                 Changed();
             }),
-            mapGuide.Start is { } start ? MapGuideFields("Start", "始点", start, value => mapGuide = mapGuide with { Start = value }) : null,
-            mapGuide.End is { } end ? MapGuideFields("End", "終点", end, value => mapGuide = mapGuide with { End = value }) : null,
+            MapGuideFields("Start", "始点", () => mapGuide.Start, value => mapGuide = mapGuide with { Start = value }),
+            MapGuideFields("End", "終点", () => mapGuide.End, value => mapGuide = mapGuide with { End = value }),
             Btn("MapPreviewGuide", "案内PDFを確認して保存…", () => Run(ExportMapGuideAsync),
                 ready && !MapDirty && (mapGuide.Start is null || mapGuide.Start != mapGuide.End), true));
     }
 
-    private Element MapGuideFields(string id, string label, MapPoint point, Action<MapPoint> change)
+    private Element? MapGuideFields(string id, string label, Func<MapPoint?> read, Action<MapPoint> change)
     {
-        void Update(MapPoint next)
+        if (read() is not { } point) return null;
+        void Update(Func<MapPoint, MapPoint> edit)
         {
+            if (read() is not { } current) return;
+            var next = edit(current);
             if (next.X < 0 || next.X > mapContent.CanvasWidth || next.Y < 0 || next.Y > mapContent.CanvasHeight)
             {
                 Error = "入口と矢印は図面内に配置してください。";
@@ -227,8 +237,8 @@ internal sealed partial class BurialWorkspace
             Error = "";
         }
         return HStack(8,
-            MapNumber($"Map{id}X", $"{label} X", point.X, x => Update(point with { X = x }), true),
-            MapNumber($"Map{id}Y", $"{label} Y", point.Y, y => Update(point with { Y = y }), true));
+            MapNumber($"Map{id}X", $"{label} X", point.X, x => Update(current => current with { X = x }), true),
+            MapNumber($"Map{id}Y", $"{label} Y", point.Y, y => Update(current => current with { Y = y }), true));
     }
 
     private void StartMapTool(MapTool tool)

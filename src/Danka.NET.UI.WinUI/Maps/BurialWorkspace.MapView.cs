@@ -164,6 +164,11 @@ internal sealed partial class BurialWorkspace
     {
         var box = shape.Bounds;
         var id = shape.ShapeId;
+        void UpdateBounds(Func<MapRectangle, MapRectangle> update)
+        {
+            if (MapShape is { } current && current.ShapeId == id) ChangeMapBounds(id, update(current.Bounds));
+        }
+
         var selected = SelectedSpaceId;
         var editable = MapEditable;
         return VStack(12,
@@ -176,19 +181,21 @@ internal sealed partial class BurialWorkspace
                 : null,
             editable ? EntityLookupPicker("MapSpace", "区画を紐付ける", LookupKindTarget.Space, hit => LinkMapSpace(id, hit.Id)).WithKey(id.ToString("N")) : null,
             editable && shape.BurialSpaceId.HasValue ? Btn("MapUnlink", "紐付けを解除", () =>
-                ChangeMapShape(shape with { BurialSpaceId = null })) : null,
+            {
+                if (MapShape is { } current && current.ShapeId == id) ChangeMapShape(current with { BurialSpaceId = null });
+            }) : null,
             editable && shape.BurialSpaceId.HasValue && !MapDirty ? Toolbar(
                 Btn("MapVerify", "照合済みにする…", () => RequestMapAction(MapAction.ConfirmShape)),
                 Btn("MapFlag", "要確認に戻す…", () => RequestMapAction(MapAction.FlagShape))) : null,
             Label("位置と大きさ", 16, true),
             HStack(8,
-                MapNumber("MapShapeX", "左", box.X, x => ChangeMapBounds(id, box with { X = x })),
-                MapNumber("MapShapeY", "上", box.Y, y => ChangeMapBounds(id, box with { Y = y }))),
+                MapNumber("MapShapeX", "左", box.X, x => UpdateBounds(current => current with { X = x })),
+                MapNumber("MapShapeY", "上", box.Y, y => UpdateBounds(current => current with { Y = y }))),
             HStack(8,
-                MapNumber("MapShapeWidth", "幅", box.Width, w => ChangeMapBounds(id, box with { Width = w })),
-                MapNumber("MapShapeHeight", "高さ", box.Height, h => ChangeMapBounds(id, box with { Height = h }))),
+                MapNumber("MapShapeWidth", "幅", box.Width, w => UpdateBounds(current => current with { Width = w })),
+                MapNumber("MapShapeHeight", "高さ", box.Height, h => UpdateBounds(current => current with { Height = h }))),
             editable ? Toolbar(
-                Btn("MapDuplicate", "複製", () => DuplicateMapShape(shape), mapHistory.Current.Count < 1000),
+                Btn("MapDuplicate", "複製", () => DuplicateMapShape(id), mapHistory.Current.Count < 1000),
                 Btn("MapDelete", "図形を削除", () => RemoveMapShape(id))) : null,
             editable ? Label("矢印キーで移動、Shift＋矢印で大きさを変更", 12) : null);
     }
@@ -196,7 +203,7 @@ internal sealed partial class BurialWorkspace
     private Element MapNumber(string id, string label, double value, Action<double> change, bool? enabled = null) =>
         NumberBox(value, next =>
         {
-            if (Busy || !double.IsFinite(next) || next == value) return;
+            if (Busy || !double.IsFinite(next)) return;
             change(next);
             Changed();
         }, label).Width(132).AutomationId(id).AutomationName(label).IsEnabled(enabled ?? MapEditable).WithKey(id);
@@ -260,9 +267,9 @@ internal sealed partial class BurialWorkspace
         Changed();
     }
 
-    private void DuplicateMapShape(MapShapeDraft shape)
+    private void DuplicateMapShape(Guid shapeId)
     {
-        if (!MapEditable || MapShape != shape || mapHistory.Current.Count >= 1000) return;
+        if (!MapEditable || MapShape is not { } shape || shape.ShapeId != shapeId || mapHistory.Current.Count >= 1000) return;
         var id = Guid.NewGuid();
         var box = shape.Bounds;
         mapHistory.Duplicate(shape.ShapeId, id, new(Math.Min(16, mapContent.CanvasWidth - box.X - box.Width),

@@ -79,29 +79,30 @@ internal sealed partial class BurialWorkspace
     private Element RightForm(Right form)
     {
         var input = form.Input;
-        void Change(BurialRightInput next) => Edit(form with { Input = next });
+        void Change(Func<BurialRightInput, BurialRightInput> update) =>
+            Edit(form, item => item with { Input = update(item.Input) });
         return VStack(12,
             form.Correction ? Badge("使用権の記載誤りを訂正します。承継には使えません。", true) : null,
             Label("世帯または使用者を指定してください。", 12),
             Reference("RightHousehold", "世帯", LookupKindTarget.Household, input.HouseholdId,
-                id => Change(input with { HouseholdId = id })),
+                id => Change(i => i with { HouseholdId = id })),
             Reference("RightHolder", "使用者", LookupKindTarget.Person, input.HolderPersonId,
-                id => Change(input with { HolderPersonId = id }), s => { addHolder = s; Changed(); }, addHolder),
+                id => Change(i => i with { HolderPersonId = id }), s => { addHolder = s; Changed(); }, addHolder),
             Reference("RightContact", "連絡先", LookupKindTarget.Person, input.ContactPersonId,
-                id => Change(input with { ContactPersonId = id }), s => { addContact = s; Changed(); }, addContact),
+                id => Change(i => i with { ContactPersonId = id }), s => { addContact = s; Changed(); }, addContact),
             Field("RightContactNote", "連絡先の備考", input.ContactNoteRaw,
-                s => Change(input with { ContactNoteRaw = OptionalText(s) }), !pending),
-            HistoricalDateInput("KnownSince", "判明開始日", form.Date, d => Edit(form with { Date = d }), !pending));
+                s => Change(i => i with { ContactNoteRaw = OptionalText(s) }), !pending),
+            HistoricalDateInput("KnownSince", "判明開始日", form.Date, change => Edit(form, item => item with { Date = change(item.Date) }), !pending));
     }
 
     private Element IntermentForm(Interment form) =>
         VStack(12, form.Correction ? Badge("納骨記録の記載誤りを訂正します。移動・分骨には使えません。", true) : null,
             Reference("IntermentDeceased", "故人（必須）", LookupKindTarget.Deceased,
                 form.Input.DeceasedRecordId == Guid.Empty ? null : form.Input.DeceasedRecordId,
-                id => Edit(form with { Input = form.Input with { DeceasedRecordId = id ?? Guid.Empty } })),
-            HistoricalDateInput("IntermentDate", "納骨日", form.Date, d => Edit(form with { Date = d }), !pending),
+                id => Edit(form, item => item with { Input = item.Input with { DeceasedRecordId = id ?? Guid.Empty } })),
+            HistoricalDateInput("IntermentDate", "納骨日", form.Date, change => Edit(form, item => item with { Date = change(item.Date) }), !pending),
             Field("IntermentNote", "備考", form.Input.NoteRaw, s =>
-                Edit(form with { Input = form.Input with { NoteRaw = OptionalText(s) } }), !pending));
+                Edit(form, item => item with { Input = item.Input with { NoteRaw = OptionalText(s) } }), !pending));
 
     private Element Reference(string id, string label, LookupKindTarget target, Guid? value, Action<Guid?> set,
         Action<string?>? create = null, string? initial = null)

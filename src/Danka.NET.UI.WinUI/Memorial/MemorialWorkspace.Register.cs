@@ -119,7 +119,7 @@ internal sealed partial class MemorialWorkspace
             Pair(Field("DharmaName", "法名", input.DharmaNameRaw, x => Input(i => i with { DharmaNameRaw = OptionalText(x) }), editable),
                  Field("DharmaReading", "法名の読み", input.DharmaReadingRaw, x => Input(i => i with { DharmaReadingRaw = OptionalText(x) }), editable)),
             HistoricalDateInput("DeathDate", "没年月日（必須）", draft.Death,
-                x => ChangeRegister(draft.Id, d => d with { Death = x }), editable),
+                change => ChangeRegister(draft.Id, d => d with { Death = change(d.Death) }), editable),
             Pair(Field("AgeLabel", "年齢の種別", input.RecordedAgeLabel, x => Input(i => i with { RecordedAgeLabel = OptionalText(x) }), editable),
                  Field("AgeRaw", "年齢の原記載", input.RecordedAgeText, x => Input(i => i with { RecordedAgeText = OptionalText(x) }), editable)),
             Label(draft.Death.ReferenceAge(details.BirthDate, draft.Revision == 0 ? null : input.DeathDate)),

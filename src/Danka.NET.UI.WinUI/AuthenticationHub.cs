@@ -25,6 +25,7 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
         UseEffect(() =>
         {
             runtime.Guard.Current = this;
+            runtime.Preferences.RefreshSkipSignIn();
             directory = runtime.Preferences.LastWorkspaceDirectory ?? "";
             mode = runtime.Lifecycle.IsOpen ? Mode.Login : directory.Length > 0 ? Mode.Recent : Mode.Open;
             refresh();
@@ -208,7 +209,7 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
 
     private async Task AutoLoginAsync()
     {
-        if (runtime.Preferences.SkipSignIn && pendingCode is null)
+        if (pendingCode is null && runtime.Preferences.RefreshSkipSignIn())
             await runtime.Bus.SendAsync(new SignInAutomatically());
     }
 

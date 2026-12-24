@@ -14,6 +14,23 @@ namespace Danka.NET.WinUI.Tests;
 public sealed class ReactorTests
 {
     [TestMethod]
+    public Task ClearingTextBeforeTheNextRenderClearsTheDraft() => RunAsync(async window =>
+    {
+        var typed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cleared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.Mount(_ => DankaUI.Field("Directory", "保存先", "", value =>
+        {
+            if (value == "架空台帳") typed.TrySetResult();
+            if (typed.Task.IsCompleted && value.Length == 0) cleared.TrySetResult();
+        }));
+        var box = await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "Directory");
+        box.Text = "架空台帳";
+        await typed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        box.Text = "";
+        await cleared.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    });
+
+    [TestMethod]
     public Task HistoricalDatePreservesTheOriginalAndRevealsEvidenceOnlyOnDemand() => RunAsync(async window =>
     {
         const string raw = "令和7年1月15日";

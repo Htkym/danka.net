@@ -174,6 +174,12 @@ public sealed class MapServiceTests : IDisposable
         var replacement = await service.PublishAsync(publish);
         Assert.Equal(MapRevisionStatus.Superseded, (await service.RevisionAsync(firstId))!.Status);
         Assert.Equal(firstDigest, (await service.RevisionAsync(firstId))!.ContentDigest);
+        var active = (await service.RevisionAsync(secondId))!;
+        Assert.NotNull(active.ActiveApprovalRevision);
+        await service.RevokeVisitorBackgroundAsync(new(Guid.NewGuid(), active.Content.VisitorBackgroundApprovalId!.Value, active.ActiveApprovalRevision.Value, "背景の提供停止"));
+        var revoked = (await service.RevisionAsync(secondId))!;
+        Assert.Null(revoked.ActiveApprovalRevision);
+        Assert.Equal(active.ContentDigest, revoked.ContentDigest);
         var thirdId = Guid.NewGuid();
         var third = await service.SaveDraftAsync(new(Guid.NewGuid(), doc, replacement.DocumentRevision, thirdId, 0, siteId, "架空図", content with { CanvasWidth = 101 }, secondId));
         Assert.Null((await service.RevisionAsync(thirdId))!.Content.VisitorBackgroundApprovalId);

@@ -46,8 +46,12 @@ public sealed partial class MapService
         {
             if (revisionId == Guid.Empty) throw Invalid();
             var revision = await transaction.Maps.FindRevisionAsync(revisionId, token).ConfigureAwait(false);
-            return revision is null ? null : new(revision.Id, revision.Revision, revision.MapDocumentId, revision.Version, revision.BaseRevisionId, revision.Status,
-                ToContent(revision, await transaction.Maps.ShapesAsync(revision.Id, token).ConfigureAwait(false)), revision.ContentDigest);
+            if (revision is null) return null;
+            var approval = revision.VisitorBackgroundApprovalId is { } id
+                ? await transaction.Maps.FindApprovalAsync(id, token).ConfigureAwait(false) : null;
+            return new(revision.Id, revision.Revision, revision.MapDocumentId, revision.Version, revision.BaseRevisionId, revision.Status,
+                ToContent(revision, await transaction.Maps.ShapesAsync(revision.Id, token).ConfigureAwait(false)), revision.ContentDigest,
+                approval is { Status: ApprovalStatus.Approved } ? approval.Revision : null);
         }, cancellationToken);
 
     public ValueTask<IReadOnlyList<MapDiagnostic>> DiagnosticsAsync(Guid revisionId, CancellationToken cancellationToken = default) =>

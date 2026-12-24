@@ -1,5 +1,6 @@
 using Zendiator;
 namespace Danka.NET.Application.Storage;
+[Handler]
 public sealed class UpgradeWorkspaceHandler(IWorkspaceLifecycle workspace) : ICommandHandler<UpgradeWorkspace>
 {
     public async ValueTask<Unit> HandleAsync(UpgradeWorkspace request, CancellationToken cancellationToken)

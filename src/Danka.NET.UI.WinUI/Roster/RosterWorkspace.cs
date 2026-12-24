@@ -31,7 +31,7 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
         var settings = await Send(Permission.Read, (b, t) => b.SendAsync(new GetDirectorySettings(), t), ct);
         lookups = settings.Lookups;
         await ReadListAsync(filter, ct);
-        if (Runtime.TargetId is not { } target) return;
+        if (Runtime.TakeTarget(Area.Roster) is not { } target) return;
         var household = await Send(Permission.Read, (b, t) => b.SendAsync(new GetHousehold(target), t), ct);
         if (household is not null) await OpenFamilyAsync(household, ct);
         else

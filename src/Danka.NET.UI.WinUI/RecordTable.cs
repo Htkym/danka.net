@@ -1,6 +1,5 @@
 using Microsoft.UI.Reactor.Data;
 using Microsoft.UI.Xaml;
-using Windows.System;
 using Advanced = Microsoft.UI.Reactor.Advanced.Factories;
 
 namespace Danka.NET.UI.WinUI;
@@ -30,9 +29,27 @@ internal static partial class DankaUI
                 {
                     if (keys.Count == 1 && source.ByKey.TryGetValue(keys.First().Value, out var row)) Props.Open(row);
                 },
+                headerTemplate: header =>
+                {
+                    var title = header.Column.Name;
+                    var arrow = header.CurrentSort switch
+                    {
+                        SortDirection.Ascending => " ↑",
+                        SortDirection.Descending => " ↓",
+                        _ => ""
+                    };
+                    return Btn(Props.Id + "-Sort-" + title, title + arrow, header.ToggleSort)
+                        .AutomationName(title + "を並べ替え" + arrow).SubtleButton().Padding(8, 4)
+                        .HorizontalContentAlignment(HorizontalAlignment.Left).HAlign(HorizontalAlignment.Stretch);
+                },
                 rowHeight: 40, cellTemplate: cell =>
                 {
-                    if (cell.Value is Element element) return element;
+                    if (cell.Value is Element element)
+                    {
+                        if (cell.Column.Name != columns[0].Name || element is ButtonElement) return element;
+                        return Button(element, () => Props.Open(cell.Row)).SubtleButton().Padding(4, 0)
+                            .AutomationId(Props.Id + "-" + cell.Key.Value).AutomationName("実行履歴の詳細");
+                    }
                     var text = cell.Value?.ToString() ?? "";
                     if (cell.Column.Name == columns[0].Name)
                         return Btn(Props.Id + "-" + cell.Key.Value, text.Length == 0 ? "詳細" : text, () => Props.Open(cell.Row))
@@ -66,6 +83,7 @@ internal static partial class DankaUI
                     object? Key(T row) => column.Value(row) switch
                     {
                         StackElement stack => stack.Children.OfType<TextBlockElement>().LastOrDefault()?.Content,
+                        ButtonElement button => button.Modifiers?.AutomationName,
                         Element => null,
                         var value => value
                     };

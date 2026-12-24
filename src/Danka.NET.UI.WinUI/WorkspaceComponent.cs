@@ -13,6 +13,7 @@ internal abstract class WorkspaceComponent : Component, IWorkspaceGuard
     private Action changed = null!;
     private double width, paneWidth = 468;
     private bool reducedMotion;
+    protected bool Narrow => width < 1024;
     private bool showingPane;
     private bool overlayDismissed;
     private (double X, double Width)? resizing;
@@ -40,7 +41,7 @@ internal abstract class WorkspaceComponent : Component, IWorkspaceGuard
         changed = () => update(n => n + 1);
         width = UseWindowSize().Width;
         reducedMotion = UseReducedMotion();
-        owner = UseMemo(() => Runtime.Session.Capture(Permission.Read));
+        owner = UseContext(WorkspaceRuntime.Lease);
         guard = UseProtectedQuery();
         operation = UseIdempotentMutation();
         UseUnsavedGuard();
@@ -164,7 +165,7 @@ internal abstract class WorkspaceComponent : Component, IWorkspaceGuard
         string? reason = null, Action<string>? setReason = null, Element? header = null, Element? footer = null)
     {
         showingPane = title is not null;
-        var overlay = width < 1024;
+        var overlay = Narrow;
         var content = Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto, GridSize.Star(), GridSize.Auto],
             VStack(8, header, Label(title ?? "", 20, true)).Margin(16),
             Btn("ClosePane", "閉じる", close).SubtleButton().ToolTip("Esc").Grid(column: 1).Margin(8),

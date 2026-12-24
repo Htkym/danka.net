@@ -41,7 +41,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
 
     protected override async Task LoadAsync(CancellationToken ct)
     {
-        var selected = Runtime.TargetId is { } id ? await GetSpaceAsync(id, ct) : null;
+        var selected = Runtime.TakeTarget(Area.Burial) is { } id ? await GetSpaceAsync(id, ct) : null;
         catalog = await ReadCatalogAsync(selected?.Input.BurialSiteId, "", Filter.Active, null, ct);
         ready = true;
         if (selected is not null) await OpenSpaceAsync(selected, ct);
@@ -248,7 +248,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
             toolbar.Margin(bottom: 12),
             (empty || collapsed ? main : Grid([Px(184), Star()], [Star()],
                 LocationFilter().Margin(right: 8), main.Grid(column: 1))).Grid(row: 1));
-        if (InMap && !empty) return content;
+        if (InMap && !empty) return content.WithKey(surface.ToString());
         return Split(content, draft is null ? null : FormTitle(draft), draft is null ? null : Editor(draft),
             Escape, pending ? "保存結果を再確認" : draft?.Action ?? "保存", draft?.Revision > 0 ? reason : null,
             draft?.Revision > 0 ? s => { if (!pending) { reason = s; Changed(); } } : null,

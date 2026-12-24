@@ -22,9 +22,12 @@ internal static class Program
     [STAThread]
     public static void Main()
     {
+        var area = ReactorDisplay.Primary.WorkAreaDip;
         ReactorApp.Run<WorkspaceRoot>(new WindowSpec
         {
-            Title = "Danka.NET", Width = 1360, Height = 880,
+            Title = "Danka.NET",
+            Width = Math.Min(1360, area.Width), Height = Math.Min(880, area.Height),
+            MinWidth = Math.Min(960, area.Width), MinHeight = Math.Min(600, area.Height),
             StartPosition = WindowStartPosition.CenterOnPrimary,
             Backdrop = BackdropChoice.Of(BackdropKind.Mica),
             Icon = WindowIcon.FromPath(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico")),
@@ -56,11 +59,19 @@ internal sealed class WorkspaceRuntime : IAsyncDisposable
     public event Action? BackupChanged;
     public event Action? SettingsChanged;
     public void RefreshSettings() => SettingsChanged?.Invoke();
-    public Guid? TargetId { get; private set; }
+    public static readonly Context<SessionLease> Lease = new(null!);
+    private (Area Area, Guid Id)? destination;
+    public Guid? TakeTarget(Area area)
+    {
+        var link = destination;
+        destination = null;
+        return link?.Area == area ? link.Value.Id : null;
+    }
+    public void ClearTarget() => destination = null;
     public event Action<Area>? Navigated;
     public void Open(Area area, Guid? target = null)
     {
-        TargetId = target;
+        destination = target is { } id ? (area, id) : null;
         Navigated?.Invoke(area);
     }
 
@@ -172,6 +183,7 @@ internal sealed class WorkspaceRoot : Component
             void Update(object? sender, EventArgs args) => dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () =>
             {
                 if (closed) return;
+                runtime.ClearTarget();
                 try { setSession(runtime.Session.Current is null ? null : runtime.Session.Capture(Permission.Read)); }
                 catch (Application.Common.UseCaseException) { setSession(null); }
             });

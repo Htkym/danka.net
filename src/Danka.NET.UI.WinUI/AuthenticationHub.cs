@@ -68,6 +68,9 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
             error.Length == 0 ? null : Label(error).Foreground(Theme.SystemCritical).AutomationId("HubError"),
             Busy ? ProgressIndeterminate() : null,
             Btn("HubPrimary", submit, Save, !Busy, true).HAlign(HorizontalAlignment.Stretch),
+            runtime.Preferences.SkipSignIn ? VStack(8,
+                Label("ログイン省略が有効です。誰でも管理者として開けます。共用PCや実データでは使用しないでください。", 12),
+                Btn("DisableSkipSignIn", "ログイン省略をオフにする", () => { runtime.Preferences.SkipSignIn = false; refresh(); })) : null,
             mode == Mode.Login && runtime.Preferences.SkipSignIn ?
                 Btn("Resume", "ログインを省略して再開", () => Run(AutoLoginAsync)) : null,
             mode is Mode.Open or Mode.Recent ? Toolbar(
@@ -98,12 +101,15 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
     private void Switch(Mode next)
     {
         if (Busy || pendingCode is not null) return;
-        ClearSecrets();
-        error = "";
-        directory = next == Mode.Recent ? runtime.Preferences.LastWorkspaceDirectory ?? "" : "";
-        replace = false;
-        mode = next;
-        refresh();
+        Run(async () =>
+        {
+            if (!await ConfirmAbandonAsync()) return;
+            ClearSecrets();
+            temple = login = name = archive = reason = existingLogin = "";
+            demo = replace = false;
+            directory = next == Mode.Recent ? runtime.Preferences.LastWorkspaceDirectory ?? "" : "";
+            mode = next;
+        });
     }
 
     public void Escape()
@@ -119,9 +125,15 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
             await ExecuteAsync(AcknowledgeAsync);
             return pendingCode is null;
         }
-        if (mode is not (Mode.Create or Mode.Restore) || string.Concat(directory, temple, archive, password, recovery, login).Length == 0)
-            return true;
-        return await runtime.Interaction.ConfirmUnsavedAsync(false, default) == UnsavedDecision.Discard;
+        return await ConfirmAbandonAsync();
+    }
+
+    private async Task<bool> ConfirmAbandonAsync()
+    {
+        var edited = mode is Mode.Create or Mode.Restore or Mode.Upgrade &&
+            (demo || replace || new[] { directory, temple, name, archive, password, confirmation, recovery, login, reason, existingLogin, existingPassword }
+                .Any(value => value.Length > 0));
+        return !edited || await runtime.Interaction.ConfirmUnsavedAsync(false, default) == UnsavedDecision.Discard;
     }
 
     public void Save() => Run(SubmitAsync);
@@ -189,7 +201,11 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
         if (mode == Mode.Login && runtime.Preferences.SkipSignIn) await AutoLoginAsync();
     }
 
-    private async Task AutoLoginAsync() => await runtime.Bus.SendAsync(new SignInAutomatically());
+    private async Task AutoLoginAsync()
+    {
+        if (runtime.Preferences.SkipSignIn && pendingCode is null)
+            await runtime.Bus.SendAsync(new SignInAutomatically());
+    }
 
     private async Task AcknowledgeAsync()
     {

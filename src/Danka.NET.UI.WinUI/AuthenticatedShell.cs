@@ -17,7 +17,7 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
     {
         runtime = UseContext(WorkspaceRuntime.Context);
         var (_, update) = UseReducer(0);
-        refresh = () => update(n => n + 1);
+        refresh = UseCallback(() => update(n => n + 1));
         var (width, _) = UseWindowSize();
         bool wide = width >= 1280;
         UseEffect(() =>
@@ -75,18 +75,19 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
             .RightHeader(HStack(8, user, Btn("Lock", "ロック", () => _ = LockAsync()).SubtleButton()));
         return Grid([GridSize.Px(wide ? 220 : 88), GridSize.Star()], [GridSize.Auto, GridSize.Star()],
             title.Grid(columnSpan: 2), navigation.Grid(row: 1),
-            Border(current.WithKey($"{area}-{version}")).Background(Theme.LayerFill).CornerRadius(8)
+            Border(current.WithKey($"{area}-{version}").Provide(WorkspaceRuntime.Lease, Props)).Background(Theme.LayerFill).CornerRadius(8)
                 .Grid(row: 1, column: 1));
 
         Element Destination(Area target, string name, string shortName, string glyph)
         {
             var icon = Icon(FontIcon(glyph, fontSize: 16)).VAlign(VerticalAlignment.Center);
-            return Button(wide ? HStack(12, icon, Label(name, 14, area == target)) :
+            var button = Button(wide ? HStack(12, icon, Label(name, 14, area == target)) :
                     VStack(4, icon.Center(), Label(shortName, 12, area == target).Center()), () => _ = SwitchAsync(target))
-                .SubtleButton().Background(area == target ? Theme.SubtleFill : Theme.Ref("TransparentBrush"))
-                .Foreground(area == target ? Theme.AccentText : Theme.PrimaryText).Padding(12, 12)
+                .SubtleButton()
+                .Padding(12, 12)
                 .HAlign(HorizontalAlignment.Stretch).HorizontalContentAlignment(wide ? HorizontalAlignment.Left : HorizontalAlignment.Center)
                 .AutomationId("Nav" + target).AutomationName(name).ToolTip(name);
+            return area == target ? button.Background(Theme.SubtleFill).Foreground(Theme.AccentText) : button;
         }
     }
 
@@ -110,7 +111,8 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
 
     private async Task LockAsync()
     {
-        if (await runtime.Guard.CanLeaveAsync() && !Props.CancellationToken.IsCancellationRequested) runtime.Session.Lock();
+        if ((runtime.Guard.Current?.Busy == true || await runtime.Guard.CanLeaveAsync()) &&
+            !Props.CancellationToken.IsCancellationRequested) runtime.Session.Lock();
     }
 
     private void ToggleSkip(bool value)

@@ -32,7 +32,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
 
     protected override async Task LoadAsync(CancellationToken ct)
     {
-        var id = Runtime.TargetId;
+        var id = Runtime.TakeTarget(Area.Memorial);
         records = await ReadDeceasedAsync(search, trash, ct);
         if (id.HasValue) await OpenDeceasedAsync(id.Value, ct);
     }
@@ -72,7 +72,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
         return Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()],
             Switcher("MemorialSections", ["過去帳", "年忌候補", "年忌規則"], (int)section, i => SelectSection((Section)i))
                 .Margin(0, 0, 0, 12),
-            Split(main, title, body?.WithKey(current!.Id.ToString("N")), Escape, saveLabel,
+            Split(main.WithKey(section.ToString()), title, body?.WithKey(current!.Id.ToString("N")), Escape, saveLabel,
                 NeedsReason ? reason : null, NeedsReason ? value => { reason = value; Changed(); } : null, header).Grid(row: 1));
     }
 

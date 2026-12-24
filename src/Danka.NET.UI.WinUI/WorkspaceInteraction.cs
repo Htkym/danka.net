@@ -3,11 +3,10 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
-using Danka.NET.Presentation;
 
 namespace Danka.NET.UI.WinUI;
 
-public sealed class WorkspaceInteraction(Func<XamlRoot?> getRoot, Func<IntPtr> getWindowHandle) : IWorkspaceInteraction
+public sealed class WorkspaceInteraction(Func<XamlRoot?> getRoot, Func<IntPtr> getWindowHandle)
 {
     private static readonly SemaphoreSlim DialogGate = new(1, 1);
     private readonly Func<XamlRoot?> _getRoot = getRoot ?? throw new ArgumentNullException(nameof(getRoot));
@@ -76,6 +75,7 @@ public sealed class WorkspaceInteraction(Func<XamlRoot?> getRoot, Func<IntPtr> g
             Text = recoveryCode, IsReadOnly = true, IsSpellCheckEnabled = false, TextWrapping = TextWrapping.Wrap,
             FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"), FontSize = 18
         };
+        AutomationProperties.SetAutomationId(code, "RecoveryCodeValue");
         AutomationProperties.SetName(code, "回復コード");
         dialog.Content = new StackPanel
         {
@@ -101,6 +101,7 @@ public sealed class WorkspaceInteraction(Func<XamlRoot?> getRoot, Func<IntPtr> g
         };
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reactor", "REACTOR_DIALOG_001", Justification = "The window closing guard and native PDF preview must await the same serialized WinUI dialog.")]
     internal static async ValueTask<T> ShowAsync<T>(ContentDialog dialog, Func<ContentDialogResult, T> selector, CancellationToken cancellationToken)
     {
         await DialogGate.WaitAsync(cancellationToken);
@@ -108,6 +109,7 @@ public sealed class WorkspaceInteraction(Func<XamlRoot?> getRoot, Func<IntPtr> g
         using var registration = cancellationToken.Register(() => dispatcher.TryEnqueue(dialog.Hide));
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var result = await dialog.ShowAsync().AsTask();
             cancellationToken.ThrowIfCancellationRequested();
             return selector(result);

@@ -33,46 +33,28 @@
     <Manifest Include="$(ApplicationManifest)" />
   </ItemGroup>
 
-  <!--
-    Defining the "Msix" ProjectCapability here allows the Single-project MSIX Packaging
-    Tools extension to be activated for this project even if the Windows App SDK Nuget
-    package has not yet been restored.
-  -->
   <ItemGroup Condition="'$(DisableMsixProjectCapabilityAddedByProject)'!='true' and '$(EnableMsixTooling)'=='true'">
     <ProjectCapability Include="Msix" />
   </ItemGroup>
 
-  <!--
-    Microsoft.Windows.SDK.BuildTools.WinApp adds first-class support for
-    `dotnet run` on packaged WinUI apps: it hooks the .NET CLI Run target to
-    register a debug identity via the winapp CLI and launch the app with
-    package identity (AUMID).
-    Set <EnableWinAppRunSupport>false</EnableWinAppRunSupport> in a
-    <PropertyGroup> above to opt out.
-  -->
   <ItemGroup>
-    <ProjectReference Include="../Danka.NET.Presentation/Danka.NET.Presentation.csproj" />
+    <ProjectReference Include="../Danka.NET.Application/Danka.NET.Application.csproj" />
     <ProjectReference Include="../Danka.NET.Infrastructure/Danka.NET.Infrastructure.csproj" />
-    <ProjectReference Include="$(ZenMvvmRoot)/src/Zen.MVVM.WinUI/Zen.MVVM.WinUI.csproj" />
+    <PackageReference Include="Microsoft.UI.Reactor" Version="0.1.0-preview.18" />
+    <PackageReference Include="Microsoft.UI.Reactor.Advanced" Version="0.1.0-preview.18" />
+    <PackageReference Include="Microsoft.UI.Reactor.Devtools" Version="0.1.0-preview.18" Condition="'$(Configuration)' == 'Debug'" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2705" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.5.1" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools.WinApp" Version="0.6.1" />
   </ItemGroup>
 
-  <!--
-    Defining the "HasPackageAndPublishMenuAddedByProject" property here allows the Solution
-    Explorer "Package and Publish" context menu entry to be enabled for this project even if
-    the Windows App SDK Nuget package has not yet been restored.
-  -->
   <PropertyGroup Condition="'$(DisableHasPackageAndPublishMenuAddedByProject)'!='true' and '$(EnableMsixTooling)'=='true'">
     <HasPackageAndPublishMenu>true</HasPackageAndPublishMenu>
   </PropertyGroup>
 
-  <!-- Publish Properties -->
   <PropertyGroup>
     <PublishReadyToRun Condition="'$(Configuration)' == 'Debug'">False</PublishReadyToRun>
     <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">True</PublishReadyToRun>
-    <!-- The MVP keeps runtime-discovered EF/JSON and WinRT members; trimmed publication is not a supported target. -->
-    <PublishTrimmed>False</PublishTrimmed>
+      <PublishTrimmed>False</PublishTrimmed>
   </PropertyGroup>
 </Project>

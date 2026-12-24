@@ -1,0 +1,215 @@
+global using Microsoft.UI.Reactor;
+global using Microsoft.UI.Reactor.Core;
+global using Microsoft.UI.Reactor.Controls;
+global using static Microsoft.UI.Reactor.Factories;
+global using static Danka.NET.UI.WinUI.DankaUI;
+global using Danka.NET.Application.Security;
+global using Danka.NET.Domain.Records;
+global using Zendiator;
+using Danka.NET.Application;
+using Danka.NET.Application.Assets;
+using Danka.NET.Application.Storage;
+using Danka.NET.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
+
+namespace Danka.NET.UI.WinUI;
+
+internal static class Program
+{
+    [STAThread]
+    public static void Main()
+    {
+        ReactorApp.Run<WorkspaceRoot>(new WindowSpec
+        {
+            Title = "Danka.NET", Width = 1360, Height = 880,
+            StartPosition = WindowStartPosition.CenterOnPrimary,
+            Backdrop = BackdropChoice.Of(BackdropKind.Mica),
+            Icon = WindowIcon.FromPath(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico")),
+            ExtendsContentIntoTitleBar = true
+        });
+    }
+}
+
+internal enum Area { Roster, Memorial, Burial, Protection, Admin }
+
+internal sealed class WorkspaceRuntime : IAsyncDisposable
+{
+    internal static readonly Context<WorkspaceRuntime> Context = new(null!);
+    private readonly ServiceProvider services = new ServiceCollection().AddDankaApplication().AddDankaLocalWorkspace()
+        .AddSingleton<IMapImageCodec, MapImageCodec>()
+        .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+    private readonly AsyncServiceScope scope;
+    private readonly CancellationTokenSource shutdown = new();
+    private Task? backup;
+    public Window Window { get; }
+    public IZendiator Bus { get; }
+    public IAuthenticationSession Session { get; }
+    public IWorkspaceLifecycle Lifecycle { get; }
+    public LocalAppPreferences Preferences { get; } = new();
+    public WorkspaceInteraction Interaction { get; }
+    public WorkspaceFileInteraction Files { get; }
+    public UnsavedChangesCoordinator Guard { get; } = new();
+    public AutomaticBackupResult Backup { get; private set; } = new(AutomaticBackupState.WorkspaceClosed);
+    public event Action? BackupChanged;
+    public event Action? SettingsChanged;
+    public void RefreshSettings() => SettingsChanged?.Invoke();
+    public Guid? TargetId { get; private set; }
+    public event Action<Area>? Navigated;
+    public void Open(Area area, Guid? target = null)
+    {
+        TargetId = target;
+        Navigated?.Invoke(area);
+    }
+
+    public WorkspaceRuntime(Window window)
+    {
+        Window = window;
+        scope = services.CreateAsyncScope();
+        Bus = scope.ServiceProvider.GetRequiredService<IZendiator>();
+        Session = services.GetRequiredService<IAuthenticationSession>();
+        Lifecycle = services.GetRequiredService<IWorkspaceLifecycle>();
+        IntPtr Handle() => WinRT.Interop.WindowNative.GetWindowHandle(window);
+        Interaction = new(() => window.Content?.XamlRoot, Handle);
+        Files = new(Handle, Interaction);
+    }
+
+    public void StartBackups() => backup ??= MonitorAsync(shutdown.Token);
+
+    private async Task MonitorAsync(CancellationToken token)
+    {
+        await using var background = services.CreateAsyncScope();
+        var bus = background.ServiceProvider.GetRequiredService<IZendiator>();
+        var trigger = MaintenanceTrigger.Startup;
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                AutomaticBackupResult result;
+                try { result = await Task.Run(async () => await bus.SendAsync(new RunDueBackup(trigger), token), token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+                catch { result = new(AutomaticBackupState.Failed, ErrorCode: "AUTO_BACKUP_FAILED"); }
+                if (token.IsCancellationRequested) break;
+                if (Backup != result)
+                {
+                    Backup = result;
+                    BackupChanged?.Invoke();
+                }
+                var closed = result.State == AutomaticBackupState.WorkspaceClosed;
+                if (!closed) trigger = MaintenanceTrigger.Scheduled;
+                await Task.Delay(closed ? TimeSpan.FromSeconds(2) : TimeSpan.FromMinutes(1), token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        shutdown.Cancel();
+        if (backup is not null) await backup;
+        shutdown.Dispose();
+        await scope.DisposeAsync();
+        await services.DisposeAsync();
+    }
+}
+
+internal sealed class WorkspaceRoot : Component
+{
+    private bool closing, closed;
+
+    public override Element Render()
+    {
+        var window = UseWindow()!;
+        var runtime = UseMemo(() => new WorkspaceRuntime(window.NativeWindow));
+        var session = UseSession(runtime);
+        UseClosingGuard(() =>
+        {
+            if (closed) return true;
+            if (!closing) _ = FinishAsync(runtime, window);
+            return false;
+        });
+        UseEffect(() =>
+        {
+            var root = window.NativeWindow.Content;
+            runtime.StartBackups();
+            void Activity(object sender, object args) => runtime.Session.RecordActivity();
+            void Shortcut(object sender, KeyRoutedEventArgs args)
+            {
+                runtime.Session.RecordActivity();
+                if (args.Handled || runtime.Session.Current is null) return;
+                var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+                    .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+                if (args.Key == VirtualKey.Escape) runtime.Guard.Current?.Escape();
+                else if (ctrl && args.Key == VirtualKey.S) runtime.Guard.Current?.Save();
+                else if (ctrl && args.Key == VirtualKey.F) FocusSearch(root);
+                else return;
+                args.Handled = true;
+            }
+            root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(Activity), true);
+            root.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(Activity), true);
+            root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(Shortcut), true);
+            return () =>
+            {
+                root.RemoveHandler(UIElement.PointerPressedEvent, new PointerEventHandler(Activity));
+                root.RemoveHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(Activity));
+                root.RemoveHandler(UIElement.KeyDownEvent, new KeyEventHandler(Shortcut));
+            };
+        });
+        return Grid([GridSize.Star()], [GridSize.Star()],
+            session is null ? Component<AuthenticationHub>() :
+                Component<AuthenticatedShell, SessionLease>(session).WithKey(session.SessionId.ToString()))
+            .Provide(WorkspaceRuntime.Context, runtime);
+    }
+
+    private SessionLease? UseSession(WorkspaceRuntime runtime)
+    {
+        var (session, setSession) = UseState<SessionLease?>(null);
+        UseEffect(() =>
+        {
+            var dispatcher = runtime.Window.DispatcherQueue;
+            void Update(object? sender, EventArgs args) => dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () =>
+            {
+                if (closed) return;
+                try { setSession(runtime.Session.Current is null ? null : runtime.Session.Capture(Permission.Read)); }
+                catch (Application.Common.UseCaseException) { setSession(null); }
+            });
+            runtime.Session.Changed += Update;
+            return () => runtime.Session.Changed -= Update;
+        });
+        return session;
+    }
+
+    private static bool FocusSearch(DependencyObject node)
+    {
+        if (node is Microsoft.UI.Xaml.Controls.TextBox { Tag: "WorkspaceSearch" } input && input.Focus(FocusState.Keyboard))
+        {
+            input.SelectAll();
+            return true;
+        }
+        for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node); i++)
+            if (FocusSearch(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(node, i))) return true;
+        return false;
+    }
+
+    private async Task FinishAsync(WorkspaceRuntime runtime, ReactorWindow window)
+    {
+        closing = true;
+        try
+        {
+            await Task.Yield();
+            if (!await runtime.Guard.CanLeaveAsync()) return;
+            runtime.Window.Content.IsHitTestVisible = false;
+            await runtime.DisposeAsync();
+            closed = true;
+            window.Close();
+        }
+        catch
+        {
+            runtime.Window.Content.IsHitTestVisible = true;
+            await runtime.Interaction.ConfirmAsync("終了できませんでした", "処理を確認してから再度終了してください。", default);
+        }
+        finally { closing = false; }
+    }
+}

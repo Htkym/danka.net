@@ -1,9 +1,8 @@
 using System.Text.Json;
-using Danka.NET.Presentation;
 
 namespace Danka.NET.UI.WinUI;
 
-public sealed class LocalAppPreferences : IAppPreferences
+public sealed class LocalAppPreferences
 {
     private readonly string _path;
     private Values _values;

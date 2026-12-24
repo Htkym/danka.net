@@ -1,0 +1,80 @@
+using Microsoft.UI.Reactor.Data;
+using Microsoft.UI.Xaml;
+using Windows.System;
+using Advanced = Microsoft.UI.Reactor.Advanced.Factories;
+
+namespace Danka.NET.UI.WinUI;
+
+internal static partial class DankaUI
+{
+    public static Element Table<T>(string id, IReadOnlyList<T> rows, Func<T, string> key, Action<T> open,
+        params (string Header, double Width, Func<T, object?> Value)[] columns) =>
+        RecordTable(id, rows, key, open, null, columns);
+
+    public static Element RecordTable<T>(string id, IReadOnlyList<T> rows, Func<T, string> key, Action<T> open,
+        Func<T, Element>? expanded, params (string Header, double Width, Func<T, object?> Value)[] columns) =>
+        Component<TableView<T>, TableProps<T>>(new(id, rows, key, open, expanded, columns)).WithKey(id);
+
+    private sealed record TableProps<T>(string Id, IReadOnlyList<T> Rows, Func<T, string> Key, Action<T> Open,
+        Func<T, Element>? Expanded, (string Header, double Width, Func<T, object?> Value)[] Columns);
+
+    private sealed class TableView<T> : Component<TableProps<T>>
+    {
+        public override Element Render()
+        {
+            var source = UseMemo(() => new TableSource<T>(Props), Props.Rows);
+            var columns = UseMemo(() => Props.Columns.Select(c =>
+                Advanced.Column<T>(c.Header, c.Value, width: c.Width).Build()).ToArray(), source);
+            var table = Advanced.DataGrid(source, columns, selectionMode: SelectionMode.Single,
+                onSelectionChanged: keys =>
+                {
+                    if (keys.Count == 1 && source.ByKey.TryGetValue(keys.First().Value, out var row)) Props.Open(row);
+                },
+                rowHeight: 40, cellTemplate: cell =>
+                {
+                    if (cell.Value is Element element) return element;
+                    var text = cell.Value?.ToString() ?? "";
+                    if (cell.Column.Name == columns[0].Name)
+                        return Btn(Props.Id + "-" + cell.Key.Value, text.Length == 0 ? "詳細" : text, () => Props.Open(cell.Row))
+                            .SubtleButton().Padding(4, 0).ToolTip(text);
+                    return TextBlock(text).FontSize(14).TextTrimming(TextTrimming.CharacterEllipsis)
+                        .ToolTip(text).Set(block => Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(block, Microsoft.UI.Xaml.FontNumeralAlignment.Tabular));
+                },
+                emptyTemplate: Empty("該当する記録がありません。"),
+                rowDetailTemplate: Props.Expanded is null ? null : (row, _) => Props.Expanded(row));
+            return Grid([GridSize.Star()], [GridSize.Star()], table).Background(Theme.CardBackground)
+                .AutomationId(Props.Id).AutomationName(string.Join("、", columns.Select(c => c.Name)));
+        }
+    }
+
+    private sealed class TableSource<T>(TableProps<T> props) : IDataSource<T>
+    {
+        public Dictionary<string, T> ByKey { get; } = props.Rows.ToDictionary(props.Key);
+        public DataSourceCapabilities Capabilities => DataSourceCapabilities.ServerSort | DataSourceCapabilities.ServerCount;
+        public RowKey GetRowKey(T item) => props.Key(item);
+
+        public Task<DataPage<T>> GetPageAsync(DataRequest request, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var start = int.TryParse(request.ContinuationToken, out var offset) ? offset : 0;
+            IEnumerable<T> rows = props.Rows;
+            if (request.Sort is { Count: > 0 })
+            {
+                foreach (var sort in request.Sort.Reverse())
+                {
+                    var column = props.Columns.First(c => c.Header == sort.Field);
+                    object? Key(T row) => column.Value(row) switch
+                    {
+                        StackElement stack => stack.Children.OfType<TextBlockElement>().LastOrDefault()?.Content,
+                        Element => null,
+                        var value => value
+                    };
+                    rows = sort.Direction == SortDirection.Ascending ? rows.OrderBy(Key) : rows.OrderByDescending(Key);
+                }
+            }
+            var page = rows.Skip(start).Take(request.PageSize).ToArray();
+            var end = start + page.Length;
+            return Task.FromResult(new DataPage<T>(page, end < props.Rows.Count ? end.ToString() : null, props.Rows.Count));
+        }
+    }
+}

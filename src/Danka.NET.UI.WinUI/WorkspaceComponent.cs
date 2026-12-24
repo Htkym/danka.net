@@ -1,0 +1,235 @@
+using Danka.NET.Application.Ledger;
+using Microsoft.UI.Xaml;
+using Windows.System;
+
+namespace Danka.NET.UI.WinUI;
+
+internal abstract class WorkspaceComponent : Component, IWorkspaceGuard
+{
+    private readonly CancellationTokenSource lifetime = new();
+    private SessionGuard guard = null!;
+    private SessionLease owner = null!;
+    private PendingOperation operation = null!;
+    private Action changed = null!;
+    private double width, paneWidth = 468;
+    private bool reducedMotion;
+    private bool showingPane;
+    private bool overlayDismissed;
+    private (double X, double Width)? resizing;
+    private Guid inlineId;
+    private string? inlineName;
+    private string inlineReading = "";
+    protected WorkspaceRuntime Runtime { get; private set; } = null!;
+    protected UserAccess User => owner.User;
+    public bool Busy { get; private set; }
+    protected string Status { get; set; } = "";
+    protected string Error { get; set; } = "";
+    protected virtual bool Dirty => false;
+    protected virtual bool CanSave => false;
+    protected abstract Element View();
+    protected virtual Task LoadAsync(CancellationToken ct) => Task.CompletedTask;
+    protected virtual Task SaveAsync(CancellationToken ct) => Task.CompletedTask;
+    protected virtual void Discard() { }
+    protected virtual void Escape() { }
+    protected virtual void OnUnmount() { }
+
+    public sealed override Element Render()
+    {
+        Runtime = UseContext(WorkspaceRuntime.Context);
+        var (_, update) = UseReducer(0);
+        changed = () => update(n => n + 1);
+        width = UseWindowSize().Width;
+        reducedMotion = UseReducedMotion();
+        owner = UseMemo(() => Runtime.Session.Capture(Permission.Read));
+        guard = UseProtectedQuery();
+        operation = UseIdempotentMutation();
+        UseUnsavedGuard();
+        showingPane = false;
+        var view = View().Margin(16);
+        var content = Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()],
+            showingPane ? null : Feedback(), view.Grid(row: 1),
+            Busy ? ProgressIndeterminate().Grid(rowSpan: 2).VAlign(VerticalAlignment.Top) : null);
+        return SplitView(content: content).IsEnabled(!Busy) with { IsPaneOpen = false };
+    }
+
+    private SessionGuard UseProtectedQuery() => UseMemo(() => new SessionGuard(Runtime.Session, owner, lifetime.Token));
+    private PendingOperation UseIdempotentMutation()
+    {
+        var pending = UseRef<PendingOperation?>();
+        return pending.Current ??= new();
+    }
+
+    private void UseUnsavedGuard()
+    {
+        UseEffect(() =>
+        {
+            Runtime.Guard.Current = this;
+            Run(LoadAsync);
+            return () =>
+            {
+                if (Runtime.Guard.Current == this) Runtime.Guard.Current = null;
+                lifetime.Cancel();
+                operation.Clear();
+                OnUnmount();
+                lifetime.Dispose();
+            };
+        });
+    }
+
+    protected bool Allowed(Permission permission) => !owner.CancellationToken.IsCancellationRequested &&
+        RolePermissions.Allows(User.Role, permission);
+    protected Task<T> Send<T>(Permission permission, Func<IZendiator, CancellationToken, ValueTask<T>> request, CancellationToken ct) =>
+        guard.SendAsync(permission, token => request(Runtime.Bus, token), ct);
+    protected void EnsureActive(CancellationToken ct) => guard.EnsureActive(ct);
+    protected Guid Operation(object snapshot) => operation.For(snapshot);
+    private bool Active => !lifetime.IsCancellationRequested && !owner.CancellationToken.IsCancellationRequested;
+    protected void Changed() { if (Active) changed(); }
+    protected void Run(Func<CancellationToken, Task> action) => _ = RunAsync(action);
+
+    protected async Task RunAsync(Func<CancellationToken, Task> action)
+    {
+        if (!Active || Busy) return;
+        Busy = true;
+        Error = Status = "";
+        Changed();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, owner.CancellationToken);
+        try
+        {
+            EnsureActive(linked.Token);
+            await action(linked.Token);
+        }
+        catch (Exception ex) { if (Active) Error = ErrorMessage(ex); }
+        finally { Busy = false; Changed(); }
+    }
+
+    protected void Navigate(Func<CancellationToken, Task> action) => Run(async ct =>
+    {
+        if (!await ConfirmAsync(ct)) return;
+        EnsureActive(ct);
+        await action(ct);
+    });
+
+    protected void Close(Action action) => Navigate(_ => { action(); return Task.CompletedTask; });
+
+    async Task<bool> IWorkspaceGuard.CanLeaveAsync()
+    {
+        if (Busy) return false;
+        if (!Dirty && !HasNewPersonChanges) return true;
+        var accepted = false;
+        await RunAsync(async ct => accepted = await ConfirmAsync(ct));
+        return accepted && Active;
+    }
+
+    private async Task<bool> ConfirmAsync(CancellationToken ct)
+    {
+        if (!Dirty && !HasNewPersonChanges) return true;
+        var canSave = CanSave && !HasNewPersonChanges;
+        var decision = await Runtime.Interaction.ConfirmUnsavedAsync(canSave, ct);
+        EnsureActive(ct);
+        if (decision == UnsavedDecision.Discard) { Reset(); return true; }
+        if (!canSave || decision != UnsavedDecision.Save) return false;
+        await SaveAsync(ct);
+        EnsureActive(ct);
+        if (Dirty || Error.Length != 0) return false;
+        operation.Clear();
+        return true;
+    }
+
+    private void Reset()
+    {
+        Discard();
+        CancelNewPerson();
+        operation.Clear();
+        Status = Error = "";
+        Changed();
+    }
+
+    void IWorkspaceGuard.Save() => Save();
+    void IWorkspaceGuard.Escape() { if (Active && !Busy) Escape(); }
+    protected void Save()
+    {
+        if (CanSave && !HasNewPersonChanges) Run(async ct =>
+        {
+            await SaveAsync(ct);
+            EnsureActive(ct);
+            if (!Dirty && Error.Length == 0) operation.Clear();
+        });
+    }
+
+    private Element? Feedback() => Error.Length != 0
+        ? Label(Error).AutomationId("WorkspaceError").Foreground(Theme.SystemCritical).Margin(12, 8)
+        : Status.Length != 0 ? Badge(Status).AutomationId("WorkspaceStatus").Margin(12, 8) : null;
+
+    protected Element Split(Element main, string? title, Element? body, Action close, string saveLabel = "保存",
+        string? reason = null, Action<string>? setReason = null, Element? header = null, Element? footer = null)
+    {
+        showingPane = title is not null;
+        var overlay = width < 1024;
+        var content = Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto, GridSize.Star(), GridSize.Auto],
+            VStack(8, header, Label(title ?? "", 20, true)).Margin(16),
+            Btn("ClosePane", "閉じる", close).SubtleButton().ToolTip("Esc").Grid(column: 1).Margin(8),
+            ScrollViewer(body ?? Empty()).Grid(row: 1, columnSpan: 2).Padding(16, 4),
+            VStack(8, Feedback(), footer,
+                Dirty && reason is not null && setReason is not null ? Field("ChangeReason", "変更理由（必須）", reason, setReason) : null,
+                Dirty ? Toolbar(Badge("未保存", true),
+                    Btn("Save", saveLabel, Save, CanSave && !HasNewPersonChanges, true).ToolTip("Ctrl+S"),
+                    Btn("CancelEdit", "取消", Reset)) : null)
+                .Padding(16, 12).Grid(row: 2, columnSpan: 2));
+        var pane = Grid([GridSize.Px(8), GridSize.Star()], [GridSize.Star()], Grip(), content.Grid(column: 1));
+        var split = SplitView(showingPane ? pane : null, main).PaneBackground(Theme.SolidBackground)
+            .Set(view => view.PanePlacement = Microsoft.UI.Xaml.Controls.SplitViewPanePlacement.Right) with
+        {
+            IsPaneOpen = showingPane && !overlayDismissed,
+            DisplayMode = overlay ? Microsoft.UI.Xaml.Controls.SplitViewDisplayMode.Overlay : Microsoft.UI.Xaml.Controls.SplitViewDisplayMode.Inline,
+            OpenPaneLength = Math.Min(paneWidth, Math.Max(240, width - 88)),
+            OnPaneOpenChanged = open =>
+            {
+                if (open || !showingPane || !overlay || !Active) return;
+                overlayDismissed = true;
+                Changed();
+                Runtime.Window.DispatcherQueue.TryEnqueue(() => { overlayDismissed = false; Changed(); close(); });
+            }
+        };
+        return reducedMotion ? split : split.OpacityTransition(TimeSpan.FromMilliseconds(160));
+    }
+
+    private Element Grip() => Border(Border(null).Width(1).Background(Theme.DividerStroke)).Background(Theme.LayerFill)
+        .AutomationId("DetailSplitter").AutomationName("詳細の幅を調整").IsTabStop()
+        .OnPointerPressed((s, e) =>
+        {
+            var element = (UIElement)s;
+            if (element.CapturePointer(e.Pointer)) resizing = (e.GetCurrentPoint(null).Position.X, paneWidth);
+        })
+        .OnPointerMoved((_, e) =>
+        {
+            if (resizing is not { } start) return;
+            paneWidth = Math.Clamp(start.Width + start.X - e.GetCurrentPoint(null).Position.X, 440, 540);
+            Changed();
+        })
+        .OnPointerReleased((s, e) => { resizing = null; ((UIElement)s).ReleasePointerCapture(e.Pointer); })
+        .OnPointerCaptureLost((_, _) => resizing = null)
+        .OnKeyDown((_, e) =>
+        {
+            if (e.Key is not (VirtualKey.Left or VirtualKey.Right)) return;
+            e.Handled = true;
+            paneWidth = Math.Clamp(paneWidth + (e.Key == VirtualKey.Left ? 8 : -8), 440, 540);
+            Changed();
+        });
+
+    protected bool HasNewPersonChanges => inlineName is not null || inlineReading.Length != 0;
+    protected void CancelNewPerson() { inlineName = null; inlineReading = ""; inlineId = default; }
+
+    protected Element NewPerson(string initialName, Action<LookupHit> saved, Action cancel) =>
+        VStack(8, Field("InlineName", "氏名", inlineName ?? initialName, s => { inlineName = s; Changed(); }),
+            Field("InlineReading", "読み", inlineReading, s => { inlineReading = s; Changed(); }),
+            Toolbar(Btn("InlineRegister", "人物を登録して紐付ける", () => Run(async ct =>
+            {
+                if (inlineId == Guid.Empty) inlineId = Guid.NewGuid();
+                var input = new PersonInput(inlineName ?? initialName, inlineReading);
+                var command = new SavePerson(Operation((inlineId, input)), inlineId, 0, input);
+                var result = await Send(Permission.EditLedger, (bus, token) => bus.SendAsync(command, token), ct);
+                CancelNewPerson();
+                saved(new(result.Id, input.NameRaw, input.ReadingRaw ?? ""));
+            }), Allowed(Permission.EditLedger), true),
+            Btn("InlineCancel", "戻る", () => { CancelNewPerson(); cancel(); Changed(); })));
+}

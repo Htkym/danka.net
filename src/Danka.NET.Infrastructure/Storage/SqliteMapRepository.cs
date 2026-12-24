@@ -23,7 +23,7 @@ internal sealed class SqliteMapRepository(DankaDbContext db) : IMapRepository
 
     public async ValueTask<IReadOnlyList<MapDocument>> DocumentsAsync(Guid? siteId, CancellationToken token) =>
         await db.Set<MapDocument>().Where(value => value.Status == MapDocumentStatus.Active && (siteId == null || value.BurialSiteId == siteId))
-            .OrderBy(value => value.InternalNameRaw).ThenBy(value => value.Id).Take(100).ToArrayAsync(token).ConfigureAwait(false);
+            .OrderBy(value => value.InternalNameRaw).ThenBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
     public async ValueTask<MapDocument?> FindDocumentAsync(Guid id, CancellationToken token) => await db.Set<MapDocument>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
     public async ValueTask<MapRevision?> FindRevisionAsync(Guid id, CancellationToken token) => await db.Set<MapRevision>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
     public async ValueTask<IReadOnlyList<MapRevision>> RevisionsAsync(Guid documentId, CancellationToken token) =>

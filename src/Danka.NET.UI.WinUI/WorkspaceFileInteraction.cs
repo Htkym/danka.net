@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using Danka.NET.Application.Assets;
 using Danka.NET.Application.Common;
-using Danka.NET.Presentation;
 using Microsoft.Windows.Storage.Pickers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -11,7 +10,7 @@ using Windows.Storage.Streams;
 
 namespace Danka.NET.UI.WinUI;
 
-public sealed class WorkspaceFileInteraction(Func<IntPtr> getWindowHandle, WorkspaceInteraction interaction) : IWorkspaceFileInteraction
+public sealed class WorkspaceFileInteraction(Func<IntPtr> getWindowHandle, WorkspaceInteraction interaction)
 {
     public async ValueTask<bool> ConfirmVisitorBackgroundAsync(ReadOnlyMemory<byte> png, CancellationToken cancellationToken)
     {
@@ -34,6 +33,11 @@ public sealed class WorkspaceFileInteraction(Func<IntPtr> getWindowHandle, Works
         whole.Click += (_, _) => Fit(); actual.Click += (_, _) => scroll.ChangeView(null, null, 1);
         scroll.Loaded += (_, _) => Fit();
         var dialog = interaction.Dialog("来訪者用背景の全画像を確認", string.Empty);
+        dialog.IsPrimaryButtonEnabled = false;
+        actual.Click += (_, _) => dialog.IsPrimaryButtonEnabled = true;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(whole, "FitVisitorImage");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(actual, "ActualSizeVisitorImage");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(scroll, "VisitorImageScroll");
         dialog.Resources["ContentDialogMaxWidth"] = 760d;
         dialog.Content = new StackPanel { Spacing = 12, Children =
         {

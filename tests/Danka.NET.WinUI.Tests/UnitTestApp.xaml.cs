@@ -5,12 +5,12 @@ namespace Danka.NET.WinUI.Tests;
 
 public partial class UnitTestApp : Microsoft.UI.Xaml.Application
 {
-    public static UnitTestAppWindow TestWindow { get; private set; } = null!;
+    public static Window TestWindow { get; private set; } = null!;
     public UnitTestApp() => InitializeComponent();
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
-        TestWindow = new UnitTestAppWindow();
+        TestWindow = new Window();
         TestWindow.Activate();
         UITestMethodAttribute.DispatcherQueue = TestWindow.DispatcherQueue;
         Environment.SetEnvironmentVariable("TESTINGPLATFORM_TELEMETRY_OPTOUT", "1");

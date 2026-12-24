@@ -16,13 +16,14 @@ internal static partial class DankaUI
 
     private sealed class LookupBox : Component<LookupProps>
     {
+        private sealed record Matches(string Query, LookupKindTarget Target, LookupHit[] Hits);
         private const string Create = "＋ 新しい人物として登録して紐付ける";
         public override Element Render()
         {
             var runtime = UseContext(WorkspaceRuntime.Context);
             var lease = UseContext(WorkspaceRuntime.Lease);
             var (text, setText) = UseState("");
-            var (hits, setHits) = UseState(Array.Empty<LookupHit>());
+            var (matches, setMatches) = UseState<Matches?>(null);
             var (message, setMessage) = UseState("");
             UseEffect(() =>
             {
@@ -31,15 +32,15 @@ internal static partial class DankaUI
                 var target = Props.Target;
                 async Task SearchAsync()
                 {
-                    setHits([]);
+                    setMatches(null);
                     setMessage("");
                     if (string.IsNullOrWhiteSpace(text)) return;
                     try
                     {
                         var guard = new SessionGuard(runtime.Session, lease, ct);
-                        ct.ThrowIfCancellationRequested();
+                        await Task.Delay(150, ct);
                         var result = await guard.SendAsync(Permission.Read, token => FindAsync(runtime.Bus, target, text, token), ct);
-                        setHits(result);
+                        setMatches(new(text, target, result));
                         if (result.Length == 0) setMessage("該当する記録がありません");
                     }
                     catch (Exception error) { if (!ct.IsCancellationRequested) setMessage(ErrorMessage(error)); }
@@ -47,10 +48,11 @@ internal static partial class DankaUI
                 _ = SearchAsync();
                 return () => { pending.Cancel(); pending.Dispose(); };
             }, text, Props.Target);
-            var canCreate = Props.Create is not null && !string.IsNullOrWhiteSpace(text);
+            var current = matches?.Query == text && matches?.Target == Props.Target ? matches : null;
+            var canCreate = Props.Create is not null && current is not null;
             var items = UseMemo(() =>
             {
-                var suggestions = hits.Select(hit => Suggestion(Props.Id, hit)).ToList();
+                var suggestions = (current?.Hits ?? []).Select(hit => Suggestion(Props.Id, hit)).ToList();
                 if (canCreate)
                 {
                     var add = new Native.ListViewItem { Content = Create };
@@ -59,7 +61,7 @@ internal static partial class DankaUI
                     suggestions.Add(add);
                 }
                 return suggestions.ToArray();
-            }, hits, canCreate);
+            }, current, canCreate);
             var picker = AutoSuggestBox(text, setText).Header(Props.Label).AutomationName(Props.Label)
                 .AutomationId(Props.Id).OnMount(element =>
                 {
@@ -67,7 +69,8 @@ internal static partial class DankaUI
                     box.UpdateTextOnSelect = false;
                     box.QuerySubmitted += (_, args) =>
                     {
-                        if (args.ChosenSuggestion is not Native.ListViewItem item || lease.CancellationToken.IsCancellationRequested) return;
+                        if (args.ChosenSuggestion is not Native.ListViewItem item || lease.CancellationToken.IsCancellationRequested ||
+                            box.ItemsSource is not Native.ListViewItem[] visible || !visible.Contains(item)) return;
                         if (item.Tag is LookupHit hit) Props.Selected(hit);
                         else Props.Create?.Invoke(box.Text);
                         setText("");

@@ -49,9 +49,10 @@ public sealed class ReactorTests
     {
         var selected = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         var rows = Enumerable.Range(1, 500).ToArray();
-        window.Mount(_ => DankaUI.Table("Sites", rows, n => n.ToString(), n => selected.TrySetResult(n),
-            ("区画", 160, n => n), ("備考", 200, n => n.ToString())).Width(280));
+        window.Mount(_ => DankaUI.RecordTable("Sites", rows, n => n.ToString(), n => selected.TrySetResult(n),
+            n => TextBlock(n.ToString()), ("区画", 160, n => n), ("備考", 200, n => n.ToString())).Width(280));
         await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-2");
+        await FindAsync<Microsoft.UI.Xaml.Controls.TextBlock>(window, "Sites-2-Expand");
         var scroll = await FindAsync<Microsoft.UI.Xaml.Controls.ScrollViewer>(window, "Sites");
         scroll.UpdateLayout();
         Assert.IsGreaterThan(0d, scroll.ScrollableWidth);
@@ -62,6 +63,8 @@ public sealed class ReactorTests
         await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-Sort-区画", control => AutomationProperties.GetName(control).EndsWith('↑'));
         sortProvider.Invoke();
         var cell = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-499");
+        var toggle = await FindAsync<Microsoft.UI.Xaml.Controls.TextBlock>(window, "Sites-499-Expand");
+        Assert.IsTrue(AutomationProperties.GetName(toggle).StartsWith("499", StringComparison.Ordinal));
         ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(cell).GetPattern(PatternInterface.Invoke)).Invoke();
         Assert.AreEqual(499, await selected.Task.WaitAsync(TimeSpan.FromSeconds(5)));
     });

@@ -219,6 +219,14 @@ function Test-Roster {
     Invoke-DankaUI focus HouseholdName | Out-Null
     Send-Keys 'esc'
     Wait-Closed HouseholdName
+    $row = Find-Control '^HouseholdsGrid-[0-9a-f]{32}$'
+    Invoke-DankaUI focus $row | Out-Null
+    Send-Keys 'ctrl+enter'
+    Wait-Control '家族　架空山田太郎 本人'
+    $member = Find-Control '^Row[0-9a-f]{32}Member'
+    Test-UiPage 'expanded-household' @($row,$member) @('HouseholdName')
+    Invoke-DankaUI click "$row-Expand" | Out-Null
+    Wait-Closed $member
     Invoke-Control RosterView1
     Wait-Control 'PeopleGrid-Sort-氏名'
     Test-UiPage 'people' @('RosterSearch','NewPerson')
@@ -234,8 +242,21 @@ function Test-Memorial {
     Set-Field DharmaName '架空院釋明信'
     Select-Relation DeceasedHousehold '架空山田家'
     Test-UiPage 'register' @('DeathDateDetails','Save') @('DeathDateDay','ChangeReason')
+    Invoke-DankaUI focus TextBox --root DeceasedRelated | Out-Null
+    Invoke-DankaUI send-keys '架空親族花子' --via send-input --verbatim | Out-Null
+    Wait-Control DeceasedRelated-Create
+    Send-Keys 'down enter'
+    Wait-Enabled InlineName
+    if ((Get-Field InlineName) -cne '架空親族花子') { throw 'Wrong inline name.' }
+    Test-UiPage 'inline-person' @('InlineReading','InlineRegister','InlineCancel')
+    Set-Field InlineReading 'かくうしんぞくはなこ'
+    Invoke-Control InlineRegister
+    Wait-Closed InlineName
+    $relation = Find-Control '^DeceasedPerson[0-9a-f]{32}Relation$'
+    Set-Field $relation '姪'
     Invoke-Control Save
     Wait-Closed Save
+    if ((Get-Field $relation) -cne '姪') { throw 'Inline relationship was lost.' }
     Invoke-Control MemorialSections2
     Invoke-Control NewMemorialRule
     Wait-Control RuleCode

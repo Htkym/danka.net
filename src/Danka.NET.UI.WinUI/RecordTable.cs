@@ -1,6 +1,10 @@
 using Microsoft.UI.Reactor.Data;
 using Microsoft.UI.Reactor.Animation;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Input;
+using Windows.System;
+using Native = Microsoft.UI.Xaml.Controls;
 using Advanced = Microsoft.UI.Reactor.Advanced.Factories;
 
 namespace Danka.NET.UI.WinUI;
@@ -53,8 +57,13 @@ internal static partial class DankaUI
                     }
                     var text = cell.Value?.ToString() ?? "";
                     if (cell.Column.Name == columns[0].Name)
-                        return Btn(Props.Id + "-" + cell.Key.Value, text.Length == 0 ? "詳細" : text, () => Props.Open(cell.Row))
+                    {
+                        var id = Props.Id + "-" + cell.Key.Value;
+                        var open = Btn(id, text.Length == 0 ? "詳細" : text, () => Props.Open(cell.Row))
                             .SubtleButton().Padding(4, 0).ToolTip(text);
+                        return Props.Expanded is null ? open : open.OnMount(button =>
+                            button.Loaded += (_, _) => EnableDisclosure(button, id, text));
+                    }
                     return TextBlock(text).FontSize(14).TextTrimming(TextTrimming.CharacterEllipsis)
                         .ToolTip(text).Set(block => Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(block, Microsoft.UI.Xaml.FontNumeralAlignment.Tabular));
                 },
@@ -70,6 +79,33 @@ internal static partial class DankaUI
                 VerticalScrollMode = Microsoft.UI.Xaml.Controls.ScrollMode.Disabled,
                 VerticalScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Disabled
             };
+        }
+    }
+
+    private static void EnableDisclosure(FrameworkElement button, string id, string title)
+    {
+        if (button.Parent is not Native.Grid row || row.Children[0] is not Native.TextBlock toggle ||
+            Reconciler.GetElementTag(toggle)?.Modifiers?.OnTapped is null) return;
+        AutomationProperties.SetAutomationId(toggle, id + "-Expand");
+        AutomationProperties.SetName(toggle, title + " の関連記録を展開・折りたたみ");
+        AutomationProperties.SetAcceleratorKey(button, "Ctrl+Enter");
+        toggle.PointerPressed -= StopRowSelection;
+        toggle.PointerPressed += StopRowSelection;
+        button.PreviewKeyDown -= ToggleOnEnter;
+        button.PreviewKeyDown += ToggleOnEnter;
+    }
+
+    private static void StopRowSelection(object sender, PointerRoutedEventArgs args) => args.Handled = true;
+
+    private static void ToggleOnEnter(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key != VirtualKey.Enter || !Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
+        if (sender is FrameworkElement { Parent: Native.Grid row } && row.Children[0] is Native.TextBlock toggle &&
+            Reconciler.GetElementTag(toggle)?.Modifiers?.OnTapped is { } expand)
+        {
+            args.Handled = true;
+            expand(toggle, new TappedRoutedEventArgs());
         }
     }
 

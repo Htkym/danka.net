@@ -163,10 +163,11 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
             finally { ClearSecrets(); }
             return;
         }
+        var skipWasVisible = runtime.Preferences.SkipSignIn;
         if (mode == Mode.Recovery)
         {
             await AcknowledgeAsync();
-            if (mode == Mode.Login && runtime.Preferences.SkipSignIn) await AutoLoginAsync();
+            if (mode == Mode.Login && skipWasVisible) await AutoLoginAsync();
             return;
         }
         if (string.IsNullOrWhiteSpace(directory)) throw new UseCaseException("VALIDATION_FAILED", "保存先フォルダーを選択してください。");
@@ -204,7 +205,7 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
         if (!runtime.Preferences.RememberWorkspace(directory))
             error = "前回の保存先を記録できません。次回はこのフォルダーを選び直してください。";
         await AcknowledgeAsync();
-        if (mode == Mode.Login && runtime.Preferences.SkipSignIn) await AutoLoginAsync();
+        if (mode == Mode.Login && skipWasVisible) await AutoLoginAsync();
     }
 
     private async Task AutoLoginAsync()

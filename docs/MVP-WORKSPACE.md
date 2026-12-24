@@ -4,10 +4,10 @@
 
 `workspace.lock`を排他的に開き、WorkspaceHandleが終了まで所有する。二つ目のopenは拒否する。世代フォルダー内にdataset.db、keyring.json、generation.json、assetsを置く。暗号化DBに管理者、寺院設定、保護設定、案内様式設定、作成監査を保存し、DBの検査を終えた後だけworkspace.jsonのpointerを新規確定する。鍵と回復コードの平文をファイルやログに出さない。回復コードは作成結果から一度利用者へ提示する。
 
-初期化に失敗した途中世代は自動的に開かず、その場で自動削除・再初期化もしない。利用者の既存ファイルを消すcleanupは行わない。復旧による既存世代の差替えはまだ未実装で、workspace.jsonに既存値がある時の切替をこの初期化処理で代用しない。
+初期化に失敗した途中世代を自動で開いたり、削除して作り直したりしない。既存の保存先を復旧する場合は、認証ハブの「バックアップから復旧」を使う。管理者の再認証、別世代での検査、復旧ジャーナルの確定を経てから保存先を切り替える。詳細は[復旧の契約](MVP-ARCHIVE-CONTRACT.md)を参照。
 
 再読込はpointerと世代/鍵束のID・版・暗号方式、現在Windows利用者の鍵包装、DB内DatasetId、schema version、全schema、integrity_check、FK、有効な管理者、必須設定を検査する。schemaはアプリの信頼済みモデルからデータなしのmemory DBで生成した表・索引定義と比較する。取込んだDDLやSQLを実行しない。未対応DBの自動migrationは行わない。
 
 LocalWorkspaceManagerが開始済みのDB取引・認証・素材I/Oを追跡し、新しい処理を停止して全処理の終了を待った後にWorkspaceHandleの鍵とファイルlockを破棄する。標準DIの同じsingletonを各Applicationポートから使い、重複したDisposeでも同じ終了Taskを待つ。画面のActivationScopeが取消を要求し、managerは実際の終了まで所有資源を維持する。保存先を変える際はアプリを終了して開き直す。
 
-2026-09-20に、DB保護設定と鍵束のRecoveryKeyIdの一致、構造不正な鍵束の安全なエラーへの変換、sqlite_の正確な接頭辞によるschema検査を追加した。bootstrapと寿命の対象10件、Zendiatorの作成→ログイン→世帯保存→検索1件を確認した。作成・開く・ログイン・世帯保存/削除/検索の入口をZendiatorへ接続し、WinUI構成ルートへDI登録した。画面の入力フォームと全体import/exportは後続であり、UI受入を成功扱いにはしない。
+2026-09-20に、DB保護設定と鍵束のRecoveryKeyIdの一致、構造不正な鍵束の安全なエラーへの変換、sqlite_の正確な接頭辞によるschema検査を追加した。bootstrapと寿命の対象10件、Zendiatorの作成→ログイン→世帯保存→検索1件を確認した。作成・開く・ログイン・世帯保存/削除/検索の入口をZendiatorへ接続し、WinUI構成ルートへDI登録した。この時点の検証に画面の通し操作と可搬形式の往復は含まれない。現在の操作は [動作確認手順](V0.1-OPERATION-CHECK.md) を参照。

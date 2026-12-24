@@ -1,4 +1,6 @@
-# 性能比較の記録
+# 旧 UI の性能比較記録
+
+以下は旧実装の測定結果です。現在の Reactor 画面の性能評価には使えません。測定時のプログラムと実行条件は移行前のコミット `b9e9b69` にあります。
 
 2026-09-19。Intel Core Ultra 7 258V / Windows 10.0.26200 / .NET 10.0.8 / x64で計測した。SDKは10.0.300、TieredCompilationは0。測定前に2回ウォームアップし、実装順を回転して7回測定した。全件の出力件数と合計値は一致し、終了コードは0だった。
 
@@ -37,7 +39,6 @@ freshはJITをウォームアップした後の新しいdriverであり、プロ
 
 ## 再現と証拠
 
-- [ハーネスと条件](../benchmarks/Zen.MVVM.Comparison/README.md)
 - [全測定値](benchmarks/2026-09-19/final/runtime.csv)、[中央値と最小・最大](benchmarks/2026-09-19/final/summary.md)
 - [生成器の全測定値](benchmarks/2026-09-19/final/generators.json)
 - [環境](benchmarks/2026-09-19/final/environment.json)、[CPU](benchmarks/2026-09-19/final/cpu.json)、[コマンド・時刻・終了コード](benchmarks/2026-09-19/final/execution.json)

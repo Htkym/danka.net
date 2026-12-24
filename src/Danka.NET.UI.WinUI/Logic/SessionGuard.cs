@@ -37,9 +37,9 @@ internal sealed class PendingOperation
     private object? input;
     private Guid id;
 
-    public Guid For(object snapshot)
+    public Guid For<T>(T snapshot, Func<T, T, bool>? matches = null) where T : notnull
     {
-        if (!Equals(input, snapshot))
+        if (input is not T prior || !(matches?.Invoke(prior, snapshot) ?? EqualityComparer<T>.Default.Equals(prior, snapshot)))
         {
             input = snapshot;
             id = Guid.NewGuid();

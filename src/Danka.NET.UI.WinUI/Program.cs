@@ -32,7 +32,7 @@ internal static class Program
             Backdrop = BackdropChoice.Of(BackdropKind.Mica),
             Icon = WindowIcon.FromPath(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico")),
             ExtendsContentIntoTitleBar = true
-        });
+        }, host => host.Reconciler.Pool.Enabled = false);
     }
 }
 
@@ -46,6 +46,7 @@ internal sealed class WorkspaceRuntime : IAsyncDisposable
         .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     private readonly AsyncServiceScope scope;
     private readonly CancellationTokenSource shutdown = new();
+    private readonly SemaphoreSlim backupRefresh = new(0, 1);
     private Task? backup;
     public Window Window { get; }
     public IZendiator Bus { get; }
@@ -89,6 +90,11 @@ internal sealed class WorkspaceRuntime : IAsyncDisposable
 
     public void StartBackups() => backup ??= MonitorAsync(shutdown.Token);
 
+    public void RefreshBackup()
+    {
+        if (backupRefresh.CurrentCount == 0) backupRefresh.Release();
+    }
+
     private async Task MonitorAsync(CancellationToken token)
     {
         await using var background = services.CreateAsyncScope();
@@ -110,7 +116,7 @@ internal sealed class WorkspaceRuntime : IAsyncDisposable
                 }
                 var closed = result.State == AutomaticBackupState.WorkspaceClosed;
                 if (!closed) trigger = MaintenanceTrigger.Scheduled;
-                await Task.Delay(closed ? TimeSpan.FromSeconds(2) : TimeSpan.FromMinutes(1), token);
+                await backupRefresh.WaitAsync(closed ? TimeSpan.FromSeconds(2) : TimeSpan.FromMinutes(1), token);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -120,6 +126,7 @@ internal sealed class WorkspaceRuntime : IAsyncDisposable
     {
         shutdown.Cancel();
         if (backup is not null) await backup;
+        backupRefresh.Dispose();
         shutdown.Dispose();
         await scope.DisposeAsync();
         await services.DisposeAsync();
@@ -143,7 +150,6 @@ internal sealed class WorkspaceRoot : Component
         });
         UseEffect(() =>
         {
-            window.Host.Reconciler.Pool.Enabled = false;
             var root = window.NativeWindow.Content;
             runtime.StartBackups();
             void Activity(object sender, object args) => runtime.Session.RecordActivity();

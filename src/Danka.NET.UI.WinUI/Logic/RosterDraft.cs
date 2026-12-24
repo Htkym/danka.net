@@ -13,7 +13,8 @@ internal abstract record RosterDraft(Guid Id, long Revision, bool Deleted)
             this with { Value = Value with { Households = [.. Value.Households, new(Guid.NewGuid(), householdId)] } };
     }
 
-    public bool ChangedFrom(RosterDraft? original) => (this, original) switch
+    public bool ChangedFrom(RosterDraft? original) => original is null || Id != original.Id || Revision != original.Revision ||
+        Deleted != original.Deleted || (this, original) switch
     {
         (Member a, Member b) => a.Value.Input != b.Value.Input || a.Birth != b.Birth ||
             !a.Value.Aliases.SequenceEqual(b.Value.Aliases) || !a.Value.Households.SequenceEqual(b.Value.Households),

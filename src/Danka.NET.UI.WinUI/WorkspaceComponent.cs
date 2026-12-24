@@ -15,6 +15,7 @@ internal abstract class WorkspaceComponent : Component, IWorkspaceGuard
     private Action changed = null!;
     private double width, paneWidth = 468;
     private bool reducedMotion;
+    protected string? ContrastScheme { get; private set; }
     protected bool Narrow => width < 1024;
     private bool showingPane;
     private (double X, double Width)? resizing;
@@ -43,6 +44,7 @@ internal abstract class WorkspaceComponent : Component, IWorkspaceGuard
         changed = () => update(n => n + 1);
         width = UseWindowSize().Width;
         reducedMotion = UseReducedMotion();
+        ContrastScheme = UseHighContrastScheme();
         owner = UseContext(WorkspaceRuntime.Lease);
         guard = UseProtectedQuery();
         operation = UseIdempotentMutation();
@@ -84,7 +86,8 @@ internal abstract class WorkspaceComponent : Component, IWorkspaceGuard
     protected Task<T> Send<T>(Permission permission, Func<IZendiator, CancellationToken, ValueTask<T>> request, CancellationToken ct) =>
         guard.SendAsync(permission, token => request(Runtime.Bus, token), ct);
     protected void EnsureActive(CancellationToken ct) => guard.EnsureActive(ct);
-    protected Guid Operation(object snapshot) => operation.For(snapshot);
+    protected Guid Operation<T>(T snapshot, Func<T, T, bool>? matches = null) where T : notnull =>
+        operation.For(snapshot, matches);
     private bool Active => !lifetime.IsCancellationRequested && !owner.CancellationToken.IsCancellationRequested;
     protected void Changed() { if (Active) changed(); }
     protected void Run(Func<CancellationToken, Task> action) => _ = RunAsync(action);
@@ -113,6 +116,8 @@ internal abstract class WorkspaceComponent : Component, IWorkspaceGuard
     });
 
     protected void Close(Action action) => Navigate(_ => { action(); return Task.CompletedTask; });
+
+    bool IWorkspaceGuard.HasUnsavedInput => Dirty || HasNewPersonChanges;
 
     async Task<bool> IWorkspaceGuard.CanLeaveAsync()
     {

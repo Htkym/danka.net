@@ -232,7 +232,7 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
         overview = overview! with { Configuration = saved };
         Discard();
         Status = "自動バックアップと自動ロックの設定を保存しました。";
-        Runtime.RefreshSettings();
+        Runtime.RefreshBackup();
         await UpdateHistoryAsync(ct);
     }
 

@@ -24,7 +24,7 @@ internal static partial class DankaUI
     }
 
     public static TextBoxElement Field(string id, string label, string? value, Action<string> change, bool enabled = true) =>
-        TextBox(value ?? "", text => { if (text != (value ?? "")) change(text); }, header: label)
+        TextBox(value ?? "", change, header: label)
             .AutomationId(id).AutomationName(label).IsEnabled(enabled).WithKey(id);
 
     public static PasswordBoxElement Secret(string id, string label, string value, Action<string> change, bool enabled = true) =>

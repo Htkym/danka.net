@@ -278,6 +278,28 @@ function Test-Memorial {
 }
 
 
+function Test-BurialRecord($Kind,$Lookup,$Target,$DateField,$Date,$NoteField) {
+    $new = if ($Kind -eq 'Right') { 'NewBurialRight' } else { 'NewInterment' }
+    Invoke-Control $new
+    Wait-Enabled $Lookup
+    Select-Relation $Lookup $Target
+    Set-Field $DateField $Date
+    Test-UiPage "create-$Kind" @($NoteField,$DateField,'Save') @('ChangeReason')
+    Invoke-Control Save
+    Wait-Closed Save
+    $actions = Find-Control "^Actions$Kind-"
+    Invoke-Control $actions
+    Invoke-Control ($actions -replace '^Actions','Correct')
+    Wait-Control ChangeReason
+    if ((Get-Field $DateField) -cne $Date) { throw "Original date missing in $Kind" }
+    Set-Field $NoteField '架空台帳の備考を訂正'
+    Set-Field ChangeReason '原記載を照合'
+    Test-UiPage "correct-$Kind" @($NoteField,$DateField,'ChangeReason','Save')
+    Invoke-Control Save
+    Wait-Closed Save
+    if ((Find-Control "^Actions$Kind-") -eq $actions) { throw "No correction recorded for $Kind" }
+}
+
 function Test-Burial {
     Invoke-Control NavBurial
     Invoke-Control BurialNewSite
@@ -299,6 +321,8 @@ function Test-Burial {
     Invoke-Control Save
     Wait-Closed Save
     Test-UiPage 'burial' @('BurialSite','BurialSurface1','BurialSurface2','BurialCode','NewBurialRight','NewInterment')
+    Test-BurialRecord Right RightHousehold '架空山田家' KnownSince '2021年' RightContactNote
+    Test-BurialRecord Interment IntermentDeceased '架空山田太郎' IntermentDate '2025年' IntermentNote
     Invoke-Control BurialSurface1
     Invoke-Control MapNewDocument
     Wait-Control MapName

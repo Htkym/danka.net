@@ -100,15 +100,17 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
     private void Update(Draft next)
     {
         if (next.Id != current?.Id || pending != Pending.Edit) return;
-        current = (next, original) switch
-        {
-            (RegisterDraft a, RegisterDraft b) when a.Matches(b) => b,
-            (RuleDraft a, RuleDraft b) when a.Matches(b) => b,
-            _ => next
-        };
+        current = original is not null && SameDraft(next, original) ? original : next;
         if (current == original) reason = "";
         Changed();
     }
+
+    private static bool SameDraft(Draft first, Draft second) => first.Revision == second.Revision && (first, second) switch
+    {
+        (RegisterDraft a, RegisterDraft b) => a.Matches(b),
+        (RuleDraft a, RuleDraft b) => a.Matches(b),
+        _ => false
+    };
 
     private void Prepare(Pending action)
     {
@@ -146,7 +148,8 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
         }
 
         CheckSelection();
-        var operation = Operation((draft, action, why));
+        var operation = Operation((draft, action, why), static (a, b) =>
+            a.action == b.action && a.why == b.why && SameDraft(a.draft, b.draft));
         if (draft is RegisterDraft deceased)
         {
             var result = await SaveDeceasedAsync(deceased, action, why, operation, ct);

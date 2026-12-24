@@ -28,7 +28,7 @@ internal sealed partial class BurialWorkspace
     private Element MapSurface()
     {
         var asset = MapLayer?.AssetId;
-        var redraw = (mapSource, mapContent, mapHistory.Current, mapSelection, mapCamera, mapLayer, mapGuide, mapTab == 3, MapEditable);
+        var redraw = (mapSource, mapContent, mapHistory.Current, mapSelection, mapCamera, mapLayer, mapGuide, mapTab == 3, MapEditable, ContrastScheme);
         var canvas = Win2DCanvas(onDraw: DrawMap, onCreateResources: control => CreateMapResourcesAsync(control, asset), redrawKey: redraw)
             .WithKey($"map-{mapSource?.Version.Id:N}-{asset:N}")
             .AutomationId("BurialMapWin2DCanvas")

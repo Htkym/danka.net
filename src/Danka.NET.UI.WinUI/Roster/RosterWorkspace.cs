@@ -128,18 +128,19 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
     {
         if (current is not { } draft || !CanSave) return;
         var why = draft.Revision == 0 ? null : reason;
-        var operation = Operation((draft, why, deleting));
+        var operation = Operation((draft, why, deleting), static (a, b) =>
+            a.deleting == b.deleting && a.why == b.why && !a.draft.ChangedFrom(b.draft));
         var back = parent;
         if (deleting && !await Runtime.Interaction.ConfirmAsync(draft.Deleted ? "復元しますか。" : "ごみ箱に移しますか。",
-            $"{Title(draft)}　{reason}", ct)) return;
+            $"{Title(draft)}　{why}", ct)) return;
         EnsureActive(ct);
         switch (draft)
         {
             case Family h when deleting:
-                await Send(Permission.DeleteOrRestore, (b, t) => b.SendAsync(new SetHouseholdDeleted(operation, h.Id, h.Revision, !h.Deleted, reason), t), ct);
+                await Send(Permission.DeleteOrRestore, (b, t) => b.SendAsync(new SetHouseholdDeleted(operation, h.Id, h.Revision, !h.Deleted, why!), t), ct);
                 break;
             case Member p when deleting:
-                await Send(Permission.DeleteOrRestore, (b, t) => b.SendAsync(new SetPersonDeleted(operation, p.Id, p.Revision, !p.Deleted, reason), t), ct);
+                await Send(Permission.DeleteOrRestore, (b, t) => b.SendAsync(new SetPersonDeleted(operation, p.Id, p.Revision, !p.Deleted, why!), t), ct);
                 break;
             case Family h:
                 await Send(Permission.EditLedger, (b, t) => b.SendAsync(new SaveHousehold(operation, h.Id, h.Revision, h.Value.Input, why), t), ct);

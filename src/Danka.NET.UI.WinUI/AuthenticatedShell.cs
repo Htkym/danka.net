@@ -10,6 +10,7 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
     private string temple = "";
     private Area area;
     private bool switching;
+    private int preferenceFailures;
     private Action refresh = null!;
     private int version;
 
@@ -64,9 +65,9 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
                 Label("管理者", 16, true),
                 Check("SkipSignIn", "ログインを省略する", runtime.Preferences.SkipSignIn, ToggleSkip),
                 Label("共用PCでは使用禁止。次回から管理者として自動ログインします。", 12).MaxWidth(256))))
-                .AutomationId("Account").AutomationName("利用者とログイン設定")
+                .AutomationId("Account").AutomationName("利用者とログイン設定").WithKey($"Account-{preferenceFailures}")
             : (Element)Label($"{Props.User.DisplayName} ・ {DisplayText.Of(Props.User.Role)}").VAlign(VerticalAlignment.Center);
-        var title = TitleBar("Danka.NET").Subtitle(temple).AutoRefreshDragRegions()
+        var title = TitleBar(temple.Length == 0 ? "Danka.NET" : $"Danka.NET　{temple}").AutoRefreshDragRegions()
             .Content(HStack(16, Badge(runtime.Lifecycle.IsDemo ? "試用台帳" : "保存先").ToolTip(path).AutomationName(path),
                 width >= 1160 ? TextBlock(path).MaxWidth(172).TextTrimming(TextTrimming.CharacterEllipsis)
                     .ToolTip(path).VAlign(VerticalAlignment.Center) : null,
@@ -81,13 +82,15 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
         Element Destination(Area target, string name, string shortName, string glyph)
         {
             var icon = Icon(FontIcon(glyph, fontSize: 16)).VAlign(VerticalAlignment.Center);
-            var button = Button(wide ? HStack(12, icon, Label(name, 14, area == target)) :
-                    VStack(4, icon.Center(), Label(shortName, 12, area == target).Center()), () => _ = SwitchAsync(target))
+            var destination = wide ? HStack(12, icon, Label(name, 14, area == target)) :
+                VStack(4, icon.Center(), Label(shortName, 12, area == target).Center());
+            var button = Button(destination, () => _ = SwitchAsync(target))
                 .SubtleButton()
                 .Padding(12, 12)
                 .HAlign(HorizontalAlignment.Stretch).HorizontalContentAlignment(wide ? HorizontalAlignment.Left : HorizontalAlignment.Center)
                 .AutomationId("Nav" + target).AutomationName(name).ToolTip(name);
-            return area == target ? button.Background(Theme.SubtleFill).Foreground(Theme.AccentText) : button;
+            return area == target ? button.Background(Theme.SubtleFill).Foreground(Theme.AccentText)
+                .AutomationName(name + "（選択中）").BorderThickness(4, 0, 0, 0).BorderBrush(Theme.AccentText) : button;
         }
     }
 
@@ -111,15 +114,36 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
 
     private async Task LockAsync()
     {
-        if ((runtime.Guard.Current?.Busy == true || await runtime.Guard.CanLeaveAsync()) &&
-            !Props.CancellationToken.IsCancellationRequested) runtime.Session.Lock();
+        var token = Props.CancellationToken;
+        try
+        {
+            if (await runtime.Guard.CanLockAsync(() => runtime.Interaction.ConfirmAsync("処理中にロックしますか。",
+                "未保存の入力を破棄します。保存処理の結果は、再ログイン後に確認してください。", token).AsTask())
+                && !token.IsCancellationRequested) runtime.Session.Lock();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
     private void ToggleSkip(bool value)
     {
-        if (!Props.CancellationToken.IsCancellationRequested && Props.User.Role == UserRole.Administrator)
-            runtime.Preferences.SkipSignIn = value;
+        if (Props.CancellationToken.IsCancellationRequested || Props.User.Role != UserRole.Administrator) return;
+        if (!runtime.Preferences.TrySetSkipSignIn(value))
+        {
+            preferenceFailures++;
+            _ = ReportPreferenceFailureAsync();
+        }
         refresh();
+    }
+
+    private async Task ReportPreferenceFailureAsync()
+    {
+        var state = runtime.Preferences.SkipSignIn ? "有効" : "無効";
+        try
+        {
+            await runtime.Interaction.NotifyAsync("ログインの設定を保存できません",
+                $"ログインの省略は{state}なままです。アプリの設定ファイルに書き込めるか確認してください。", Props.CancellationToken);
+        }
+        catch (OperationCanceledException) when (Props.CancellationToken.IsCancellationRequested) { }
     }
 
     private void FetchSettings() => _ = ReadAsync();

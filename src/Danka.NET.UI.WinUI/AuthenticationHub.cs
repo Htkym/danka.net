@@ -70,7 +70,11 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
             Btn("HubPrimary", submit, Save, !Busy, true).HAlign(HorizontalAlignment.Stretch),
             runtime.Preferences.SkipSignIn ? VStack(8,
                 Label("ログイン省略が有効です。誰でも管理者として開けます。共用PCや実データでは使用しないでください。", 12),
-                Btn("DisableSkipSignIn", "ログイン省略をオフにする", () => { runtime.Preferences.SkipSignIn = false; refresh(); })) : null,
+                Btn("DisableSkipSignIn", "ログイン省略をオフにする", () =>
+                {
+                    error = runtime.Preferences.TrySetSkipSignIn(false) ? "" : "設定を保存できません。ログインの省略は有効なままです。";
+                    refresh();
+                })) : null,
             mode == Mode.Login && runtime.Preferences.SkipSignIn ?
                 Btn("Resume", "ログインを省略して再開", () => Run(AutoLoginAsync)) : null,
             mode is Mode.Open or Mode.Recent ? Toolbar(
@@ -196,7 +200,8 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
         }
         finally { ClearSecrets(); }
         mode = pendingCode is null ? Mode.Login : Mode.Recovery;
-        runtime.Preferences.LastWorkspaceDirectory = directory;
+        if (!runtime.Preferences.RememberWorkspace(directory))
+            error = "前回の保存先を記録できません。次回はこのフォルダーを選び直してください。";
         await AcknowledgeAsync();
         if (mode == Mode.Login && runtime.Preferences.SkipSignIn) await AutoLoginAsync();
     }

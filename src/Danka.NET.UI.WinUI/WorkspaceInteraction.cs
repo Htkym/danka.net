@@ -48,6 +48,13 @@ public sealed class WorkspaceInteraction(Func<XamlRoot?> getRoot, Func<IntPtr> g
         }, cancellationToken);
     }
 
+    public async ValueTask NotifyAsync(string title, string message, CancellationToken cancellationToken)
+    {
+        var dialog = Dialog(title, message);
+        dialog.CloseButtonText = "閉じる";
+        await ShowAsync(dialog, static result => result, cancellationToken);
+    }
+
     public async ValueTask<bool> ConfirmAsync(string title, string message, CancellationToken cancellationToken)
     {
         var dialog = Dialog(title, message);

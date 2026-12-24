@@ -250,8 +250,8 @@ internal sealed partial class BurialWorkspace
         var w = Math.Min(80, mapContent.CanvasWidth);
         var h = Math.Min(48, mapContent.CanvasHeight);
         var center = mapCamera.World(mapSize / 2);
-        var x = Math.Clamp(center.X - w / 2, 0, mapContent.CanvasWidth - w);
-        var y = Math.Clamp(center.Y - h / 2, 0, mapContent.CanvasHeight - h);
+        var x = Math.Clamp(Math.Round(center.X - w / 2, 3), 0, mapContent.CanvasWidth - w);
+        var y = Math.Clamp(Math.Round(center.Y - h / 2, 3), 0, mapContent.CanvasHeight - h);
         var shape = new MapShapeDraft(Guid.NewGuid(), new(x, y, w, h), null, null, mapHistory.Current.Count);
         mapHistory.Apply(mapHistory.Current.Append(shape));
         SelectMapShape(shape.ShapeId);

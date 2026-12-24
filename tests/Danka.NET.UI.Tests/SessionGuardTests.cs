@@ -56,10 +56,24 @@ public sealed class SessionGuardTests
         Assert.False(await close);
     }
 
+    [Fact]
+    public async Task AManualLockConfirmsBusyDraftsAndDoesNotLockAReplacementEditor()
+    {
+        var editor = new Editor { Busy = true, HasUnsavedInput = true };
+        var coordinator = new UnsavedChangesCoordinator { Current = editor };
+        Assert.False(await coordinator.CanLockAsync(() => Task.FromResult(false)));
+        var locking = coordinator.CanLockAsync(() => editor.Choice.Task);
+        coordinator.Current = new Editor { Busy = true };
+        editor.Choice.SetResult(true);
+        Assert.False(await locking);
+        Assert.True(await coordinator.CanLockAsync(() => throw new NotSupportedException()));
+    }
+
     private sealed class Editor : IWorkspaceGuard
     {
         public TaskCompletionSource<bool> Choice { get; } = new();
-        public bool Busy => false;
+        public bool Busy { get; init; }
+        public bool HasUnsavedInput { get; init; }
         public Task<bool> CanLeaveAsync() => Choice.Task;
         public void Save() => throw new NotSupportedException();
         public void Escape() => throw new NotSupportedException();

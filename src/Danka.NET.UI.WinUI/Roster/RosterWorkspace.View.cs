@@ -19,16 +19,19 @@ internal sealed partial class RosterWorkspace
             Empty("名簿を開けませんでした。", Btn("RetryRoster", "再試行", () => Run(LoadAsync)));
         var member = filter.People;
         var toolbar = Toolbar(
+            Switcher("RosterView", ["世帯ツリー", "全人物"], member ? 1 : 0,
+                i => Navigate(async ct => { await ReadListAsync(new(People: i == 1), ct); Select(null); })),
             Search("RosterSearch", filter.Text, text => FilterBy(filter with { Text = text }), member ? "氏名・読み・別名" : "世帯名・読み"),
             !member ? Lookup("DistrictFilter", "地区", LookupKind.District, filter.District,
-                id => FilterBy(filter with { District = id }), true).Width(128) : null,
+                id => FilterBy(filter with { District = id }), true).Width(132) : null,
             !member ? Lookup("CategoryFilter", "区分", LookupKind.HouseholdCategory, filter.Category,
-                id => FilterBy(filter with { Category = id }), true).Width(128) : null,
+                id => FilterBy(filter with { Category = id }), true).Width(132) : null,
             Allowed(Permission.DeleteOrRestore) ? ToggleButton("ごみ箱", filter.Trash,
                 trash => Navigate(async ct => { await ReadListAsync(filter with { Trash = trash }, ct); Select(null); }))
                 .AutomationId("RosterTrash").AutomationName("ごみ箱") : null,
-            !member ? Choice("GroupBy", "グループ", new[] { "なし", "地区", "区分" }, new[] { "なし", "地区", "区分" }[grouping],
-                s => s, s => { grouping = s == "地区" ? 1 : s == "区分" ? 2 : 0; Changed(); }).Width(112) : null,
+            !member ? Choice("GroupBy", "グループ", new[] { 0, 1, 2 }, grouping,
+                i => i switch { 1 => "地区ごと", 2 => "区分ごと", _ => "グループなし" },
+                i => { grouping = i; Changed(); }).Header("").Width(136) : null,
             Allowed(Permission.EditLedger) && !filter.Trash ? Btn(member ? "NewPerson" : "NewHousehold", member ? "人物を追加" : "世帯を追加",
                 () => Close(() =>
                 {
@@ -36,13 +39,8 @@ internal sealed partial class RosterWorkspace
                     else Select(new Family(new(Guid.NewGuid(), 0, new(""), false, null)));
                 }), primary: true) : null);
         var count = member ? people.Count : families.Count;
-        var main = Grid([GridSize.Star()], [GridSize.Auto, GridSize.Auto, GridSize.Star()],
-            Toolbar(Switcher("RosterView", ["世帯ツリー", "全人物"], member ? 1 : 0,
-                i => Navigate(async ct => { await ReadListAsync(new(People: i == 1), ct); Select(null); })),
-                Label($"{count:N0} 件", 12)),
-            toolbar.Grid(row: 1).Margin(0, 8, 0, 12),
-            (count == 0 ? NoRecords() : member ? People() : Families()).Grid(row: 2));
-        if (current is not { } draft) return Split(main, null, null, Escape);
+        var main = count == 0 ? NoRecords() : member ? People() : Families();
+        if (current is not { } draft) return WithToolbar(toolbar, Split(main, null, null, Escape));
         var action = draft.Deleted ? "復元する" : "ごみ箱に移す";
         var editable = !draft.Deleted && !deleting && Allowed(Permission.EditLedger);
         var body = VStack(16, draft switch
@@ -53,9 +51,9 @@ internal sealed partial class RosterWorkspace
         }, draft.Revision > 0 && Allowed(Permission.DeleteOrRestore) && !Dirty ?
             Btn("RosterDeleteRestore", action + "…", () => { deleting = true; Changed(); }) : null).WithKey(draft.Id.ToString());
         var needsReason = Dirty && draft.Revision > 0;
-        return Split(main, Title(draft), body, Escape, deleting ? action : "保存", needsReason ? reason : null,
+        return WithToolbar(toolbar, Split(main, Title(draft), body, Escape, deleting ? action : "保存", needsReason ? reason : null,
             needsReason ? text => { reason = text; Changed(); } : null,
-            deleting ? Badge(action, true) : parent is { } id ? Btn("BackToHousehold", $"‹　{names[id]}", Escape).SubtleButton() : null);
+            deleting ? Badge(action, true) : parent is { } id ? Btn("BackToHousehold", $"‹　{names[id]}", Escape).SubtleButton() : null));
     }
 
     private void FilterBy(Filter next) => Run(ct => ReadListAsync(next, ct));
@@ -72,8 +70,8 @@ internal sealed partial class RosterWorkspace
     {
         LookupOption?[] options = [null, .. lookups.Where(x => x.Kind == kind && (all || x.IsActive || x.Id == selected))];
         return Choice(id, label, options, options.FirstOrDefault(x => x?.Id == selected),
-            x => x == null ? all ? "すべて" : "未指定" : x.LabelRaw + (x.IsActive ? "" : "（無効）"),
-            x => change(x?.Id), enabled);
+            x => x == null ? all ? label + "：すべて" : "未指定" : x.LabelRaw + (x.IsActive ? "" : "（無効）"),
+            x => change(x?.Id), enabled).Header(all ? "" : label);
     }
 
     private string LookupName(Guid? id) => lookups.FirstOrDefault(x => x.Id == id)?.LabelRaw ?? "未指定";

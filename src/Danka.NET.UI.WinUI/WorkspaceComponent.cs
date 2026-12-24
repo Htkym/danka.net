@@ -1,5 +1,7 @@
 using Danka.NET.Application.Ledger;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Reactor.Animation;
 using Windows.System;
 
 namespace Danka.NET.UI.WinUI;
@@ -15,8 +17,8 @@ internal abstract class WorkspaceComponent : Component, IWorkspaceGuard
     private bool reducedMotion;
     protected bool Narrow => width < 1024;
     private bool showingPane;
-    private bool overlayDismissed;
     private (double X, double Width)? resizing;
+    private bool dragged;
     private Guid inlineId;
     private string? inlineName;
     private string inlineReading = "";
@@ -176,39 +178,53 @@ internal abstract class WorkspaceComponent : Component, IWorkspaceGuard
                     Btn("Save", saveLabel, Save, CanSave && !HasNewPersonChanges, true).ToolTip("Ctrl+S"),
                     Btn("CancelEdit", "取消", Reset)) : null)
                 .Padding(16, 12).Grid(row: 2, columnSpan: 2));
-        var pane = Grid([GridSize.Px(8), GridSize.Star()], [GridSize.Star()], Grip(), content.Grid(column: 1));
-        var split = SplitView(showingPane ? pane : null, main).PaneBackground(Theme.SolidBackground)
-            .Set(view => view.PanePlacement = Microsoft.UI.Xaml.Controls.SplitViewPanePlacement.Right) with
-        {
-            IsPaneOpen = showingPane && !overlayDismissed,
-            DisplayMode = overlay ? Microsoft.UI.Xaml.Controls.SplitViewDisplayMode.Overlay : Microsoft.UI.Xaml.Controls.SplitViewDisplayMode.Inline,
-            OpenPaneLength = Math.Min(paneWidth, Math.Max(240, width - 88)),
-            OnPaneOpenChanged = open =>
+        var pane = Grid([GridSize.Px(8), GridSize.Star()], [GridSize.Star()], Grip(), content.Grid(column: 1))
+            .OnKeyDown((_, args) =>
             {
-                if (open || !showingPane || !overlay || !Active) return;
-                overlayDismissed = true;
-                Changed();
-                Runtime.Window.DispatcherQueue.TryEnqueue(() => { overlayDismissed = false; Changed(); close(); });
-            }
+                if (args.Handled || args.Key != VirtualKey.Escape || Busy) return;
+                args.Handled = true;
+                Escape();
+            });
+        if (!reducedMotion) pane = pane.Transition(Transition.Enter(Transition.Fade), Curve.Ease(160, Easing.EaseOut));
+        return SplitView(showingPane ? pane : null, main).PaneBackground(Theme.SolidBackground)
+            .Set(view => view.PanePlacement = Microsoft.UI.Xaml.Controls.SplitViewPanePlacement.Right)
+            .OnMount(element =>
+            {
+                var split = (Microsoft.UI.Xaml.Controls.SplitView)element;
+                split.PaneClosing += (_, args) => args.Cancel = showingPane && Active;
+            }) with
+        {
+            IsPaneOpen = showingPane,
+            DisplayMode = overlay ? Microsoft.UI.Xaml.Controls.SplitViewDisplayMode.Overlay : Microsoft.UI.Xaml.Controls.SplitViewDisplayMode.Inline,
+            OpenPaneLength = Math.Min(paneWidth, Math.Max(240, width - 88))
         };
-        return reducedMotion ? split : split.OpacityTransition(TimeSpan.FromMilliseconds(160));
     }
 
-    private Element Grip() => Border(Border(null).Width(1).Background(Theme.DividerStroke)).Background(Theme.LayerFill)
-        .AutomationId("DetailSplitter").AutomationName("詳細の幅を調整").IsTabStop()
-        .OnPointerPressed((s, e) =>
+    private Element Grip() => Button(Border(null).Width(1).Background(Theme.DividerStroke), () =>
         {
-            var element = (UIElement)s;
-            if (element.CapturePointer(e.Pointer)) resizing = (e.GetCurrentPoint(null).Position.X, paneWidth);
-        })
-        .OnPointerMoved((_, e) =>
-        {
-            if (resizing is not { } start) return;
-            paneWidth = Math.Clamp(start.Width + start.X - e.GetCurrentPoint(null).Position.X, 440, 540);
+            if (dragged) { dragged = false; return; }
+            paneWidth = paneWidth >= 500 ? 440 : 540;
             Changed();
+        }).SubtleButton().Padding(0).Width(8).VAlign(VerticalAlignment.Stretch)
+        .AutomationId("DetailSplitter").AutomationName("詳細の幅を調整").ToolTip("ドラッグまたは左右キーで幅を調整")
+        .OnMount(element =>
+        {
+            element.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
+            {
+                dragged = false;
+                resizing = (e.GetCurrentPoint(null).Position.X, paneWidth);
+            }), true);
+            element.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, e) =>
+            {
+                if (resizing is not { } start || !e.Pointer.IsInContact) return;
+                var delta = start.X - e.GetCurrentPoint(null).Position.X;
+                if (Math.Abs(delta) < 2 && !dragged) return;
+                dragged = true;
+                paneWidth = Math.Clamp(start.Width + delta, 440, 540);
+                Changed();
+            }), true);
+            element.PointerCaptureLost += (_, _) => resizing = null;
         })
-        .OnPointerReleased((s, e) => { resizing = null; ((UIElement)s).ReleasePointerCapture(e.Pointer); })
-        .OnPointerCaptureLost((_, _) => resizing = null)
         .OnKeyDown((_, e) =>
         {
             if (e.Key is not (VirtualKey.Left or VirtualKey.Right)) return;

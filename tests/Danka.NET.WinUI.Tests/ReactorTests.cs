@@ -32,11 +32,21 @@ public sealed class ReactorTests
     {
         var selected = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         var rows = Enumerable.Range(1, 500).ToArray();
-        window.Mount(_ => DankaUI.Table("Sites", rows, n => n.ToString(), n => selected.TrySetResult(n), ("区画", 160, n => n)));
-        var cell = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-2");
+        window.Mount(_ => DankaUI.Table("Sites", rows, n => n.ToString(), n => selected.TrySetResult(n),
+            ("区画", 160, n => n), ("備考", 200, n => n.ToString())).Width(280));
+        await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-2");
+        var scroll = await FindAsync<Microsoft.UI.Xaml.Controls.ScrollViewer>(window, "Sites");
+        scroll.UpdateLayout();
+        Assert.IsGreaterThan(0d, scroll.ScrollableWidth);
         Assert.IsNull(Find(window.NativeWindow.Content, "Sites-499"));
+        var sort = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-Sort-区画");
+        var sortProvider = (IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(sort).GetPattern(PatternInterface.Invoke);
+        sortProvider.Invoke();
+        await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-Sort-区画", control => AutomationProperties.GetName(control).EndsWith('↑'));
+        sortProvider.Invoke();
+        var cell = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-499");
         ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(cell).GetPattern(PatternInterface.Invoke)).Invoke();
-        Assert.AreEqual(2, await selected.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.AreEqual(499, await selected.Task.WaitAsync(TimeSpan.FromSeconds(5)));
     });
 
     [TestMethod]
@@ -77,12 +87,12 @@ public sealed class ReactorTests
         return completion.Task;
     }
 
-    private static async Task<T> FindAsync<T>(ReactorWindow window, string id) where T : FrameworkElement
+    private static async Task<T> FindAsync<T>(ReactorWindow window, string id, Predicate<T>? matches = null) where T : FrameworkElement
     {
         using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(6));
         while (true)
         {
-            if (Find(window.NativeWindow.Content, id) is T control) return control;
+            if (Find(window.NativeWindow.Content, id) is T control && (matches is null || matches(control))) return control;
             var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             void NextFrame(object? sender, object args) => ready.TrySetResult();
             CompositionTarget.Rendering += NextFrame;

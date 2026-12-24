@@ -19,7 +19,9 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     private Catalog catalog = new([], null, new([]), [], [], "", Filter.Active, null);
     private Surface surface;
     private bool ready;
-    private bool collapsed;
+    private bool? showTree;
+    private bool TreeVisible => showTree ?? (surface != Surface.Compare &&
+        (InMap ? !mapInspector : draft is null));
     private Guid? SiteId => catalog.Site?.Id;
     private Guid? SelectedSpaceId { get; set; }
     private IReadOnlyList<BurialSpaceDetails> Spaces => catalog.Spaces;
@@ -237,21 +239,26 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
         var empty = catalog.Site is null;
         var toolbar = Toolbar(
             empty ? null : Switcher("BurialSurface", ["台帳", "区画図", "分割照合"], (int)surface, SwitchSurface),
-            empty ? null : Btn("BurialTreeToggle", collapsed ? "階層を表示" : "階層を隠す", () => { collapsed = !collapsed; Changed(); }),
+            empty ? null : Choice("BurialSite", "施設", catalog.Sites, catalog.Site!, s => s.Input.NameRaw, ChangeSite)
+                .Header("").Width(148).ToolTip("施設"),
+            empty ? null : Btn("BurialTreeToggle", TreeVisible ? "階層を隠す" : "階層を表示", () => { showTree = !TreeVisible; Changed(); })
+                .ToolTip(catalog.Scope is { } node ? catalog.Tree.Path(node) : "全体"),
             empty ? null : Search("BurialSearch", catalog.Search, s => ApplyFilter(s, catalog.Filter), "区画・氏名・世帯・法名"),
             empty ? null : Switcher("BurialFilter", CanCorrect && !InMap ? ["すべて", "未確認", "ごみ箱"] : ["すべて", "未確認"],
                 (int)catalog.Filter, i => ApplyFilter(catalog.Search, (Filter)i)),
             !InMap && !empty && CanEdit && catalog.Filter != Filter.Trash ? Btn("BurialNewSpace", "区画を追加", NewSpace, true, true) : null);
         var table = empty ? Empty("施設がありません。", CanEdit ? SiteButton() : null) : SpaceTable();
-        var main = InMap && !empty ? MapWin2DWorkspace(surface == Surface.Compare ? table : null) : table;
-        var content = Grid([Star()], [Auto, Star()],
-            toolbar.Margin(bottom: 12),
-            (empty || collapsed ? main : Grid([Px(184), Star()], [Star()],
-                LocationFilter().Margin(right: 8), main.Grid(column: 1))).Grid(row: 1));
-        if (InMap && !empty) return content.WithKey(surface.ToString());
-        return Split(content, draft is null ? null : FormTitle(draft), draft is null ? null : Editor(draft),
+        if (InMap && !empty) return WithToolbar(toolbar, MapWin2DWorkspace(surface == Surface.Compare ? table : null))
+            .WithKey(surface.ToString());
+        return WithToolbar(toolbar, Split(WithTree(table), draft is null ? null : FormTitle(draft), draft is null ? null : Editor(draft),
             Escape, pending ? "保存結果を再確認" : draft?.Action ?? "保存", draft?.Revision > 0 ? reason : null,
             draft?.Revision > 0 ? s => { if (!pending) { reason = s; Changed(); } } : null,
-            header: FormHeader());
+            header: FormHeader()));
+    }
+
+    private Element WithTree(Element main)
+    {
+        return Grid([Px(TreeVisible && SiteId.HasValue ? 184 : 0), Star()], [Star()],
+            TreeVisible && SiteId.HasValue ? LocationFilter().Margin(right: 8) : null, main.Grid(column: 1));
     }
 }

@@ -16,7 +16,7 @@ internal sealed partial class BurialWorkspace
         {
             var empty = SiteId is null ? Empty("施設を選択してください。")
                 : Empty("この施設には区画図がありません。", Allowed(Permission.EditDraftMap) ? NewDocument() : null);
-            return MapComparison(leftTable, empty);
+            return WithTree(MapComparison(leftTable, empty));
         }
         var (doc, version, diagnostics, _) = source;
         var docs = doc.Revision == 0 ? mapDocuments.Append(doc).ToArray() : mapDocuments;
@@ -28,9 +28,9 @@ internal sealed partial class BurialWorkspace
         var buttons = new List<Element>
         {
             Choice("MapDocument", "区画図", docs, doc, d => d.InternalNameRaw,
-                d => { if (d.Id != doc.Id) Navigate(ct => ReadMapAsync(d.Id, null, ct)); }).Width(168),
+                d => { if (d.Id != doc.Id) Navigate(ct => ReadMapAsync(d.Id, null, ct)); }).Header("").Width(164).ToolTip("区画図"),
             Choice("MapVersion", "版", versions, current, MapVersionName,
-                v => { if (v.Id != version.Id) Navigate(ct => ReadMapAsync(doc.Id, v.Id, ct)); }).Width(152),
+                v => { if (v.Id != version.Id) Navigate(ct => ReadMapAsync(doc.Id, v.Id, ct)); }).Header("").Width(152).ToolTip("版"),
             Btn("MapNeedsReview", $"⚠ 未確認 {unverified.Length}", () => JumpMapIssue(unverified), unverified.Length > 0),
             Btn("MapUnlinked", $"◇ 未紐付け {unlinked.Length}", () => JumpMapIssue(unlinked), unlinked.Length > 0),
             Btn("MapInspector", mapInspector ? "図面を広げる" : "詳細", () =>
@@ -42,8 +42,8 @@ internal sealed partial class BurialWorkspace
         if (MapEditable)
         {
             buttons.Add(Btn("MapAddShape", "＋ 図形", AddMapShape, mapHistory.Current.Count < 1000));
-            buttons.Add(Btn("MapUndo", "元に戻す", () => MoveMapHistory(false), mapHistory.CanUndo));
-            buttons.Add(Btn("MapRedo", "やり直す", () => MoveMapHistory(true), mapHistory.CanRedo));
+            buttons.Add(Btn("MapUndo", "↶", () => MoveMapHistory(false), mapHistory.CanUndo).AutomationName("元に戻す").ToolTip("元に戻す"));
+            buttons.Add(Btn("MapRedo", "↷", () => MoveMapHistory(true), mapHistory.CanRedo).AutomationName("やり直す").ToolTip("やり直す"));
         }
         if (version.Status == MapRevisionStatus.Draft && Allowed(Permission.EditDraftMap))
         {
@@ -59,9 +59,7 @@ internal sealed partial class BurialWorkspace
         else if (Allowed(Permission.EditDraftMap))
             buttons.Add(Btn("MapCopyDraft", "この版から下書き", () => Close(() => CreateMap(true)),
                 !versions.Any(v => v.Status == MapRevisionStatus.Draft)));
-        var main = Grid([Star()], [Auto, Star()],
-            Toolbar([.. buttons]).Margin(0, 0, 0, 8),
-            MapComparison(leftTable, MapSurface()).Grid(row: 1));
+        var main = WithTree(MapComparison(leftTable, MapSurface()));
         var inspector = !mapInspector ? null : VStack(12,
             mapAction != MapAction.Draft || mapPending ? Badge(MapActionLabel, true) : null,
             Switcher("MapSections", ["図形", "図面", "背景", "案内PDF"], mapTab, SelectMapTab),
@@ -72,9 +70,9 @@ internal sealed partial class BurialWorkspace
                 3 => MapGuidePanel(),
                 _ => MapShapePanel()
             });
-        return Split(main, mapInspector ? MapVersionName(current) : null, inspector,
+        return WithToolbar(Toolbar([.. buttons]), Split(main, mapInspector ? MapVersionName(current) : null, inspector,
             HideMapInspector, MapActionLabel, MapReasonRequired ? mapReason : null,
-            MapReasonRequired && !mapPending ? value => { mapReason = value; Changed(); } : null);
+            MapReasonRequired && !mapPending ? value => { mapReason = value; Changed(); } : null));
     }
 
     private void HideMapInspector()

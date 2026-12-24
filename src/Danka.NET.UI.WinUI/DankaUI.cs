@@ -49,8 +49,11 @@ internal static partial class DankaUI
         FlexRow(items) with { ColumnGap = 8, RowGap = 8, AlignItems = FlexAlign.FlexEnd, Wrap = FlexWrap.Wrap };
 
     public static Element Switcher(string id, string[] labels, int selected, Action<int> change) =>
-        HStack(4, labels.Select((label, i) => ToggleButton(label, i == selected, _ => { if (i != selected) change(i); })
-            .AutomationId(id + i).AutomationName(label).WithKey(id + i)).ToArray());
+        HStack(4, labels.Select((label, i) => Btn(id + i, label, () => { if (i != selected) change(i); }, primary: i == selected)
+            .AutomationName(i == selected ? label + "（選択中）" : label).WithKey(id + i)).ToArray());
+
+    public static Element WithToolbar(Element bar, Element content) =>
+        Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()], bar.Margin(bottom: 12), content.Grid(row: 1));
 
     public static Element Empty(string message, Element? action = null) =>
         VStack(12, Label(message, 16).Foreground(Theme.SecondaryText), action).Margin(24).Center();

@@ -18,7 +18,16 @@ internal sealed partial class BurialWorkspace
         var selected = tree.Find(catalog.Scope) ?? tree.Find(site.RootNodeId)!;
         var filter = TreeView(tree.Roots, node => node.Id.ToString(), tree.Children,
             node => Label(node.NameRaw, 14, node.Id == selected.Id)
-                .AutomationId("BurialNode-" + node.Id).ToolTip(tree.Path(node.Id))) with
+                .ToolTip(tree.Path(node.Id)).OnMount(element => element.Loaded += (_, _) =>
+                {
+                    for (var item = element; item is not null; item = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(item) as Microsoft.UI.Xaml.FrameworkElement)
+                    {
+                        if (item is not Microsoft.UI.Xaml.Controls.TreeViewItem) continue;
+                        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(item, "BurialNode-" + node.Id);
+                        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, node.NameRaw);
+                        break;
+                    }
+                })) with
         {
             IsExpanded = node => node.Kind == LocationKind.Root || tree.Contains(node.Id, selected.Id),
             OnItemInvoked = node =>
@@ -28,7 +37,7 @@ internal sealed partial class BurialWorkspace
             }
         };
         return Grid([Star()], [Auto, Star(), Auto],
-            Choice("BurialSite", "施設", catalog.Sites, site, s => s.Input.NameRaw, ChangeSite),
+            Label("施設内の階層", 16, true).Margin(8, 4),
             filter.AutomationId("BurialHierarchy").AutomationName("階層で絞り込む").Margin(0, 8).Grid(row: 1),
             !InMap && CanEdit ? VStack(8,
                 Btn("BurialNewLocation", "階層を追加", () => Master(new Node(Guid.NewGuid(), 0,

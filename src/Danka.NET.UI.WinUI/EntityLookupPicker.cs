@@ -1,5 +1,8 @@
 using Danka.NET.Application.Burial;
 using Danka.NET.Application.Ledger;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Native = Microsoft.UI.Xaml.Controls;
 
 namespace Danka.NET.UI.WinUI;
 
@@ -17,6 +20,7 @@ internal static partial class DankaUI
         public override Element Render()
         {
             var runtime = UseContext(WorkspaceRuntime.Context);
+            var lease = UseContext(WorkspaceRuntime.Lease);
             var (text, setText) = UseState("");
             var (hits, setHits) = UseState(Array.Empty<LookupHit>());
             var (message, setMessage) = UseState("");
@@ -32,7 +36,7 @@ internal static partial class DankaUI
                     if (string.IsNullOrWhiteSpace(text)) return;
                     try
                     {
-                        var guard = new SessionGuard(runtime.Session, runtime.Session.Capture(Permission.Read), ct);
+                        var guard = new SessionGuard(runtime.Session, lease, ct);
                         ct.ThrowIfCancellationRequested();
                         var result = await guard.SendAsync(Permission.Read, token => FindAsync(runtime.Bus, target, text, token), ct);
                         setHits(result);
@@ -43,25 +47,60 @@ internal static partial class DankaUI
                 _ = SearchAsync();
                 return () => { pending.Cancel(); pending.Dispose(); };
             }, text, Props.Target);
-            var suggestions = hits.Select((x, index) => $"{index + 1}. {x.Name}　　{x.Detail}").ToList();
-            if (Props.Create is not null && !string.IsNullOrWhiteSpace(text)) suggestions.Add(Create);
-            void Choose(string choice)
+            var canCreate = Props.Create is not null && !string.IsNullOrWhiteSpace(text);
+            var items = UseMemo(() =>
             {
-                if (choice == Create) Props.Create?.Invoke(text);
-                else
+                var suggestions = hits.Select(hit => Suggestion(Props.Id, hit)).ToList();
+                if (canCreate)
                 {
-                    var index = suggestions.IndexOf(choice);
-                    if (index < 0 || index >= hits.Length) return;
-                    Props.Selected(hits[index]);
+                    var add = new Native.ListViewItem { Content = Create };
+                    AutomationProperties.SetAutomationId(add, Props.Id + "-Create");
+                    AutomationProperties.SetName(add, Create);
+                    suggestions.Add(add);
                 }
-                setText("");
-            }
-            var picker = AutoSuggestBox(text, setText, Choose).Header(Props.Label).AutomationName(Props.Label)
-                .AutomationId(Props.Id) with
-            {
-                Suggestions = suggestions.ToArray(), IsSuggestionListOpen = suggestions.Count != 0
-            };
+                return suggestions.ToArray();
+            }, hits, canCreate);
+            var picker = AutoSuggestBox(text, setText).Header(Props.Label).AutomationName(Props.Label)
+                .AutomationId(Props.Id).OnMount(element =>
+                {
+                    var box = (Native.AutoSuggestBox)element;
+                    box.UpdateTextOnSelect = false;
+                    box.QuerySubmitted += (_, args) =>
+                    {
+                        if (args.ChosenSuggestion is not Native.ListViewItem item || lease.CancellationToken.IsCancellationRequested) return;
+                        if (item.Tag is LookupHit hit) Props.Selected(hit);
+                        else Props.Create?.Invoke(box.Text);
+                        setText("");
+                    };
+                }).Set(box =>
+                {
+                    if (ReferenceEquals(box.ItemsSource, items)) return;
+                    box.ItemsSource = items;
+                    box.IsSuggestionListOpen = items.Length > 0;
+                });
             return VStack(4, picker, message.Length > 0 ? Label(message, 12) : null);
+        }
+
+        private static Native.ListViewItem Suggestion(string id, LookupHit hit)
+        {
+            var name = new Native.TextBlock { Text = hit.Name, TextTrimming = TextTrimming.CharacterEllipsis };
+            var detail = new Native.TextBlock { Text = hit.Detail, TextTrimming = TextTrimming.CharacterEllipsis };
+            Native.Grid.SetColumn(detail, 1);
+            var row = new Native.Grid
+            {
+                ColumnSpacing = 12,
+                ColumnDefinitions =
+                {
+                    new Native.ColumnDefinition { Width = new GridLength(144) },
+                    new Native.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+                },
+                Children = { name, detail }
+            };
+            var item = new Native.ListViewItem { Content = row, Tag = hit, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            AutomationProperties.SetAutomationId(item, $"{id}-{hit.Id:N}");
+            AutomationProperties.SetName(item, $"{hit.Name}　{hit.Detail}");
+            Native.ToolTipService.SetToolTip(item, $"{hit.Name}　{hit.Detail}");
+            return item;
         }
     }
 

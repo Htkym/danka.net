@@ -149,7 +149,7 @@ internal sealed class WorkspaceRoot : Component
             void Shortcut(object sender, KeyRoutedEventArgs args)
             {
                 runtime.Session.RecordActivity();
-                if (args.Handled || runtime.Session.Current is null) return;
+                if (args.Handled || runtime.Session.Current is null && args.Key != VirtualKey.Escape) return;
                 var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
                     .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
                 if (args.Key == VirtualKey.Escape) runtime.Guard.Current?.Escape();

@@ -1,4 +1,5 @@
 using Microsoft.UI.Reactor.Data;
+using Microsoft.UI.Reactor.Animation;
 using Microsoft.UI.Xaml;
 using Advanced = Microsoft.UI.Reactor.Advanced.Factories;
 
@@ -59,8 +60,16 @@ internal static partial class DankaUI
                 },
                 emptyTemplate: Empty("該当する記録がありません。"),
                 rowDetailTemplate: Props.Expanded is null ? null : (row, _) => Props.Expanded(row));
-            return Grid([GridSize.Star()], [GridSize.Star()], table).Background(Theme.CardBackground)
-                .AutomationId(Props.Id).AutomationName(string.Join("、", columns.Select(c => c.Name)));
+            var reduceMotion = UseReducedMotion();
+            if (!reduceMotion) table = table.Transition(Transition.Enter(Transition.Fade), Curve.Ease(160, Easing.EaseOut));
+            return ScrollViewer(table).Background(Theme.CardBackground).AutomationId(Props.Id)
+                .AutomationName(string.Join("、", columns.Select(c => c.Name))) with
+            {
+                Orientation = Microsoft.UI.Xaml.Controls.Orientation.Horizontal,
+                HorizontalScrollMode = Microsoft.UI.Xaml.Controls.ScrollMode.Enabled,
+                VerticalScrollMode = Microsoft.UI.Xaml.Controls.ScrollMode.Disabled,
+                VerticalScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Disabled
+            };
         }
     }
 

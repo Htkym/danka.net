@@ -31,7 +31,7 @@ internal sealed partial class MemorialWorkspace
             return Empty("算定に使える確定済みの規則がありません。",
                 Btn("OpenRuleVersions", "年忌規則を開く", () => SelectSection(Section.Rules)));
         var conditions = Toolbar(
-            Choice<Guid>("CandidateRule", "確定規則版", [Guid.Empty, .. confirmed.Keys], selectedRuleId,
+            Choice<Guid>("CandidateRule", "確定規則版", (Guid[])[Guid.Empty, .. confirmed.Keys], selectedRuleId,
                 id => id == Guid.Empty ? "版を選択" : $"{confirmed[id].NameRaw}　第{confirmed[id].Snapshot.Version}版（{confirmed[id].RuleSetCode}）",
                 id => { selectedRuleId = id; ClearResults(); Changed(); }, !Dirty).Width(232),
             Field("CandidateYear", "対象年", year, x => { year = x; ClearResults(); Changed(); }, !Dirty).Width(100),

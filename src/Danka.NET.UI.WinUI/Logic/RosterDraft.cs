@@ -10,7 +10,7 @@ internal abstract record RosterDraft(Guid Id, long Revision, bool Deleted)
         public Member(PersonDetails value) : this(value, DateInput.From(value.Input.BirthDate)) { }
 
         public Member Link(Guid householdId) => Value.Households.Any(x => x.HouseholdId == householdId) ? this :
-            this with { Value = Value with { Households = [.. Value.Households, new(Guid.NewGuid(), householdId)] } };
+            this with { Value = Value with { Households = (HouseholdRelationInput[])[.. Value.Households, new(Guid.NewGuid(), householdId)] } };
     }
 
     public bool ChangedFrom(RosterDraft? original) => original is null || Id != original.Id || Revision != original.Revision ||

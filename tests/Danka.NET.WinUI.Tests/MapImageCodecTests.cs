@@ -39,7 +39,7 @@ public sealed class MapImageCodecTests
             var decoder = await BitmapDecoder.CreateAsync(stream);
             Assert.AreEqual(1u, decoder.PixelWidth); Assert.AreEqual(2u, decoder.PixelHeight);
             Assert.AreEqual(decoder.PixelWidth, decoder.OrientedPixelWidth);
-            var metadata = await decoder.BitmapProperties.GetPropertiesAsync(["System.Comment", "System.Photo.Orientation"]);
+            var metadata = await decoder.BitmapProperties.GetPropertiesAsync((string[])["System.Comment", "System.Photo.Orientation"]);
             Assert.IsFalse(metadata.TryGetValue("System.Comment", out var comment) && comment.Value?.ToString()?.Contains("PRIVATE_FIXTURE_COMMENT", StringComparison.Ordinal) == true);
         }
         try { await codec.DecodeAsync("%PDF-fixture"u8.ToArray(), default); Assert.Fail("PDF input must be rejected."); }

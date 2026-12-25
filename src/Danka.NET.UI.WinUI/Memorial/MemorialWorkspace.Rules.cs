@@ -114,7 +114,7 @@ internal sealed partial class MemorialWorkspace
             VStack(12, rule.Items.Select((row, index) => RuleRow(row, index, editable, Edit).WithKey(row.Id.ToString())).ToArray()),
             editable ? Btn("AddRuleItem", "年忌項目を追加", () => Edit(r => r with
             {
-                Items = [.. r.Items, new(Guid.NewGuid(), "", "", "", (r.Items.Count + 1).ToString(), true)]
+                Items = (RuleItem[])[.. r.Items, new(Guid.NewGuid(), "", "", "", (r.Items.Count + 1).ToString(), true)]
             })) : null,
             editable && !rule.Items.Any(x => x.Enabled) ? Label("規則の確定には有効な年忌項目が必要です。", 12) : null);
     }

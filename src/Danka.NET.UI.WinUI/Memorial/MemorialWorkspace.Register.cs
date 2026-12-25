@@ -169,7 +169,7 @@ internal sealed partial class MemorialWorkspace
                     PersonId = hit.Id, SecularNameRaw = replaceName ? hit.Name : input.SecularNameRaw
                 } } };
             }
-            return d with { Details = details with { RelatedPeople = [.. details.RelatedPeople, new(Guid.NewGuid(), hit.Id)] } };
+            return d with { Details = details with { RelatedPeople = (RelatedPersonInput[])[.. details.RelatedPeople, new(Guid.NewGuid(), hit.Id)] } };
         });
     }
 
@@ -183,7 +183,7 @@ internal sealed partial class MemorialWorkspace
                 return d;
             }
             households[hit.Id] = hit.Name;
-            return d with { Details = d.Details with { Households = [.. d.Details.Households, new(Guid.NewGuid(), hit.Id)] } };
+            return d with { Details = d.Details with { Households = (HouseholdRelationInput[])[.. d.Details.Households, new(Guid.NewGuid(), hit.Id)] } };
         });
     }
 

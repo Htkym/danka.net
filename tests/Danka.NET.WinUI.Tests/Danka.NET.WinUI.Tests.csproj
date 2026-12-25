@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <StartupObject>Danka.NET.WinUI.Tests.Program</StartupObject>
-    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <RootNamespace>Danka.NET.WinUI.Tests</RootNamespace>
     <DefaultLanguage>ja-JP</DefaultLanguage>

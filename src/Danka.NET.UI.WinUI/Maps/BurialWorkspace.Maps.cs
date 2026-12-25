@@ -86,7 +86,7 @@ internal sealed partial class BurialWorkspace
         {
             document = await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetMapDocument(requested), token), ct);
             if (document?.BurialSiteId != site) throw MapChanged();
-            documents = [.. documents, document];
+            documents = (MapDocumentDetails[])[.. documents, document];
         }
         if (document is null)
         {

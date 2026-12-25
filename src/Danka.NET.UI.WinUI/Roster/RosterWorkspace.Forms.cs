@@ -58,7 +58,7 @@ internal sealed partial class RosterWorkspace
             VStack(8, person.Aliases.Select(alias => AliasForm(draft, alias, editable).WithKey(alias.Id.ToString())).ToArray()),
             editable ? Btn("AddAlias", "別名を追加", () => Edit(draft, member => member with
             {
-                Value = member.Value with { Aliases = [.. member.Value.Aliases, new(Guid.NewGuid(), AliasKind.SearchAlias, "")] }
+                Value = member.Value with { Aliases = (SearchAliasInput[])[.. member.Value.Aliases, new(Guid.NewGuid(), AliasKind.SearchAlias, "")] }
             })) : null,
             Field("PersonPhone", "電話番号", input.PhoneRaw, x => Update(i => i with { PhoneRaw = Optional(x) }), editable),
             Field("PersonPostal", "郵便番号", input.PostalCodeRaw, x => Update(i => i with { PostalCodeRaw = Optional(x) }), editable),

@@ -6,6 +6,20 @@ Danka.NET は、寺務の記録と墓所を管理する Windows アプリです�
 
 v0.1 は、少量の架空データで操作を試す段階です。寺院の実見本との照合、担当者による通し確認、配布先 PC での受入は済んでいません。実データへの移行や本運用の開始は、担当者と利用範囲を確認してから判断してください。
 
+## Windows に β 版をインストールする
+
+**[Danka.NET v0.1.0-beta.1 をダウンロード（Windows x64 用）](https://github.com/Htkym/danka.net/releases/download/v0.1.0-beta.1/Danka.NET-0.1.0-beta.1-win-x64-setup.exe)** · [配布内容と確認用の SHA-256](https://github.com/Htkym/danka.net/releases/tag/v0.1.0-beta.1) · [リリース一覧](https://github.com/Htkym/danka.net/releases)
+
+このリポジトリを閲覧できるアカウントで GitHub にログインしてください。セットアップには .NET 11 と Windows App SDK が入っています。別途インストールする必要はありません。
+
+1. 上のダウンロードリンクを押し、「ダウンロード」フォルダーを開きます。
+2. 末尾が `win-x64-setup.exe` のファイルをダブルクリックし、**インストール**、**完了** の順に押します。今使っている Windows ユーザーだけにインストールされます。
+3. 次回からは、スタートメニューで鯉のアイコンの **Danka.NET** を選びます。[使う前の準備](https://htkym.github.io/danka.net/prepare/) に沿って、アプリとは別の空のフォルダーに練習用の台帳を作ります。
+
+この β 版にはコード署名がありません。Windows が起動をブロックした場合は、保護設定を変更せず、管理者に相談してください。
+
+削除するときは Danka.NET を閉じ、Windows の「設定」から「アプリ」を開き、Danka.NET の「アンインストール」を選びます。別の場所に作った台帳とバックアップ、回復コードは手元に残してください。
+
 ## 初めて使うとき
 
 起動時に「新規作成」を選び、この PC 内の空フォルダーを指定します。「試用データとして作成する」をオンにしてください。管理者のパスワードは12文字以上にします。回復コードはデータと別の安全な場所に控えます。
@@ -28,3 +42,13 @@ winapp run src/Danka.NET.UI.WinUI/Danka.NET.UI.WinUI.csproj --arch x64 --detach
 5領域を通して試すときは、ログイン省略をオフにしてアプリを閉じます。日本語 IME をローマ字入力にし、`./scripts/Test-Ui.ps1 -ExerciseDemo -JapaneseIme` を実行します。キー入力とファイル選択を自動で行うため、実行中はほかの操作を控えてください。`-JapaneseIme` を外すと IME 試験を省略できます。架空の台帳、復旧用の別フォルダー、画像、結果は `artifacts/fleet-mvp/` 内に作成されます。
 
 UI には Microsoft.UI.Reactor と Microsoft.UI.Reactor.Advanced の `0.1.0-preview.18`、アプリケーション層には Zendiator `2.0.0` を使います。[統合仕様と検証の対応](docs/REACTOR-INTEGRATION.md)、[認証とセッション](docs/MVP-AUTHENTICATION.md)、[受入ケース](docs/MVP-ACCEPTANCE.md)、[過去の性能測定](docs/PERFORMANCE.md)も参照してください。
+
+## タグからインストーラーを作る
+
+配布版は [Semantic Versioning](https://semver.org/lang/ja/) に従い、`v0.1.0-beta.1` のような Git タグで管理します。変更が残っていない状態で対象タグをチェックアウトし、PowerShell 7.4 以降と [Inno Setup 7](https://jrsoftware.org/isdl.php) を用意します。
+
+```powershell
+./scripts/Build-WindowsInstaller.ps1 -Compiler 'C:\path\to\ISCC.exe'
+```
+
+`-Compiler` には実際の ISCC.exe の場所を指定してください。アプリとインストーラーのバージョンはタグから取得します。出力先は `artifacts/fleet-mvp/installer/` です。β 版などのプレリリースは GitHub Releases で「Pre-release」に設定します。

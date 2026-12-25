@@ -83,7 +83,8 @@ internal static class DatasetSchema
                         value => value.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture),
                         value => DateTimeOffset.ParseExact(value, "O", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None)));
             }
-            foreach (var foreignKey in entity.GetForeignKeys()) foreignKey.DeleteBehavior = DeleteBehavior.Restrict;
+            foreach (var foreignKey in entity.GetForeignKeys())
+                if (!foreignKey.IsOwnership) foreignKey.DeleteBehavior = DeleteBehavior.Restrict;
         }
     }
 }

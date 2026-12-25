@@ -1,6 +1,5 @@
 using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Records;
-using Microsoft.UI.Xaml.Data;
 
 namespace Danka.NET.UI.WinUI;
 
@@ -56,16 +55,4 @@ public static class DisplayText
         _ => value.ToString() ?? string.Empty
     };
 
-    public static string Alias(AliasKind value) => Of(value);
-    public static string SiteKind(BurialSiteKind value) => Of(value);
-    public static string SpaceKind(BurialSpaceKind value) => Of(value);
-    public static string Usage(UsageStatus value) => Of(value);
-    public static string RecordStatus(CurrentRecordStatus value) => Of(value);
-    public static string Role(UserRole value) => Of(value);
-}
-
-public sealed partial class EnumDisplayConverter : IValueConverter
-{
-    public object Convert(object value, Type targetType, object parameter, string language) => DisplayText.Of(value);
-    public object ConvertBack(object value, Type targetType, object parameter, string language) => throw new NotSupportedException();
 }

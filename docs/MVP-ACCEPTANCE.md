@@ -2,6 +2,8 @@
 
 正本は concept/v0.1/DankaNET_v0.1_Test_Spec.md。全84ケース。各ケースは資料の全期待結果を満たした時だけ完了にする。部分的な単体成功は総合成功にしない。実見本・別PC・利用者確認は自動fixtureと別に記録する。
 
+現行の画面、検証コマンド、開発側の確認範囲は [Reactor 統合仕様](REACTOR-INTEGRATION.md) を参照してください。下記の日付付き試験は各時点の記録です。
+
 主要画面の利用者による通し操作には[V0.1-OPERATION-CHECK.md](V0.1-OPERATION-CHECK.md)を使う。手順書の結果欄は未記入で、利用者受入済みとは扱わない。
 
 2026-09-19のユーザー変更: 別PCの実機試験は不要。元環境のDPAPIに依存しない隔離環境へのexport/importと、件数・原文・関連・全地図版・素材・監査の一致を確認する。T-P0-04/T-SAFE/T-UATの別PC条件はこの試験へ置き換える。寺院見本担当は未定。PDFはMIT/Apache 2.0/自作に限定する。
@@ -23,9 +25,9 @@
 | T-ARC-04 | UI＋DB統合 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-AUTH-01 | Application＋UI | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-AUTH-02 | Application＋UI | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
-| T-AUTH-03 | 認証統合 | 最後の有効管理者の停止防止、利用者登録・再送、自己パスワード変更後の再ログインを限定検証。誤認証・秘密漏えいを含む全条件は未判定 | native管理画面は未実施 | docs/verification/admin-autolock-20260923、対応するAdminSecurityServiceTests・WorkspaceViewModelTests |
-| T-AUTH-04 | UI手動 | 保存済み自動ロック時間の反映、仮想時刻による期限、同一利用者の管理入力保持を限定検証 | 自動／手動ロック後の画面操作は未実施 | docs/verification/admin-autolock-20260923、AuthenticationSessionTests・WorkspaceViewModelTests |
-| T-AUTH-05 | UI＋Application | 管理画面の別利用者切替で破棄確認と非秘密入力の隔離を限定検証 | native切替と他画面を含む全入力の確認は未実施 | docs/verification/admin-autolock-20260923、WorkspaceViewModelTests |
+| T-AUTH-03 | 認証統合 | 最後の有効管理者の停止防止、利用者登録・再送、自己パスワード変更後の再ログインを限定検証。誤認証・秘密漏えいを含む全条件は未判定 | native管理画面は未実施 | docs/verification/admin-autolock-20260923、当時の管理者権限と画面状態のテスト |
+| T-AUTH-04 | UI手動 | 保存済み自動ロック時間の反映、仮想時刻による期限、同一利用者の管理入力保持を限定検証 | 自動／手動ロック後の画面操作は未実施 | docs/verification/admin-autolock-20260923、当時のセッションと画面状態のテスト |
+| T-AUTH-05 | UI＋Application | 管理画面の別利用者切替で破棄確認と非秘密入力の隔離を限定検証 | native切替と他画面を含む全入力の確認は未実施 | docs/verification/admin-autolock-20260923、当時の画面状態のテスト |
 | T-AUTH-06 | Application＋出力統合 | 部分検証済み・統合待ち | 未実施 | testsのAcceptance属性、MVP-PLANの実行記録 |
 | T-AUTH-07 | 保護構成確認 | 未実施 | 未実施 | 未登録 |
 | T-AUTH-08 | 自動保存統合 | System実行、閲覧者権限分離、保存済み連番を限定検証。未保存入力の全画面確認は未実施 | 架空保存先でログイン前/lock中の自動保存を確認 | docs/verification/maintenance-20260922 |

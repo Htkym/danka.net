@@ -44,6 +44,8 @@ public sealed class DatasetSchemaTests : IDisposable
         Assert.Null(reopened.Set<DeceasedRecord>().Single().DeathDate.GregorianYear);
         Assert.Equal(2, reopened.Set<DeceasedHouseholdLink>().Count());
         using var pragma = connection.CreateCommand();
+        pragma.CommandText = "SELECT s.name FROM sqlite_schema AS s, pragma_foreign_key_list(s.name) AS fk WHERE s.type = 'table' AND fk.on_delete <> 'RESTRICT'";
+        Assert.Null(pragma.ExecuteScalar());
         pragma.CommandText = "PRAGMA foreign_key_check";
         using var reader = pragma.ExecuteReader();
         Assert.False(reader.Read());
@@ -193,7 +195,7 @@ public sealed class DatasetSchemaTests : IDisposable
         var person = new Person { Id = Guid.NewGuid(), NameRaw = "架空" };
         db.AddRange(person, new DeceasedRecord { Id = Guid.NewGuid(), PersonId = person.Id, SecularNameRaw = "架空" });
         db.SaveChanges();
-        Assert.Throws<SqliteException>(() => db.Database.ExecuteSqlInterpolated($"DELETE FROM Person WHERE Id = {person.Id}"));
+        Assert.Throws<SqliteException>(() => db.Database.ExecuteSql($"DELETE FROM Person WHERE Id = {person.Id}"));
     }
 
     [Fact, Trait("Acceptance", "T-LED-06"), Trait("Acceptance", "T-ARC-04")]

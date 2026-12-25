@@ -1,8 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
-  <ItemGroup>
-    <ProjectReference Include="../Danka.NET.Application/Danka.NET.Application.csproj" />
-    <ProjectReference Include="$(ZenMvvmRoot)/src/Zen.MVVM/Zen.MVVM.csproj" />
-    <ProjectReference Include="$(ZenMvvmRoot)/src/Zen.MVVM.SourceGenerator/Zen.MVVM.SourceGenerator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-  </ItemGroup>
-</Project>

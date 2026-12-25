@@ -1,0 +1,339 @@
+using Danka.NET.Application.Common;
+using Danka.NET.Application.Settings;
+using Danka.NET.Domain.Text;
+using static Danka.NET.UI.WinUI.AdminEdit;
+
+namespace Danka.NET.UI.WinUI;
+
+internal sealed class AdminWorkspace : WorkspaceComponent
+{
+    private enum Page { Audit, Users, Directory }
+
+    private Page page;
+    private bool ready;
+    private IReadOnlyList<AppUserDetails> users = [];
+    private DirectorySettings? directory;
+    private IReadOnlyList<AuditRow> audit = [];
+    private IReadOnlyList<AuditRow> visible = [];
+    private AuditFilter filter = new();
+    private string[] actors = [], entities = [], actions = [];
+    private AuditRow? selected;
+    private string search = "";
+    private AdminEdit? baseline;
+    private AdminEdit? draft;
+    private AdminSubmission? pending;
+    private string reason = "";
+    private string password = "";
+
+    private bool Authorized => Allowed(Permission.ReadAudit) && Allowed(Permission.ManageUsers) && Allowed(Permission.ManageSettings);
+    protected override bool Dirty => draft is not null && (pending is not null || draft != baseline || password.Length > 0);
+    protected override bool CanSave => Dirty && draft is { } form && Allowed(form.Access) &&
+        (form.Registration is not null || !string.IsNullOrWhiteSpace(reason)) &&
+        (form is not Account { User.Revision: 0 } && pending?.HasPassword != true || password.Length > 0);
+
+    protected override Task LoadAsync(CancellationToken ct) => Authorized ? OpenAsync(Page.Audit, ct) : Task.CompletedTask;
+
+    private async Task OpenAsync(Page next, CancellationToken ct)
+    {
+        if (next == Page.Directory)
+        {
+            directory = await Send(Permission.ManageSettings, (bus, token) => bus.SendAsync(new GetDirectorySettings(), token), ct);
+        }
+        else
+        {
+            var people = await Send(Permission.ManageUsers, (bus, token) => bus.SendAsync(new GetAppUsers(), token), ct);
+            if (next == Page.Audit)
+            {
+                var names = people.ToDictionary(user => user.Id);
+                var rows = new List<AuditRow>();
+                long? before = null;
+                while (true)
+                {
+                    var request = new GetAuditEvents(before, 100);
+                    var batch = await Send(Permission.ReadAudit, (bus, token) => bus.SendAsync(request, token), ct);
+                    rows.AddRange(batch.Select(entry => AuditRow.From(entry, names)));
+                    if (batch.Count < request.Limit) break;
+                    before = batch[^1].Sequence;
+                }
+                audit = visible = rows;
+                actors = Choices(rows.Select(row => row.Actor));
+                entities = Choices(rows.Select(row => row.Event.EntityType));
+                actions = Choices(rows.Select(row => row.Event.Action));
+                filter = new();
+            }
+            users = people;
+        }
+        if (next != Page.Audit)
+        {
+            audit = visible = [];
+            actors = entities = actions = [];
+            filter = new();
+        }
+        page = next;
+        search = "";
+        ready = true;
+        Discard();
+    }
+
+    private static string[] Choices(IEnumerable<string> values) => ["", .. values.Distinct().Order()];
+
+    protected override Element View()
+    {
+        if (!Authorized) return Empty("管理と監査には管理者の権限が必要です。");
+        if (!ready) return string.IsNullOrEmpty(Error) ? Label("読み込み中") : Empty("管理情報を読み込めませんでした。", Btn("RetryAdmin", "再試行", () => Run(LoadAsync)));
+        var main = Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()],
+            Switcher("AdminPages", ["監査ログ", "利用者", "寺院・地区・区分"], (int)page, index =>
+            {
+                if (index != (int)page) Navigate(ct => OpenAsync((Page)index, ct));
+            }).Margin(bottom: 12),
+            (page switch
+            {
+                Page.Audit => AuditGrid(),
+                Page.Users => UsersGrid(),
+                _ => DirectoryGrid()
+            }).Grid(row: 1));
+        if (selected is { } row) return Split(main, $"監査ログ #{row.Event.Sequence:N0}", AuditDetails(row), Escape);
+        if (draft is null) return Split(main, null, null, Escape);
+        var (title, form) = draft switch
+        {
+            Account account => (account.Registration ?? account.User.DisplayName, UserForm(account)),
+            Temple temple => ("寺院名", Field("DirectoryTempleName", "寺院名", temple.Name, value => { if (!Busy && draft is Temple) Edit(temple with { Name = value }); })),
+            Lookup lookup => (lookup.Registration ?? lookup.Name, LookupForm(lookup)),
+            _ => throw new InvalidOperationException()
+        };
+        var needsReason = Dirty && draft.Registration is null;
+        return Split(main, title, form, Escape, draft.Registration is null ? "保存" : "登録", needsReason ? reason : null,
+            needsReason ? value => { if (!Busy && Dirty) { reason = value; Changed(); } } : null);
+    }
+
+    private Element AuditGrid()
+    {
+        var controls = Toolbar(
+            Search("AuditTime", filter.Time, text => Filter(filter with { Time = text }), "日時（年/月/日 時:分）").Width(200),
+            AuditChoice("AuditActor", "操作者", actors, filter.Actor, value => Filter(filter with { Actor = value })),
+            AuditChoice("AuditEntity", "対象の種類", entities, filter.Entity, value => Filter(filter with { Entity = value })),
+            AuditChoice("AuditAction", "操作", actions, filter.Action, value => Filter(filter with { Action = value })),
+            Btn("ResetAuditFilters", "条件をクリア", () => Filter(new()), filter != new AuditFilter()),
+            Label($"{visible.Count:N0} / {audit.Count:N0} 件", 12));
+        var grid = visible.Count == 0
+            ? Empty(audit.Count == 0 ? "監査ログはまだありません。" : "条件に合う操作がありません。")
+            : Table("AuditEventsGrid", visible, row => row.Event.Sequence.ToString(),
+                row => { selected = row; Changed(); },
+                ("日時", 172, row => row.LocalTime),
+                ("操作者", 172, row => row.Actor),
+                ("対象の種類", 160, row => row.Event.EntityType),
+                ("操作", 160, row => row.Event.Action),
+                ("理由", 224, row => row.Event.Reason),
+                ("連番", 92, row => row.Event.Sequence));
+        return Listing(controls, grid);
+    }
+
+    private static Element AuditChoice(string id, string header, string[] values, string selectedValue, Action<string> update) =>
+        Choice(id, header, values, selectedValue, value => value.Length == 0 ? "すべて" : value, update).Width(160);
+
+    private void Filter(AuditFilter next)
+    {
+        if (page != Page.Audit || filter == next) return;
+        filter = next;
+        visible = filter.Apply(audit);
+        if (selected is not null && !visible.Contains(selected)) selected = null;
+        Changed();
+    }
+
+    private static Element AuditDetails(AuditRow row) => VStack(12,
+        Label(row.LocalTime),
+        Label($"操作者　{row.Actor}"),
+        row.Event.ActorUserId is { } id ? Label(id.ToString(), 12) : null,
+        Label($"{row.Event.EntityType} ・ {row.Event.Action}", 16, true),
+        Label(row.Event.EntityId.ToString(), 12),
+        row.Event.Reason is { Length: > 0 } why ? Label($"理由　{why}") : null,
+        Label("変更内容", 16, true),
+        TextBlock(row.FormatChanges()).FontFamily("Cascadia Mono, Consolas").FontSize(12)
+            .TextWrapping().IsTextSelectionEnabled().AutomationId("AuditChangesJson").AutomationName("変更内容の JSON"));
+
+    private Element UsersGrid()
+    {
+        var query = SearchText.Normalize(search);
+        var rows = query.Length == 0 ? users : users.Where(user =>
+            SearchText.Normalize(user.DisplayName).Contains(query) || SearchText.Normalize(user.LoginName).Contains(query)).ToArray();
+        return Listing(Toolbar(
+            Search("AppUserSearch", search, value => SearchOn(Page.Users, value), "利用者名・表示名"),
+            Btn("NewAppUser", "新しい利用者", () => Close(() =>
+                Start(new Account(new(Guid.NewGuid(), 0, "", "", UserRole.Viewer, UserStatus.Active, 0)))), primary: true)),
+            rows.Count == 0 ? Empty("該当する利用者がいません。") : Table("AppUsersGrid", rows, user => user.Id.ToString(),
+                user =>
+                {
+                    if (draft is not Account account || account.User.Id != user.Id) Close(() => Start(new Account(user)));
+                },
+                ("表示名", 200, user => user.DisplayName),
+                ("利用者名", 180, user => user.LoginName),
+                ("役割", 124, user => DisplayText.Of(user.Role)),
+                ("状態", 112, user => Enabled(user.Status == UserStatus.Active))));
+    }
+
+    private Element UserForm(Account account)
+    {
+        var user = account.User;
+        var self = user.Id == User.UserId;
+        bool Active() => !Busy && draft is Account editing && editing.User.Id == user.Id;
+        void Change(Func<AppUserDetails, AppUserDetails> update)
+        {
+            if (Active() && draft is Account current) Edit(new Account(update(current.User)));
+        }
+        return VStack(12,
+            Field("AppUserLogin", "利用者名", user.LoginName, value => Change(current => current with { LoginName = value })),
+            Field("AppUserDisplayName", "表示名", user.DisplayName, value => Change(current => current with { DisplayName = value })),
+            Choice("AppUserRole", "役割", Enum.GetValues<UserRole>(), user.Role, role => DisplayText.Of(role),
+                role => Change(current => current with { Role = role })),
+            Check("AppUserActive", "ログインを許可", user.Status == UserStatus.Active,
+                active => Change(current => current with { Status = active ? UserStatus.Active : UserStatus.Disabled })),
+            Secret("AppUserPassword", user.Revision == 0 ? "初期パスワード（12文字以上）" : "新しいパスワード（変更時のみ、12文字以上）",
+                password, value => { if (Active()) { password = value; Changed(); } }),
+            pending?.HasPassword == true ? Badge("保存結果を確認するには同じパスワードを再入力してください。", true) : null,
+            self ? Label("利用者名・役割・ログイン許可・パスワードを変更すると、保存後に再ログインが必要です。", 12) : null)
+            .WithKey($"account-{user.Id}");
+    }
+
+    private Element DirectoryGrid()
+    {
+        var settings = directory!;
+        var query = SearchText.Normalize(search);
+        var rows = query.Length == 0 ? settings.Lookups : settings.Lookups.Where(option =>
+            SearchText.Normalize(option.LabelRaw).Contains(query) || SearchText.Normalize(option.Code).Contains(query)).ToArray();
+        return Listing(VStack(12,
+            Toolbar(Label(settings.TempleNameRaw, 16, true),
+                Btn("EditTempleName", "寺院名を編集", () => Close(() =>
+                {
+                    if (directory is { } latest) Start(new Temple(latest.TempleNameRaw, latest.ContentChangeSequence));
+                }), draft is not Temple)),
+            Toolbar(Search("LookupSearch", search, value => SearchOn(Page.Directory, value), "名称・コード"),
+                Btn("NewDistrict", "新しい地区", () => NewLookup(LookupKind.District)),
+                Btn("NewHouseholdCategory", "新しい区分", () => NewLookup(LookupKind.HouseholdCategory)))),
+            rows.Count == 0 ? Empty(query.Length == 0 ? "世帯の地区や区分を登録できます。" : "該当する地区・区分がありません。")
+                : Table("DirectoryLookupsGrid", rows, option => option.Id.ToString(),
+                    option =>
+                    {
+                        if (draft is not Lookup lookup || lookup.Option.Id != option.Id)
+                            Close(() => Start(new Lookup(option, option.SortOrder.ToString())));
+                    },
+                    ("種類", 104, option => option.Kind == LookupKind.District ? "地区" : "区分"),
+                    ("名称", 208, option => option.LabelRaw),
+                    ("コード", 148, option => option.Code),
+                    ("表示順", 96, option => option.SortOrder),
+                    ("状態", 112, option => Enabled(option.IsActive))));
+    }
+
+    private void NewLookup(LookupKind kind) => Close(() =>
+        Start(new Lookup(new(Guid.NewGuid(), 0, kind, "", "", 0, true), "0")));
+
+    private Element LookupForm(Lookup lookup)
+    {
+        var option = lookup.Option;
+        void Change(Func<Lookup, Lookup> update)
+        {
+            if (!Busy && draft is Lookup current && current.Option.Id == option.Id) Edit(update(current));
+        }
+        return VStack(12,
+            Field("DirectoryLookupCode", "コード", option.Code,
+                value => Change(current => current with { Option = current.Option with { Code = value } })),
+            Field("DirectoryLookupLabel", "名称", option.LabelRaw,
+                value => Change(current => current with { Option = current.Option with { LabelRaw = value } })),
+            Field("DirectoryLookupSortOrder", "表示順", lookup.Order, value => Change(current => current with { Order = value })),
+            Check("DirectoryLookupActive", "有効", option.IsActive,
+                active => Change(current => current with { Option = current.Option with { IsActive = active } })),
+            !option.IsActive ? Label("無効にしても既存の世帯との関連は残ります。", 12) : null)
+            .WithKey($"lookup-{option.Id}");
+    }
+
+    private static Element Listing(Element toolbar, Element table) =>
+        Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()], toolbar.Margin(bottom: 12), table.Grid(row: 1));
+
+    private static Element Enabled(bool active) => Badge(active ? "有効" : "無効", !active);
+
+    private void SearchOn(Page target, string text)
+    {
+        if (page != target) return;
+        search = text;
+        Changed();
+    }
+
+    private void Start(AdminEdit form)
+    {
+        Discard();
+        baseline = draft = form;
+    }
+
+    private void Edit(AdminEdit value)
+    {
+        draft = value;
+        if (!Dirty) reason = "";
+        Changed();
+    }
+
+    protected override void Escape()
+    {
+        if (draft is not null || selected is not null) Close(Discard);
+    }
+
+    protected override void Discard()
+    {
+        selected = null;
+        draft = baseline = null;
+        pending = null;
+        reason = password = "";
+    }
+
+    protected override void OnUnmount()
+    {
+        Discard();
+        users = [];
+        audit = visible = [];
+        actors = entities = actions = [];
+        filter = new();
+        directory = null;
+        search = "";
+    }
+
+    protected override async Task SaveAsync(CancellationToken ct)
+    {
+        if (draft is not { } form || !CanSave)
+            throw new UseCaseException("VALIDATION_FAILED", "入力内容と保存に必要な項目を確認してください。");
+        var secret = password;
+        password = "";
+        var input = new AdminSubmission(form, form.Registration ?? reason, secret.Length > 0);
+        if (pending is not null && pending != input)
+            throw new UseCaseException("SAVE_CONFIRMATION_REQUIRED", "前回と同じ入力で保存を再試行するか、入力を破棄してください。");
+        pending = input;
+        var operation = Operation(input);
+        var committed = false;
+        try
+        {
+            switch (form)
+            {
+                case Account account:
+                    var userRequest = account.Request(operation, secret, input.Reason);
+                    await Send(form.Access, (bus, token) => bus.SendAsync(userRequest, token), ct);
+                    break;
+                case Temple temple:
+                    var templeRequest = new SaveTempleName(operation, temple.Sequence, temple.Name, input.Reason);
+                    await Send(form.Access, (bus, token) => bus.SendAsync(templeRequest, token), ct);
+                    break;
+                case Lookup lookup:
+                    var lookupRequest = lookup.Request(operation, input.Reason);
+                    await Send(form.Access, (bus, token) => bus.SendAsync(lookupRequest, token), ct);
+                    break;
+            }
+            committed = true;
+            await OpenAsync(page, ct);
+            EnsureActive(ct);
+            if (form is Temple) Runtime.RefreshSettings();
+            Status = "保存しました。";
+        }
+        catch (UseCaseException error) when (!committed && error.Code is "PASSWORD_POLICY" or "LOGIN_CONFLICT" or
+            "LAST_ADMINISTRATOR" or "VALIDATION_FAILED" or "LOGIN_INVALID" or "CONFLICT")
+        {
+            pending = null;
+            throw;
+        }
+    }
+}

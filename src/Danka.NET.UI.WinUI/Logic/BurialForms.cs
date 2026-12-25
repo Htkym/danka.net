@@ -1,0 +1,74 @@
+using Danka.NET.Application.Burial;
+using Danka.NET.Application.Common;
+using Danka.NET.Application.Security;
+using Danka.NET.Domain.Dates;
+using Danka.NET.Domain.Records;
+
+namespace Danka.NET.UI.WinUI;
+
+internal abstract record BurialForm(Guid Id, long Revision)
+{
+    public sealed record Site(Guid Id, long Revision, BurialSiteInput Input) : BurialForm(Id, Revision);
+    public sealed record Node(Guid Id, long Revision, LocationInput Input, string Order) : BurialForm(Id, Revision)
+    {
+        public LocationInput Value => int.TryParse(Order, out int order) ? Input with { SortOrder = order }
+            : throw new UseCaseException("VALIDATION_FAILED", "表示順は整数で指定してください。");
+    }
+    public sealed record Space(Guid Id, long Revision, BurialSpaceInput Input) : BurialForm(Id, Revision);
+    public sealed record Right(Guid Id, Guid? PriorId, long Revision, BurialRightInput Input, DateInput Date) : BurialForm(Id, Revision);
+    public sealed record Interment(Guid Id, Guid? PriorId, long Revision, IntermentInput Input, DateInput Date) : BurialForm(Id, Revision);
+    public sealed record DeleteSpace(Guid Id, long Revision, bool Delete) : BurialForm(Id, Revision);
+    public sealed record VoidRight(Guid Id, long Revision) : BurialForm(Id, Revision);
+    public sealed record CancelInterment(Guid Id, long Revision) : BurialForm(Id, Revision);
+
+    public bool Correction => this is Right { PriorId: not null } or Interment { PriorId: not null };
+    public bool Consequential => this is DeleteSpace or VoidRight or CancelInterment;
+    public Permission Access => Consequential || Correction ? Permission.DeleteOrRestore : Permission.EditLedger;
+
+    public string Action => this switch
+    {
+        DeleteSpace { Delete: true } => "区画を削除",
+        DeleteSpace => "区画を復元",
+        VoidRight => "使用権を無効にする",
+        CancelInterment => "納骨記録を無効にする",
+        _ when Correction => "記載誤りを訂正",
+        Right => "使用権を登録",
+        Interment => "納骨を記録",
+        _ => "保存"
+    };
+
+    public bool CanSubmit(BurialForm? baseline, string reason)
+    {
+        if (!Consequential && this == baseline || Revision > 0 && string.IsNullOrWhiteSpace(reason)) return false;
+        return this switch
+        {
+            Site site => !string.IsNullOrWhiteSpace(site.Input.NameRaw),
+            Node node => !string.IsNullOrWhiteSpace(node.Input.NameRaw),
+            Space space => !string.IsNullOrWhiteSpace(space.Input.CodeRaw) &&
+                (space.Input.CheckStatus != VerificationStatus.Confirmed || !string.IsNullOrWhiteSpace(space.Input.CheckReasonRaw)),
+            Right right => right.Input.HouseholdId.HasValue || right.Input.HolderPersonId.HasValue,
+            Interment interment => interment.Input.DeceasedRecordId != Guid.Empty,
+            _ => true
+        };
+    }
+}
+
+internal sealed class BurialTree(IReadOnlyList<LocationDetails> locations)
+{
+    public IReadOnlyList<LocationDetails> Nodes { get; } = locations;
+    public IReadOnlyList<LocationDetails> Roots { get; } = locations.Where(n => n.ParentId is null).ToArray();
+    private readonly Dictionary<Guid, LocationDetails> byId = locations.ToDictionary(n => n.Id);
+    private readonly Dictionary<Guid, LocationDetails[]> children = locations.Where(n => n.ParentId.HasValue)
+        .GroupBy(n => n.ParentId!.Value).ToDictionary(g => g.Key, g => g.ToArray());
+    public LocationDetails[]? Children(LocationDetails node) => children.GetValueOrDefault(node.Id);
+    public LocationDetails? Find(Guid? id) => id is { } key ? byId.GetValueOrDefault(key) : null;
+
+    public string Path(Guid id) => string.Join(" › ", Ancestors(id).Reverse().Select(n => n.NameRaw));
+    public bool Contains(Guid? scope, Guid id) => scope is null || Ancestors(id).Any(n => n.Id == scope);
+
+    private IEnumerable<LocationDetails> Ancestors(Guid id)
+    {
+        var visited = new HashSet<Guid>();
+        for (var node = Find(id); node is not null && visited.Add(node.Id); node = Find(node.ParentId)) yield return node;
+    }
+}

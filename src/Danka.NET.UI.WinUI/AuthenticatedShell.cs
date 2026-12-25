@@ -1,0 +1,161 @@
+using Danka.NET.Application.Settings;
+using Danka.NET.Application.Storage;
+using Microsoft.UI.Xaml;
+
+namespace Danka.NET.UI.WinUI;
+
+internal sealed class AuthenticatedShell : Component<SessionLease>
+{
+    private WorkspaceRuntime runtime = null!;
+    private string temple = "";
+    private Area area;
+    private bool switching;
+    private int preferenceFailures;
+    private Action refresh = null!;
+    private int version;
+
+    public override Element Render()
+    {
+        runtime = UseContext(WorkspaceRuntime.Context);
+        var (_, update) = UseReducer(0);
+        refresh = UseCallback(() => update(n => n + 1));
+        var (width, _) = UseWindowSize();
+        bool wide = width >= 1280;
+        UseEffect(() =>
+        {
+            runtime.Navigated += Navigate;
+            runtime.SettingsChanged += FetchSettings;
+            runtime.BackupChanged += refresh;
+            FetchSettings();
+            return () =>
+            {
+                runtime.Navigated -= Navigate;
+                runtime.SettingsChanged -= FetchSettings;
+                runtime.BackupChanged -= refresh;
+            };
+        });
+        var admin = Props.User.Role == UserRole.Administrator;
+        var navigation = Grid([GridSize.Star()], [GridSize.Star(), GridSize.Auto],
+            VStack(4, Destination(Area.Roster, "名簿", "名簿", "\uE716"),
+                Destination(Area.Memorial, "過去帳・年忌", "過去帳", "\uE8A5"),
+                Destination(Area.Burial, "墓所・区画図", "墓所", "\uE707")),
+            admin ? VStack(4, Destination(Area.Protection, "保全・持出し", "保全", "\uE72E"),
+                Destination(Area.Admin, "管理・監査", "管理", "\uE713")).Grid(row: 1) : null).Padding(8, 16);
+        var current = area switch
+        {
+            Area.Memorial => Component<MemorialWorkspace>(),
+            Area.Burial => Component<BurialWorkspace>(),
+            Area.Protection when admin => Component<ProtectionWorkspace>(),
+            Area.Admin when admin => Component<AdminWorkspace>(),
+            _ => Component<RosterWorkspace>()
+        };
+        var path = runtime.Preferences.LastWorkspaceDirectory ?? "";
+        var status = runtime.Backup;
+        var (label, warning) = status.State switch
+        {
+            AutomaticBackupState.NotConfigured => ("自動バックアップ未設定", true),
+            AutomaticBackupState.Failed => ("バックアップ失敗", true),
+            AutomaticBackupState.Running => ("バックアップ中", false),
+            _ when status.ErrorCode is not null => ("バックアップ要確認", true),
+            AutomaticBackupState.Succeeded => ("バックアップ済み", false),
+            AutomaticBackupState.WorkspaceClosed => ("バックアップ確認中", false),
+            _ => ("自動バックアップ有効", false)
+        };
+        var user = admin ? DropDownButton(Props.User.DisplayName, ContentFlyout(VStack(8,
+                Label("管理者", 16, true),
+                Check("SkipSignIn", "ログインを省略する", runtime.Preferences.SkipSignIn, ToggleSkip),
+                Label("共用PCでは使用禁止。次回から管理者として自動ログインします。", 12).MaxWidth(256))))
+                .AutomationId("Account").AutomationName("利用者とログイン設定").WithKey($"Account-{preferenceFailures}")
+            : (Element)Label($"{Props.User.DisplayName} ・ {DisplayText.Of(Props.User.Role)}").VAlign(VerticalAlignment.Center);
+        var title = TitleBar(temple.Length == 0 ? "Danka.NET" : $"Danka.NET　{temple}").AutoRefreshDragRegions()
+            .Content(HStack(16, Badge(runtime.Lifecycle.IsDemo ? "試用台帳" : "保存先").ToolTip(path).AutomationName(path),
+                width >= 1160 ? TextBlock(path).MaxWidth(172).TextTrimming(TextTrimming.CharacterEllipsis)
+                    .ToolTip(path).VAlign(VerticalAlignment.Center) : null,
+                Badge(label, warning).AutomationId("BackupStatus").ToolTip(status.LastSuccessfulAtUtc is { } at
+                    ? $"最終成功　{at.ToLocalTime():yyyy/MM/dd HH:mm}" : "バックアップ成功の記録がありません")))
+            .RightHeader(HStack(8, user, Btn("Lock", "ロック", () => _ = LockAsync()).SubtleButton()));
+        return Grid([GridSize.Px(wide ? 220 : 88), GridSize.Star()], [GridSize.Auto, GridSize.Star()],
+            title.Grid(columnSpan: 2), navigation.Grid(row: 1),
+            Border(current.WithKey($"{area}-{version}").Provide(WorkspaceRuntime.Lease, Props)).Background(Theme.LayerFill).CornerRadius(8)
+                .Grid(row: 1, column: 1));
+
+        Element Destination(Area target, string name, string shortName, string glyph)
+        {
+            var icon = Icon(FontIcon(glyph, fontSize: 16)).VAlign(VerticalAlignment.Center);
+            var destination = wide ? HStack(12, icon, Label(name, 14, area == target)) :
+                VStack(4, icon.Center(), Label(shortName, 12, area == target).Center());
+            var button = Button(destination, () => _ = SwitchAsync(target))
+                .SubtleButton()
+                .Padding(12, 12)
+                .HAlign(HorizontalAlignment.Stretch).HorizontalContentAlignment(wide ? HorizontalAlignment.Left : HorizontalAlignment.Center)
+                .AutomationId("Nav" + target).AutomationName(name).ToolTip(name);
+            return area == target ? button.Background(Theme.SubtleFill).Foreground(Theme.AccentText)
+                .AutomationName(name + "（選択中）").BorderThickness(4, 0, 0, 0).BorderBrush(Theme.AccentText) : button;
+        }
+    }
+
+    private void Navigate(Area target)
+    {
+        area = target;
+        version++;
+        refresh();
+    }
+
+    private async Task SwitchAsync(Area target)
+    {
+        if (switching || area == target) return;
+        switching = true;
+        try
+        {
+            if (await runtime.Guard.CanLeaveAsync() && !Props.CancellationToken.IsCancellationRequested) runtime.Open(target);
+        }
+        finally { switching = false; }
+    }
+
+    private async Task LockAsync()
+    {
+        var token = Props.CancellationToken;
+        try
+        {
+            if (await runtime.Guard.CanLockAsync(() => runtime.Interaction.ConfirmAsync("処理中にロックしますか。",
+                "未保存の入力を破棄します。保存処理の結果は、再ログイン後に確認してください。", token).AsTask())
+                && !token.IsCancellationRequested) runtime.Session.Lock();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private void ToggleSkip(bool value)
+    {
+        if (Props.CancellationToken.IsCancellationRequested || Props.User.Role != UserRole.Administrator) return;
+        if (!runtime.Preferences.TrySetSkipSignIn(value))
+        {
+            preferenceFailures++;
+            _ = ReportPreferenceFailureAsync();
+        }
+        refresh();
+    }
+
+    private async Task ReportPreferenceFailureAsync()
+    {
+        var state = runtime.Preferences.SkipSignIn ? "有効" : "無効";
+        try
+        {
+            await runtime.Interaction.NotifyAsync("ログインの設定を保存できません",
+                $"ログインの省略は{state}なままです。アプリの設定ファイルに書き込めるか確認してください。", Props.CancellationToken);
+        }
+        catch (OperationCanceledException) when (Props.CancellationToken.IsCancellationRequested) { }
+    }
+
+    private void FetchSettings() => _ = ReadAsync();
+    private async Task ReadAsync()
+    {
+        try
+        {
+            var guard = new SessionGuard(runtime.Session, Props, Props.CancellationToken);
+            var result = await guard.SendAsync(Permission.Read, token => runtime.Bus.SendAsync(new GetDirectorySettings(), token), default);
+            temple = result.TempleNameRaw;
+        }
+        catch (Exception) { temple = "寺院名を取得できません"; }
+        if (!Props.CancellationToken.IsCancellationRequested) refresh();
+    }
+}

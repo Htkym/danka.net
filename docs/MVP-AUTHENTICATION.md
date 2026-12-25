@@ -1,29 +1,30 @@
 # 認証とセッションの接続
 
-2026-09-19。ApplicationのAuthenticationSessionはInfrastructureのIAuthenticationGateway実装だけから認証結果を受け取る。呼出元がRoleを指定するログインAPIは持たない。3役割の許可表はRolePermissionsに固定し、未知enumは拒否する。
+ApplicationのAuthenticationSessionはInfrastructureのIAuthenticationGateway実装だけから認証結果を受け取る。呼出元がRoleを指定するログインAPIは持たない。3役割の許可表はRolePermissionsに固定し、未知enumは拒否する。
 
-SessionLeaseはログインごとに新しい識別子と取消tokenを持つ。ロック、利用者変更、資格情報/役割/状態の変更を検出した確定検査、破棄によって古いleaseを無効にする。遅れて返ったログイン結果はロックを解除しない。自動ロックはTimeProviderの単調時刻を使う。初期値10分、設定できる範囲は1分〜24時間。実運用の適切な値は設定画面で変更できるよう後続で接続する。
+SessionLeaseはログインごとに新しい識別子と取消tokenを持つ。ロック、利用者変更、資格情報/役割/状態の変更を検出した確定検査、破棄によって古いleaseを無効にする。遅れて返ったログイン結果はロックを解除しない。自動ロックはTimeProviderの単調時刻を使う。初期値10分、設定できる範囲は1分〜24時間。管理者が「保全・持出し」の「自動バックアップ設定」で変更できる。
 
-CommitはApplication内のinternal操作で、UI向けIAuthenticationSessionには公開しない。同じ取引内でDBから読んだ最新UserAccessと現在のlease/権限を確認し、短い同期DB commitまたはファイル名の確定をLockと直列化する。callbackに非同期処理やPDF生成を入れない。Applicationの各ユースケースは必ず入口でもCaptureを呼び、結果を返す前にもleaseを検査する。UIはロック時に個人情報を隠し、同じ利用者の再認証まで未保存入力を戻さない。このUI接続と業務UseCaseへの組込みはまだ未実装。
+CommitはApplication内のinternal操作で、UI向けIAuthenticationSessionには公開しない。同じ取引内でDBから読んだ最新UserAccessと現在のlease/権限を確認し、短い同期DB commitまたはファイル名の確定をLockと直列化する。callbackに非同期処理やPDF生成を入れない。Applicationの各ユースケースは必ず入口でもCaptureを呼び、結果を返す前にもleaseを検査する。ロックで認証済みの画面を取り外し、図面の画像と編集中の状態を破棄する。再認証後は保存済みの値から読み直す。手動ロックで未保存の変更があれば保存・破棄・キャンセルを選べる。無操作によるロックには確認を挟まない。
 
 SqliteAuthenticationGatewayは暗号化DB内の利用者を検査し、失敗回数・5回失敗後の5分拒否・成功時リセットを監査/変更連番と同時に保存する。未知利用者・停止中利用者には有効なアクセスを返さない。認証されたパスワードが確認できても後続で取消された場合があるため、監査の成功ActionはCredentialsVerifiedとする。アプリの画面が実際に開いたという意味ではない。
 
-パスワードはMicrosoft.Extensions.Identity.Core 10.0.12のPasswordHasherを使う。Identity V3、PBKDF2 SHA512、saltと形式ヘッダーを含む標準形式、210000回。新規パスワードは12文字以上、1024 UTF16コード単位以下、不正UTF16なし。ハッシュや秘密を一般ログ/監査の差分へ書かない。通常可搬exportでは認証秘密を除く。権限管理/最後の管理者/管理者再設定/バックアップからの復旧は後続。
+パスワードのハッシュ化には `Microsoft.Extensions.Identity.Core` 11.0.1 の `PasswordHasher` を使う。Identity V3、PBKDF2 SHA512、saltと形式ヘッダーを含む標準形式、210000回。新規パスワードは12文字以上、1024 UTF16コード単位以下、不正UTF16なし。ハッシュや秘密を一般ログ/監査の差分へ書かない。通常可搬exportでは認証秘密を除く。利用者管理の画面と復旧手順は [動作確認手順](V0.1-OPERATION-CHECK.md) を参照。
 
 EncryptedDatasetDatabaseは既存DBのみを開き、DatasetId・schemaVersion・検索正規化版を検査する。欠落・不一致を空DBへ置き換えない。受け取ったDatasetKeysはworkspace側の所有で、factoryは共有鍵を勝手に破棄しない。UIの構成ルート以外はこのfactoryやDbContextへアクセスしない。
 
 検証: Applicationセッション13ケースは仮想時刻・取消・遅延ログイン・権限変更・最終確定との競合を検査。Infrastructure4ケースは実暗号化DBの認証、再読込、拒否期間、監査秘密除外、誤データの非上書きを検査。認証UIの受入を実施したという主張ではない。
 
-参照: https://github.com/dotnet/aspnetcore/blob/v10.0.12/src/Identity/Extensions.Core/src/PasswordHasher.cs 。TimeProvider試験にはMicrosoft.Extensions.TimeProvider.Testing 10.10.0を使用する（本体の10.0.12と版体系が異なる）。
+認証の設定は [PasswordCredentials.cs](../src/Danka.NET.Infrastructure/Security/PasswordCredentials.cs) にある。
 
 追記: Changedと取消callbackの例外は個別に隔離する。通知失敗の件数と固定ログコードだけを記録し、例外に含まれ得る入力値はログへ流さない。自動ロックのtimerからUIへ通知するため、UI購読側はDispatcherへ戻す必要がある。二つのgatewayを同時使用する回帰試験を追加した。SQLiteのBEGIN IMMEDIATEが利用者の読取りより先にwriterを予約するため、失敗回数を失わず5回で拒否へ移る。独立レビューで当初挙げられたこの競合の指摘は、同版の公式実装確認により撤回された。
 
-## ログインの省略（2026-10-20）
+## ログインの省略
 
 デモや一人で使うPC向けに、パスワード入力を省略する設定を追加した。設定値`SkipSignIn`と前回の保存先は保存先DBではなく、このPCのアプリ設定`%LOCALAPPDATA%\Danka.NET\preferences.json`に保存する（MSIXではパッケージのLocalCacheへリダイレクトされる）。パスワードや回復コードは保存しない。
 
-- オンにできるのは、管理者としてログイン中の利用者だけである（左下のアカウントメニューの「ログインを省略する（このPC）」）。オフにする操作は初期画面とログイン画面からも行える。画面の切替を無効にするだけでなく、WorkspaceViewModelの設定時にも現在のセッションの役割を検査し、未ログインや管理者以外からのオンは保存しない。
-- オンのとき、保存先の作成・オープン・形式更新・復旧の後と、ログイン画面の「ログインせずに開く」で、Zendiator経由で`SignInAutomatically`を実行する。`SqliteAuthenticationGateway.AuthenticateAutomaticallyAsync`は有効な管理者のうち作成日時（同時刻はId）が最も古い一人を選び、通常のログインと同じUserAccess検査・SessionLease・自動ロックでセッションを開始する。パスワードの検証や資格情報・失敗回数の変更は行わず、監査には`AutomaticSignIn`を記録する。ユーザー指定により対象の保存先は限定しない（デモ用以外の保存先も含む）。
-- この設定がオンのPCでは、ロックと自動ロックは表示中の個人情報を隠すだけで、誰でも「ログインせずに開く」から管理者として再開できる。共用PCや実データの運用では使わない。初期画面とログイン画面に警告を表示する。
+- オンにできるのは、管理者としてログイン中の利用者だけである（タイトルバーの利用者メニューの「ログインを省略する」）。オフにする操作は初期画面とログイン画面からも行える。画面の切替を無効にするだけでなく、`AuthenticatedShell.ToggleSkip` でも現在のセッションの役割を検査し、未ログインや管理者以外からのオンは保存しない。
+- オンのとき、保存先の作成・オープン・形式更新・復旧の後と、ログイン画面の「ログインを省略して再開」で、Zendiator経由で`SignInAutomatically`を実行する。`SqliteAuthenticationGateway.AuthenticateAutomaticallyAsync`は有効な管理者のうち作成日時（同時刻はId）が最も古い一人を選び、通常のログインと同じUserAccess検査・SessionLease・自動ロックでセッションを開始する。パスワードの検証や資格情報・失敗回数の変更は行わず、監査には`AutomaticSignIn`を記録する。ユーザー指定により対象の保存先は限定しない（デモ用以外の保存先も含む）。
+- この設定がオンのPCでは、ロックと自動ロックは表示中の個人情報を隠すだけで、誰でも「ログインを省略して再開」から管理者として再開できる。共用PCや実データの運用では使わない。初期画面とログイン画面に警告を表示する。
+- 設定の保存時は書き込みを排他制御し、ファイルを読み直して変更対象の項目だけを更新する。解除の保存に失敗した場合はその旨を表示する。自動ログインは、操作開始時に省略の警告を表示しており、認証直前にも設定が有効な場合に限る。ほかのウィンドウで解除した場合や、設定を読み取れない場合はパスワード入力に戻る。別のウィンドウで有効にした直後は、すでに開いていた画面から警告を見ずに自動ログインすることはない。
 
-検証: Applicationの自動セッション、Infrastructureの管理者なしの拒否・最古の管理者の選択・監査・資格情報の非変更、Presentationの前回の保存先・作成後の自動ログイン・ロック後の再開・設定オフ時の拒否・未ログイン時にオンへできないことを対象試験で確認した。WinUIは架空データの隔離コピーでUI Automationと画面写真を確認した（`artifacts/fleet-mvp/ui-modern-20261014`）。利用者による受入ではない。
+自動ログイン時の管理者選択、管理者不在時の拒否、監査、資格情報の維持は Application と Infrastructure のテストで確認する。実機での手順は [ログインの省略を試す場合](V0.1-OPERATION-CHECK.md#ログインの省略を試す場合) を参照。

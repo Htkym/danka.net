@@ -42,9 +42,8 @@ public sealed class HouseholdService
         InputValidation.Text(search, "検索語", 1024);
         if (skip < 0 || take is < 1 or > 100) throw new UseCaseException("VALIDATION_FAILED", "一覧の表示範囲を確認してください。");
         var key = SearchText.Normalize(search);
-        return executor.ReadAsync<IReadOnlyList<HouseholdDetails>>(deleted ? Permission.DeleteOrRestore : Permission.Read, async (transaction, token) =>
-            (await transaction.Households.SearchAsync(key, districtId, categoryId, deleted, skip, take, token).ConfigureAwait(false))
-                .Select(HouseholdDetails.From).ToArray(), cancellationToken);
+        return executor.ReadAsync<IReadOnlyList<HouseholdDetails>>(deleted ? Permission.DeleteOrRestore : Permission.Read, (transaction, token) =>
+            transaction.Households.SearchAsync(key, districtId, categoryId, deleted, skip, take, token), cancellationToken);
     }
 
     private static async ValueTask<HouseholdSaveResult> SaveCoreAsync(WorkspaceOperation operation, SaveHousehold request, CancellationToken token)

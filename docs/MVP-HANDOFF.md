@@ -1,202 +1,67 @@
-# Danka.NET v0.1 MVP 再開メモ
+# Danka.NET v0.1 開発引き継ぎ
 
-2026-09-23更新。ユーザーは、機能実装と利用者向け手順書の引渡しをv0.1 MVP開発の一旦の完了境界とし、画面の動作確認は自身で行うと指定した。手順は`docs/V0.1-OPERATION-CHECK.md`。受入台帳の未実施項目を合格に変更せず、実データ試用と公開リリースは含めない。2026-09-22の停止記録は過去の区切りである。
+現在の対象は、架空データを使った Windows での試用です。起動と検証には [開発手順](../README.ja.md)、業務の流れには [動作確認手順](V0.1-OPERATION-CHECK.md) を使ってください。以前の試験用 MSIX には今回の画面は含まれていません。
 
-## 2026-10-20 UI刷新とログインの省略
+## 作業を再開するとき
 
-ユーザー指示でWinUIの全画面をゼロベースで見直した。App.xamlの共通スタイル（カード、見出し、アイコンボタン、列挙値の日本語表示）、Micaのタイトルバーと自動バックアップ表示、左ナビゲーションとアカウントメニュー、各編集画面の見出しとカード構成へ刷新した。既存のAutomationIdは維持し、旧「表示する台帳」ComboBox（WorkspaceTab）だけをナビゲーション項目（NavHouseholds、NavPeople〜NavAdmin）へ置き換えた。
+- アプリとテストには .NET 11 SDK が必要です。`global.json` は 11.0.100 以降の 11.0 系から SDK を選びます。
+- [統合仕様](REACTOR-INTEGRATION.md)に画面、アプリケーション層、テストの対応があります。名簿、過去帳・年忌、墓所・区画図が日常業務の入口です。管理者は保全・持出しと管理・監査も使えます。
+- 認証や保全を変更する前に、[セッションと自動ログイン](MVP-AUTHENTICATION.md)、[保存先と復旧](MVP-WORKSPACE.md)、[トランザクション](MVP-TRANSACTIONS.md) を確認してください。
+- 作業用データは `artifacts/fleet-mvp/` に置きます。新しく作った空フォルダーを復旧先にします。試験用のパスワードや回復コードもリポジトリに記録しません。
 
-デモ用に、前回の保存先を一操作で開く機能と、PC単位のログイン省略を追加した。ログイン省略をオンにできるのはログイン中の管理者だけで、自動ログインは監査に`AutomaticSignIn`として残る（`docs/MVP-AUTHENTICATION.md`）。`System.Security.Cryptography.Pkcs`は新しい脆弱性警告（NU1902/NU1903）のため、ユーザー承認のうえ10.0.13へ更新した。
+## アプリアイコンと Microsoft Store
 
-刷新中に既存の不具合も直した。x:Bindの関数バインドは引数がnullへ変わると再評価されず、他の画面から「世帯」へ戻ると空白になっていた。nullにならないSelectedTabを引数にした。世帯の関連記録カード、区画の削除ボタン、地図図形の座標、年忌の終了年に古い表示が残る問題はFallbackValueで解消した。EditorHostの内容がnullになると編集ViewのDataContextが親のWorkspaceViewModelへ戻り、`(XEditor)DataContext`で例外になっていたため、対象型の時だけBindings.Updateし、それ以外はStopTrackingする。
+[鯉の原画](../imgs/icon.png)は 2048×2048 の透過 PNG です。EXE とウィンドウには [AppIcon.ico](../src/Danka.NET.UI.WinUI/Assets/AppIcon.ico) を使います。Partner Center の [1:1 アプリアイコン](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/screenshots-and-images) には [300×300 の PNG](../src/Danka.NET.UI.WinUI/Assets/Square150x150Logo.scale-200.png) を使えます。
 
-検証: WinUI Debug x64 build 0警告0エラー。Presentation 38件、Application 22件、Infrastructure 132件成功。架空データの隔離コピー（`artifacts/fleet-mvp/ui-modern-20261014/workspace`）を別identityの開発パッケージ`DankaNET.UiModernDev`で`winapp run --debug-output`起動し、全画面の遷移、世帯への復帰、ロック、再開、ログイン省略の切替をUI Automation 16項目と画面写真で確認した（同フォルダーの`run-04`）。導入済みの試験用MSIX 1.0.0.1と元のfixtureは変更していない。利用者の受入、表示倍率・ハイコントラスト・最小幅での確認、新しい試験用MSIXの作成は未実施。
+原画を差し替える場合は、[Package.appxmanifest](../src/Danka.NET.UI.WinUI/Package.appxmanifest) を作業用フォルダーにコピーし、リポジトリのルートから `winapp manifest update-assets imgs/icon.png --light-image imgs/icon.png --manifest <コピー先のマニフェスト>` を実行します。生成先の `app.ico` で `AppIcon.ico` を更新し、[Assets](../src/Danka.NET.UI.WinUI/Assets) と同名の PNG を置き換えます。通常のビルドで画像の再生成は不要です。
 
-## 2026-09-23 の進捗と次の位置
+発行元の `AppPublisher` は仮の値です。[Store 提出前の確認事項](https://learn.microsoft.com/en-us/windows/apps/publish/store-readiness-checklist)に従い、マニフェストの `Identity/Name`、`Identity/Publisher`、`Properties/PublisherDisplayName` を Partner Center の製品 ID 情報と一致させてから提出用パッケージを作成します。
 
-mainの最新HEADは`git log -1`で確認する。公開地図の区画選択から複数候補・公開版・図形強調へ進む導線を`19ace98`で実装。差替え済み候補、未保存確認の取消、選択版をPresentation限定1件で確認し、WinUI Release buildは警告/エラー0。独立レビュー後に遷移先の詳細を未保存確認前へ準備し、表示前に公開ポインタを再確認した。確認後から最終照合までの競合とnative実操作は未受入として`docs/verification/map-search-20260923`に残す。
+## 検証と受入の区別
 
-参考満年齢の別表示は`35b3f1d`で統合し限定3件成功。管理者backend/UI、監査履歴、設定可能な自動ロックは`ac3a3fb`から`6cb48e1`までのコミットで統合。管理者の秘密除外・同一操作再試行・最後の有効管理者保護、監査55件のページング、同一利用者ロックと別利用者確認、仮想時刻/DB保存値を集中試験した。自己パスワード変更後は保存成功を示した上で再ログインへ進み、旧操作が新セッションの入力を消さないよう修正した。対象試験1件と独立レビューに追加のHigh/Medium指摘なし。証跡は`docs/verification/admin-autolock-20260923`。管理画面のnative実操作は未確認。
+| 確認する対象 | 方法 |
+|---|---|
+| 業務規則と保存・復旧 | `danka.net.slnx` のテスト。異常系は対応する Infrastructure の試験を確認します。 |
+| WinUI とデータの受け渡し | `scripts/Test-NativeAdapters.ps1` で実際のコントロールを起動します。 |
+| 5領域の通し操作 | `scripts/Test-Ui.ps1 -ExerciseDemo -JapaneseIme` で架空台帳を作成し、出力した2形式を別々のフォルダーに復旧します。 |
+| 寺院での受入 | [利用範囲と代替運用](V0.1-SCOPE.md)を確認し、実見本、外字、施設の番号体系、日付の判断、印刷した案内図を担当者と照合します。 |
 
-世帯から家族・故人・墓所へ移動する導線を`f29cbde`で統合した。墓所の厳密な世帯ID逆参照queryは`febad60`、削除リンクfixture修正は`e72299e`。同一区画再表示時の古い詳細保持と、関連確認後の別詳細再取得を修正した。対象Infra1件、Presentation3件、独立レビューはHigh/Medium指摘なし。`docs/V0.1-SCOPE.md`に限定試用の対象と代替運用を記載した。Root以外はdotnet build/test/restoreを実行しない。
+[受入台帳](MVP-ACCEPTANCE.md)には84ケースごとの条件があります。利用者による通し確認や、実データで運用できるかの判断は残っています。画面上で保存や出力ができたことだけで受入済みにはしません。
 
-地図の図形から台帳区画へ戻る導線を`b4a7d78`で統合し、所在未確認診断も図形の有無で区別できるようにした。限定Presentation3件、Infrastructure1件とWinUI Release build（8projects/0errors/0warnings）成功。独立レビューのHigh/Medium指摘は修正済み。証跡は`docs/verification/map-cross-20260923`。隔離先へのbackup/portable復旧2件、旧スキーマ更新と失敗時の旧世代保持2件も再実行して成功した。管理者権限でマシンのTrustedPeopleへ試験証明書を登録し、自己完結MSIXをこの開発PCへ導入した。架空世帯の保存・通常終了・再起動後保持、試験用MSIXの1.0.0.0→1.0.0.1更新後の保持まで確認済み。現在インストールされているのは試験用1.0.0.1で、アプリは終了している。証跡は`docs/verification/offline-package-20260923`、`native-smoke-20260923`、`schema-upgrade-20260923`。次はSDKなしの合意対象PC、旧スキーマを伴う実アプリ更新、実見本、利用者受入の条件を照合する。寺院見本担当と対象PCは未定のため、実見本・外部利用者の受入を完了と記録しない。`concept/`元の未追跡10ファイルは変更・削除・stageしない。Fleet worktreeや資料は`artifacts/fleet-mvp/`内だけに置く。公開リリースは含めない。
+## .NET 11 移行後の確認範囲
 
-2026-09-22更新。b61473cの停止後に継続指示を受け、get_goalのactiveを確認して再開した。ゴールはv0.1 MVP全体で、未完了。以下の停止記録は過去時点の証跡である。
+2026年12月25日、アプリ4件とテスト5件を .NET 11 と C# 15 に移行しました。確認には Windows x64 と架空の台帳を使いました。
 
-## 2026-09-22 の一時停止
+| 対象 | 結果 |
+|---|---|
+| 業務処理と画面ロジック | `8f2417a` のソースから SDK 11.0.101 で Release テストを実行し、ドメイン24件、Application 23件、Infrastructure 133件、画面ロジック41件の計221件が成功しました。SQLite のテーブル間の外部キーはすべて `ON DELETE RESTRICT` でした。 |
+| WinUI | `55732a7` で描画とテスト計測の依存関係を更新しました。変更はソリューション外の WinUI 2プロジェクトに限られます。SDK 11.0.100 で x64 の実機テスト6件が成功しました。 |
+| x64 MSIX | `55732a7` から SDK 11.0.101 で署名なしの MSIX を作成しました。一時的なアプリ ID で展開版を起動し、同梱の .NET 11.0.1、EF Core 11.0.1、SQLite3 Multiple Ciphers の読み込みを確認しました。EXE・DLL 330個の内容は MSIX とすべて一致しました。 |
+| 通し操作 | Debug と MSIX 展開版の双方で41画面・状態を確認しました。検査した対話要素は Debug が延べ1,502件、MSIX 展開版が延べ1,486件です。通常バックアップと可搬ファイルから別々の保存先に復旧し、それぞれで世帯を開きました。MSIX 展開版から、入口と矢印を含む A4 横1ページの案内 PDF も保存しました。 |
+| 表示と操作 | ライト、ダーク、アプリ内で再現したハイコントラストの各配色を、検証ウィンドウの倍率 100%、150%、200% で確認しました。9条件で一覧の両端、保存欄、図形のサイズ変更、全体表示、取り消しとやり直しを確認しました。 |
 
-ユーザーの「キリが良かったらとまってくれる？リミットきそうなので」という指示により、この区切りでgoalをpausedにする。MVP全体は未完了。直近の製品実装は5e698f0f7b56b7ff52025d4feb932daab9246828でcommit/push済み。最終WinUI buildは8projects/0errors/0warnings、限定試験と独立レビューは下記証跡に記録済み。
+日本語 IME で130文字を確定し、終了確認をキャンセルした後も全文と入力欄のフォーカスが保たれることを確認しました。その後、世帯名を「架空山田家」に変更して保存しました。Release の初回検査では、世帯名欄のフォーカス確認が一度タイムアウトしました。3秒の判定条件を変えずに記録を追加した検査では再現しませんでした。高速な連続入力後、終了要求から確認ボタンを検出するまで約4.7秒かかった例があります。
 
-停止時、子3者の割当はすべてcompleted。起動中の製品アプリはなく、Rootが開始したbuild/test/native sessionも終了している。公開地図表示の5filesは内部worktree published-map-viewerに保存済みだが、未回収・未検証。次の再開はそのSHA照合と検索画面からの遷移接続から始める。停止直前の継続turnはgit/メモ/実装の読取り確認のみで、新しい実装やagent割当は始めていない。元のconcept10ファイルは未追跡のまま維持する。
+ARM64 はアプリと実機テストのビルドを確認しました。暗号化した台帳には x64 専用の SQLite ライブラリを使います。署名付きインストールと寺院での受入は未実施です。
 
-以下のactive/commit準備という記述は停止前の経過であり、この停止記録を優先する。ユーザーが再開を指示するまでgoal作業を続けない。
-## 現在の作業
+## Reactor 移行時の確認範囲
 
-ゴールはDanka.NET v0.1 MVP全体、activeで未完了。保全追加は64601533089c545f755103fc750270d6b650065bでcommit/push済み。寺院名・世帯項目と公開地図候補queryを今回の区切りとしてcommitする。最新HEADはgit logで確認する。公開リリースはしない。
+2026年12月25日、Windows x64 と架空の台帳でアプリ `4fe399f` を確認しました。別のリポジトリを隣に置かず、独立した作業ツリーで .NET SDK 10.0.400 を使って署名なしの x64 MSIX を作成しました。
 
-### 直近で検証した実装
+| 確認した対象 | 結果 |
+|---|---|
+| Release の自動テスト | ドメイン24件、Application 23件、Infrastructure 133件、画面ロジック41件の計221件が成功しました。 |
+| WinUI の実機テスト | 入力、関連先の折り返し、歴史日付、仮想化一覧、Win2D、画像の変換の6件が成功しました。 |
+| Debug の通し操作 | 41画面・状態で対話要素を延べ1,501件検査しました。 |
+| Release の通し操作 | MSIX を展開し、一時的なアプリ ID で起動しました。41画面・状態で対話要素を延べ1,498件検査しました。MSIX と起動時の EXE・DLL 329個の内容はすべて一致しました。 |
+| 表示と操作 | ライト、ダーク、ハイコントラストの配色を 100%、150%、200% で確認しました。9条件で一覧の両端、保存欄、図形の選択、ドラッグによるサイズ変更、全体表示、元に戻す操作、やり直しを確認しました。 |
 
-- 保全履歴、System自動バックアップ、保持世代整理、管理者の設定・履歴画面を統合済み。証跡はdocs/verification/maintenance-20260922。nativeのログイン前/lock中自動保存、保持1件、正常終了exit0まで確認。DIのScoped Zendiatorをrootで取得して監視が失敗した不具合は専用AsyncScopeで修正した。アプリは終了済み。
-- Application.Settingsの寺院名/地区/区分を、既存DatasetMetadataとBasicLookupへ保存する。GetDirectorySettingsはRead、変更はManageSettings。内容連番/Revision、receipt、監査、Kind固定、非削除無効化。backend2件成功・警告0、16files reviewは指摘なし。
-- 世帯の地区/区分filterと編集、所属人物の代表者選択、候補更新と100件単位のページングを接続。既存代表者はGetPersonで補完。代表者linkを同時保存する既存HouseholdServiceはUC02に従い維持する。新DirectorySettingsEditor/ViewをApp/template/selectorへ登録済み。
-- UI5件成功。追加レビューでfilter IDのlock保持と、DiscardDraft後の別利用者への検索語/条件持越しを修正した。表示所有者_viewOwnerIdを入力所有者_draftOwnerIdから分離し、検索条件は同利用者で保持、別利用者へ移る際にclear。対象1件はdirectory-ui-test-4で成功。test-3の誤assert失敗は成功扱いしない。
-- 最終WinUI buildはdirectory-winui-build-4.log、8projects/0errors/0warnings。初回のNETSDK1047はZen.WinUIを-r win-x64 restoreして解消。WMC1506はimmutable行のOneWayをOneTimeへ修正。UI review rev3は指摘なし、SHA EC454FADBC5064E38B6B981A0DFE532AC32B97235A253A73F4B481DF9168C4FD。fixed11files input SHA 0BE533378D6EBFDBEBAA564C953113AF089EFB07159B17A18DC6F293D804E585。
-- GetPublishedMapTargetsはReadで、同施設/有効区画、active文書の現PublishedRevisionId+Published状態だけをSQL joinで取得する。旧DocumentsAsyncの100件上限を使わず全候補を返す。未登録/公開図なしを区別。backend1件と9files reviewは成功。画面導線はまだ未統合。
+221件は `3c5b879`、WinUI の6件は `8afb314` で実行しました。各試験とそのコンパイル対象が `4fe399f` まで変わっていないことを確認済みです。通し操作では、使用権・納骨の日付を変えずに備考を訂正する操作、閲覧者の制限、2形式の隔離先への復旧も確認しました。
 
-証跡はdocs/verification/directory-settings-20260922、作業資料はartifacts/fleet-mvp/admin-ledger-20260922。原本concept10ファイルは未追跡のまま変更・stageしない。Rootだけがdotnet build/test/restoreを逐次実行し、TEMP/TMPはartifacts/fleet-mvp/temp。全体試験は繰り返さない。現在の追加設定/世帯画面のnative実操作は未実施。
+日本語 IME で130文字を確定し、未保存の終了確認でキャンセルを選んだ後も、全文とフォーカスが元の欄に残りました。高速でキーを連続送信した直後は、確認画面の表示に数秒かかることがあります。
 
-### 次の作業とFleet
+倍率は検証用ウィンドウに設定し、ハイコントラストの配色はアプリ内で再現しました。Windows 全体のコントラストテーマの切り替え、ARM64 実機での起動、GPU デバイスの強制切断、証明書を使った署名と一般配布環境へのインストールは試していません。
 
-/root/resumed_portable_repairはpublished-map-viewer revision1を内部worktree artifacts/fleet-mvp/worktrees/published-map-viewerへ実装済み、Root未回収。基準6460153＋map-target-review-input-1.json（SHA 2F7D0A072C3A09E112C071966CA2C43F1415638F402E9CFE15C120D2EE8FA0BB）。所有はMapEditor.cs、追加MapEditor.Navigation.cs、MapShapeEditor.cs、MapEditorView.xaml/.csの5files。固定methodはTask<bool> OpenPublishedTargetAsync(Guid burialSpaceId, PublishedMapTarget target, CancellationToken=default)、呼出元がActivateAsyncした状態で呼ぶ。CanLeaveをRunAsyncの外で実行し、最新候補/document/revision/shape/spaceを再確認、公開版を明示ロードし選択shapeを強調する。未検証出力なのでそのまま受入扱いにしない。
+## これまでの記録
 
-受領SHAは順にC344A43CE1E5FE5B06A7F3F6D19D684C6F7C8DA976185874AD7ACD97173B5931、9A9B1B7288CE18BD306A03C78D92170D494684144D9C420D7F6579D8843F3A7C、8720781000D66BDEB9A5F187D49F343B3FE62E8357167A514F958657FBD6BE32、E325DBB42DFE5781CF20D864879FEDA021146F97FC94574EFBE10868F7FDF4C8、D8371E454B56C289FAD0EA3C4B245B7916BAF61C2B6D041C3C205CCDE00DB837。
-
-Rootはまず上記5filesをSHA確認して回収し、BurialEditorの公開図候補表示とWorkspaceViewModelのtab遷移調停を実装する。BurialのcommandのRunAsync内部から別editorへ遷移させるとCanLeaveのgate再入になるため、navigation callbackはそのgateの外から呼ぶ。現在editorの未保存確認→mapをhiddenでActivate→OpenPublishedTargetAsync→成功後だけ旧editorをDeactivateしてtab変更。取消/取得失敗では元tabと入力を保持する。MapのPreferredVersion（下書き優先）をこの導線で使わない。候補複数は利用者が選ぶ。queryの補助説明はsearch-map-navigation-scope.md。
-
-/root/resumed_map_repairのhousehold-fields、/root/resumed_portable_repairのdirectory-settings-uiは回収・Root修正済み。古いworker版を再コピーしない。/root/resumed_table_search_reviewのdirectory-ui rev3は完了。今は子3者とも今回割当が完了、起動中のRoot build/test/native sessionなし。close APIはないためthreadを閉じたとは扱わない。
-
-### その後の残作業
-
-利用者/役割/停止/password、監査一覧、自動ロック設定、主要導線の最小通し受入が残る。利用者管理の未実装案はadmin-security-scope.md、設計reviewはadmin-security-design-review-1.md（SHA BB73B38349E427CC04B7A52F979030A66353282CC1068592C57E2FD7F4A59642）。重要な修正点は、receipt再送でも対象password検査の前に最新actor認可を行い、receipt結果の対象ID・commit後Revision・SecurityVersionと現在行の一致を先に検査すること。passwordを一般WorkspaceExecutorのJSONに渡さない。追加のpassword HMAC/verifierは不要。自分のsecurity変更後は元SessionLeaseだけをcommit後に失効する。まだ実装/API確定済みと扱わない。
-
-復旧のjournal/owner/完了印と可搬取込新code確認はa37cac0で完了、証跡docs/verification/restore-journal-20260921。全30表往復とprocess kill/reopenを検証済み。実電源断/媒体故障、復旧素材の実画像/字体描画、寺院見本UATは未実測。寺院担当は未定、別PCは不要というユーザー指示を維持する。
-
-Gitroot直下の旧danka.net-*16個とzen.mvvm-danka-generator1個は、差分・追加ファイル・必要資料をartifacts/fleet-mvp/retired-worktrees-20260921へ退避して照合後に削除済み。今後もworktree・一時資料はこのレポジトリ内だけに置く。Zen.MVVM側の別作業docs差分は触らない。以下の停止記録は過去の経過であり、この節を優先する。
-## 今回の停止境界
-
-この節を以下の過去記録より優先する。開始時HEADはb240da1。今回のcheckpointにはバックアップwriterとMap/portable修正を含むが、機能全体の受入済みを意味しない。最新commitはgit logで確認する。
-
-- ProtectedArchiveは通常ZIP/ZIP64の中央ディレクトリをZipArchive構築前に走査し、宣言/実件数、サイズ、範囲を制限する。ZIP64の拡張sectorは64KiBまで。rev2の独立レビューは指摘なし。backup-writer-test-1.logの6件成功には、この変更後のアーカイブ4件とwriter2件を含む。
-- WorkspaceArchiveWriterとDIを追加した。一貫した暗号DBコピー、全登録素材の検査、回復鍵だけで開けるbackup包装、出力の全件読戻し検証、確定直前の権限/セッション検査、既存ファイルの保護を実装した。試験では暗号DBと素材を隔離先に展開し回復鍵で読戻し、stage後のロックで出力を取り消す。製品の復旧入口・世代切替は未実装。
-- Map修正4ファイルを回収した。画像取込の同一操作/結果の保持、不確定保存中の編集停止と破棄確認、背景全画像を確認する専用ダイアログを追加した。map-repair-winui-build-1.logは8projects、エラー0・警告0。新しい3障害経路の試験、修正後の独立レビューとnative実操作は未実施。
-- PortableTableCodecは監査JSON内の認証状態6項目を再帰的に除外し、業務文字列を保持する。EFモデルの物理列からGuid/UTC時刻を検証する。限定試験は初回2成功/1失敗。試験の文字列置換がJSONのエスケープに対応していなかったためJsonNodeによる入力変更へ直し、portable-repair-test-2.logで3件成功・警告0。修正後の独立レビューと全30表の実データ往復は未実施。
-- concept原本10ファイルはbaselineと全件一致し、未追跡のまま保全した。公開リリースはしていない。
-
-証跡はdocs/verification/resume-stop-20260921に保存した。作業中の大きい出力とFleet worktreeはartifacts/fleet-mvp配下に残す。バックアップwriterの固定11ファイルの独立レビューはHigh/Medium指摘なし。レビューSHA-256はD4A6FA4964BD4E921705A08300E46FC4EFA0BFC7E14B069AD3E59CA75087ACDA。portable全体、同時更新、容量不足・媒体切断、DB上の権限変更は未検証。3子の実装/レビューは完了報告を受け、起動したbuild/testの終了を確認した。子スレッドを閉じるAPIはなく、完了状態で残る。
-
-再開時は、Mapの3障害経路の試験/レビュー、portable修正レビューを先に終える。続いて完全可搬書出しのwriter試験、隔離した新世代へのbackup復旧/portable取込、Zendiator要求とUI、MaintenanceRun/自動バックアップ、検索から公開図への遷移、世帯の選択項目、管理/設定/監査画面、最小通し受入が残る。全MVPを完成済みと扱わない。
-
-## 再開後の実行状態
-
-再開時のHEADはb240da1、変更は元のconcept未追跡10件のみ。現在はmanaged sandboxでD:/gitroot/danka.net内だけ書込み可能、.gitと従来の外部worktreeは保護されている。Git worktree作成はホストの承認を得て、artifacts/fleet-mvp/worktrees配下に作成した。指定SDK10.0.300はsandboxからアクセス拒否されたため同じテストを承認付きで実行した。SDK更新やglobal.json変更は行っていない。
-
-RootはProtectedArchive.Directory.csを追加し、通常/ZIP64のディレクトリを小さいバッファで先に走査する。宣言/実件数、ディレクトリ範囲、名前/追加情報の長さ、全体サイズをZipArchive構築前に検査する。archive-directory-test-2.logは4件成功・警告0。固定snapshot A75E2D276E2268176C429A5153811728D5D4D89E491C5C2F810043317887ADE2を /root/resumed_table_search_review が独立レビュー中。
-
-- /root/resumed_map_repair: artifacts/fleet-mvp/worktrees/map-repair（branch fleet/resume-map-repair）。MapEditor.cs/.Media.cs、MapEditorView.Media.cs/必要なXAMLのみ。画像結果/同一要求の保持、不確定保存中の編集禁止と再試行、専用全画像プレビューによる背景承認を修正中。RootはIWorkspaceFileInteraction.ConfirmVisitorBackgroundAsyncとnativeダイアログ・fixture stubを追加済み、未ビルド。input SHA5AED7A1D811AF1149979675CB2AAABE0F5C823378176190FA09303AD95C82020。
-- /root/resumed_portable_repair: artifacts/fleet-mvp/worktrees/portable-repair（branch fleet/resume-portable-repair）。PortableTableCodecと限定testsのみ。table-search-reviewのMedium2件（AuditEvent.BeforeAfterJson内の認証状態除外、GUID/時刻の論理型検証）を修正中。全30表の実データ往復はRootの復旧受入で扱う。関連検索の現コードには具体的不具合なし、Voided納骨の回帰試験不足はLowとして残る。review SHA486C495EEAFA2B3A02AA86AEB0BAE73A39B8D28C9E2C5520E76438F12AD75E7B。
-
-Rootは保全writer/復旧配線を担当する。子はbuild/test/restore/native/Git禁止。Sourceの回収と検証前に自己申告をacceptedにしない。以下は停止時点の記録であり、再開状態を優先する。
-
-## 一時停止のチェックポイント
-
-現在までのコードを停止用checkpointとして保存する。機能完成を表すリリースではない。開始時のmain/originは1402839で、最終checkpointは本メモを含むcommitを `git log -1` で確認する。公開リリースは行わない。concept原本10件のSHA-256は開始時と一致し、未追跡のまま維持した。
-
-追加の最小確認は次のとおり。全体試験や実寺院受入を完了した意味ではない。
-
-- Map media rev2を回収。finally内returnのCS0157をRootがifブロックへ修正したrev3で、map-media-winui-build-2.logが8projects/0errors/0warnings。map-media-ui-test-1.logは1件成功・警告0。背景の可視状態がロックで解除され、同一利用者の再開で復元されることを既存Map fixtureへ追加した。nativeの画像選択・承認・PDFダイアログ操作は未確認。
-- ProtectedArchiveのtry括弧不足をRootが修正。archive-search-test-2.logはアーカイブ3件と関連検索1件、計4件成功・警告0。
-- snapshot-stream-test-1.logではstream出力2件成功、snapshot fixtureが理由未指定で失敗。そのfixtureと、検査用DbContextを開いたままファイルを読む試験を修正し、snapshot-stream-test-3.logでsnapshot1件成功・警告0。製品Snapshot処理は変えていない。
-- PortableTableCodecを回収。テストのDbTransaction cast、Assert.Single analyzer、JSONデコード後の原文比較、SQLite provider初期化を修正。製品側はINSERT parameter名の不足を修正。portable-table-test-4.logで2件成功・警告0。検証内容は30表の列一覧と人物/利用者の行往復、秘密除外、不正行拒否であり、全業務・全素材の復旧ではない。
-- CSV backend2件+Preview1件、CSV画面1件も成功。限定レビューは下記の証跡を参照。
-
-未解消事項を先に扱う。
-
-- Map media review rev3でMedium候補が3件報告された。画像登録commit後・画面Apply前にleaseが失効すると登録結果/同一OperationIdを回収できないこと、不確定保存後に入力を変えると案内された一覧更新ではpending状態を解消できないこと、画面外/極小の背景でも閲覧済みとなること。Rootは停止指示に従いこの修正へは着手せず、再開時に順序を再現して対処する。Highは0件。証跡 artifacts/fleet-mvp/map-media-review-2/review.md、SHAD9B154EAA9098BB65014A396900408FF363DD66FB8689C3ECE98B714D9C09405。Map UI全体を受入完了とはしない。
-- archive-foundation review rev2のMedium指摘: `ProtectedArchive.ReadHeaderAsync` が `ZipArchive.Entries` を全件構築した後で項目数を検査する。大量の中央ディレクトリ項目による過大メモリ消費を、BCLで全件構築する前に拒否する必要がある。まだUI/保存serviceから使っていない。この指摘を直して再確認するまではアーカイブ包装を受入済みにしない。証跡 artifacts/fleet-mvp/archive-foundation-review-1/review.md、SHA18CF3F33B447A54F9402F9CB48828899C645376341C84F9E19C371D90BE9FE0F。
-- PortableTableCodecと関連検索の独立レビューは未実施。全30表に実行データを入れた往復、全地図版・素材・監査の照合も未実施。
-- WorkspaceProtectionService / IWorkspaceArchiveWriter / IStagedWorkspaceArchive / WorkspaceArchiveResult はApplication側の確定前権限検査とportだけを用意した段階。writer実装、DI、Zendiator要求/handler、MaintenanceRun、scheduler、復旧・可搬取込bootstrap、UIをまだ接続していない。未接続portを完了と数えない。
-- 関連検索は既存のBurialService.SearchAsyncから氏名・別名・法名・世帯・故人関係を現在の使用/納骨へたどる。取消済みの関係を除く試験は成功。検索結果から公開図への横断遷移は未実装。
-- 世帯の地区/区分/代表者選択、基本設定、利用者/役割/パスワード管理、監査UI、保全全体、通し受入が残る。
-
-子の結果は全てmainへ回収した。archive/tableのworktreeはRoot修正前の出力なので再コピーしない。進捗の作業経過は下に残すが、この停止チェックポイントを優先する。起動中のnativeアプリはない。停止時に全Fleet作業とRootの実行sessionを終了確認する。
-
-## 2026-09-21 の最新状態
-
-main/originは1402839までpush済み。地図・画像・PDFのbackendとnative codecを含む。下の旧記録にあるstage待ち/c67c7fdは過去状態。現在の追加UI/CSV/保全基盤は未commit。
-
-地図UI rev2は回収・独立レビュー済み。4ファイルsnapshot A7A8AFD242FF0371FAEBC27AF3F99B1E5C0A6BAE9A4466FD490019F5255B9FD6、review 3F77E548F97945D7393554C383F954E526855EC4CB338D8284B0587A1731FF43、指摘なし。map-ledger-winui-build-4.logは8projects/0errors/0warnings、map-editor-test-1.logは1件成功。故人・墓所UIの既存review4と合わせて未commit。これらを古いworktreeから再コピーしない。
-
-年忌CSV backendは回収・DI登録済み。BOM確認テストの型推論エラーだけRootが修正。csv-preview-test-2.logはCSV2件とPreview API1件の計3件成功、警告0、SHA67BAFFF54999A3226CF62A2BE66067EC31F6A66E3471CB03193686EDEEDD6D9C。CSV review rev2は7ファイル固定・指摘なし、review SHA7C463260343856063D2604577BA50CB91EA62EE6D5C09AA32BB1DA34CEA71EC0。CSVボタンは個人情報確認→保存先選択→算定時点連番で全件出力。MemorialEditorにfile portを追加し、対象年/規則の一致を確認する。memorial-csv-ui-test-1.logは1件成功・警告0。PreviewVisitorGuideはファイルを作らず、公開版/権限の再確認後に消去可能なPDFバイトを返す。WorkspaceFileInteractionはWindows.Data.Pdfで1ページを描画し、既存DialogGateで確認する。
-
-export-ui-review rev1は上記12ファイル固定・指摘なし。snapshot 5CE9532BD69D4FF364E50B6B955F832EC2C9975548C2253067E7BE222EA5ED0C、review 55BD8A78583DDFBB1C511C916FCB45756A8DEE3FC27C7D10EF2517A8E2C9D32C。新しいnative確認画面はまだビルド/実操作していない。MapEditorとMemorialEditorのctorはIWorkspaceFileInteractionを追加済み、Presentation fixtureもstub登録済み。
-
-Fleetの実装中作業は次の3件。全員build/test/restore/native/Git禁止、Rootだけ逐次検証。すべてapply_patchは担当treeの絶対パス。
-
-- /root/map_media_v1: D:/gitroot/danka.net-map-media。MapEditor.cs/.Media.cs、MapEditorView.xaml/.cs/.Media.csのみ。背景取込/表示/配置/承認と入口矢印・PDF確認出力。input map-media-input-1.json SHA7FFBE21A2D7C95E1CCF6523D0DE9E9CFB14E5A9628F202EC3BF7F06DA1530508。
-- /root/archive_envelope_v1: D:/gitroot/danka.net-archive-envelope。ProtectedArchive.cs/.Streams.csと限定testsのみ。4MiBのAEADチャンク、認証manifest、ストリームのwriter/reader。Root契約はMVP-ARCHIVE-CONTRACT.md、ArchiveHeader/Kind/SourceEntry。input archive-envelope-input-1.json SHA150C51F832C91100454147DC234E4876168645E34A99F624602E9BDF30B34BA9。
-- /root/portable_tables_v1: D:/gitroot/danka.net-portable-tables。PortableTableCodec.cs/.Read.cs/.Write.csと限定testsのみ。全30表JSONL/3CSV/schema、秘密を除外し原文/ID/時刻を保つparameterized SQL取込。Root契約PortableColumn/PortableTableInventory/ArchiveSourceEntry。input portable-tables-input-1.json SHA4E371CCD36E2B755FDDA6D79655FED9640529D0AEB14624291A30612CADB39D9。AppUserのLockoutUntilUtc等認証状態を除外、取込時全員unparseable hash、CredentialUpdatedAtはUnixEpoch、Rootが選択管理者だけ新passwordを設定する。
-
-RootはWorkspaceSnapshot（SQLite BackupDatabaseの暗号化コピー・時点の素材参照・DPAPI除外の回復包装）、LocalWorkspaceManager.UseWorkspaceAsync（共有鍵を借用し終了まで追跡）、OutputFileStore.StageStreamAsync（readback可能な保持handle、最後だけrename）、KeyProtection.Wrap/UnwrapPortableKeyを追加した。snapshot-stream-test-1.logの集中3件は実行中なので再開時に実exitを見る。現用DBをdrainする新機構は増やさず、SQLiteのonline backupで一貫コピーし、素材は既存の不変ファイルを参照する。公式仕様 https://learn.microsoft.com/dotnet/standard/data/sqlite/backup も確認。バックアップ全体の作成/復旧、Portable bootstrap、scheduler、管理UIは未実装である。
-
-次はMap media回収→一回の統合WinUI build、必要な操作確認。archive/table worker回収→集中試験と独立レビュー→全体保全service/bootstrap/scheduler/UIへ接続する。関連検索、世帯分類、利用者/設定/監査、通し受入も残っている。MVP全体は未完了。
-
-## 最新の再開位置（23時台後半）
-
-画像nativeはimage-codec-native-2.log、image-native-tests/image-codec-2.trxで実行完了。PID51728、exit0、total1/passed1、MSTest既存PRI警告3件。PNG透明色/JPEG EXIF向き/metadata/PDF拒否/取消を実測した。最初のテストAppのApplication名前空間衝突は完全修飾して修正。起動プロセスは終了済み。
-
-PDFはvisitor-guide-service-test-3.logの7件成功。OutputFileStoreをDELETE権限付きWindowsハンドルの保持とFileDispositionInfoによる回収へ変更し、削除共有を拒否する読み手を防ぐ。独立review2指摘なし。snapshotDC7811EF67FC6A0D189A1AA7493788B7B1C6E7B55B8F613A63A22762C88B8DE2、review459EE8BBDB4F85B91DF37785330B6E2D57DA47B7BA02E671056C9C948604B694。
-
-墓所はworker rev2を回収後Rootでさらに修正。pendingは確認済みbaselineのApplyまで保持し、ロックでも維持。結果不明の変更payloadを拒否し、再送中SESSION_EXPIREDでもpendingを消さない。人物/故人の同じ既存catchも初回拒否だけpendingを解除する。故人は削除済みCanEditDraft=falseとし理由欄を外へ移した。StackPanel.IsEnabledは3か所をContentControlへ移した。burial-deceased-editor-test-4.logは3件成功・警告0。review4指摘なし、snapshotE4D5A20C9D0F6F1D4267B32A9EFA6DF576F05BFF24D75F2FD2107D96E3FC6934、review0FD5B7271656212BD6CB59F242A8DC30596B4AC57FACC310E1C6364004E8BF73。SESSION_EXPIREDは取引factoryからの故障注入で、実role変更試験とは区別する。
-
-地図UI rev1をmainへ回収しApp/Templates登録済み。reviewは5指摘: ロック後施設/版/Shapesを失う、小さなCanvas入力で同期例外、100文書外の再読込不可、複製後選択違い、同じ番号範囲の表示不足。RootがGetMapDocument exactqueryを追加し、worker /root/map_ui_v1がD:/gitroot/danka.net-map-uiでrev2修正中。新input artifacts/fleet-mvp/map-ui-input-2.json SHA1226052DB72E714286166D0B8F38D11D3E01DE68B5163B870AF7081154EE1A72。review329FD0A1FAFD98513B5F104B82835452216F09AD0B14952869F539BD725BE537。map-ledger-winui-build-3.logはMapViewのsender(object).CapturePointer/ReleasePointerCapture、KeyRoutedEventArgs.KeyModifiers不存在の3直接エラー。workerへ修正指示済み。HistoricalDateView不明/WMC9999はC#パス失敗に伴う可能性があるため先に3件を直す。
-
-RootはIWorkspaceFileInteraction/PickedImage/WinUI.WorkspaceFileInteractionを追加。新WindowsAppSDK pickersでPNG/JPEG選択と出力先path選択を実装し、App登録済み。MapEditorへの画像import/背景preview/承認/PDF preview-confirm-export接続はまだ書いていない。ファイルportは現在UIビルドのC#直接エラーなしだが実picker未実行。新SavePickerはpathだけ返し、OutputFileStoreが新規作成する。
-
-/root/portable_contract_v2が読み取り専用でbackup/完全可搬形式/隔離importの最小契約案を調査中。出力先artifacts/fleet-mvp/portable-contract-2/proposal.md。Rootが最終契約と実装を担当する。子名portable_contractは既存のため新suffixで割当した。native/build/testの未終了sessionは再開時に照合する。
-
-次は地図rev2回収・UI再ビルド、画像/案内PDF UI、CSV、関連検索、管理、全体保全。MVP未完了。地図/画像/PDF backendとcodec nativeをdocs/verification/map-assets-output-20260920へ記録し、74ファイルをstageした段階（ログはignoreのため個別force addする）。commit/push結果はgitから確認する。concept10filesはhash変更0、stage対象外。
-## 固定事項
-
-正式名Danka.NET、solution danka.net.slnx。PDF依存はMIT/Apache2.0/自作だけ。別PCは不要、同PCの隔離import/exportで原文/ID/全関連/全地図版/素材/監査を保持する。実寺院見本の担当は未定。検証は最小限、変更境界の少数試験と必要な実UIに絞る。Fleet、ソース編集、privatecommit/pushは許可済み、公開リリースは除外。concept10原本は未追跡のまま保全しadd/deleteしない。hash baselineはartifacts/fleet-mvp/baseline.json。
-
-現環境はdanger-full-access / approval never。sandbox_permissionsを付けない。.NETはPATHの10.0.300。全worktreeがD:/gitroot/zen.mvvm出力を共有するので、dotnet build/test/restoreはRootだけが逐次実行する。非自明build/testはrtk-dotnet-verify。実UIはwinapp run --debug-outputでattached起動し、直接exeやdetached起動をしない。
-
-## Gitと完了済みの境界
-
-Danka main/originはc67c7fdまでpush済み。人物/年忌UI34filesはこのcommitに含まれる。現在はMap/画像/PDF Applicationと故人/墓所UIの統合が未commit。git statusを必ず再確認する。Zen.MVVM main/originは64e836fへpush済み。
-
-既存のDomain、暗号化SQLite/WAL/素材、30表、認証/セッション、業務/監査/receipt/連番の同時確定、世帯/人物/故人/墓所/年忌Backendは前のMVP-PLAN/証跡を参照。初期設定/ログイン/世帯UIはf5d5634、共通WorkspaceEditorは963a7ba、GetPerson/GetDeceased exactqueryはd5b0bf6。
-
-06040e3でSchema2の明示更新を追加。管理者認証後、旧1を別の暗号化世代へコピーし2表を再構築、全schema/FK/integrity/素材検査後にpointerをFile.Replace。元の世代と旧pointerを保持する。旧世代の認証カウンター/監査は通常更新するが、業務行は変えない。確認履歴はSourceRevisionId→MapRevisionのFKへ変え、図形削除後も残す。WorkspaceUpgradeTests2件成功・独立限定レビュー指摘なし。docs/verification/schema-upgrade-20260920。
-
-Zen.MVVM 64e836fは継承CanExecuteと複数Observableから共通Notify先への衝突を修正。対象2件成功、独立レビュー指摘なし。静的述語は従来どおり使える。argsは実APIでPropertyChangedEventArgsを渡す。
-
-## 人物/年忌UIの統合
-
-PeopleEditor/HistoricalDateEditorとMemorialEditorをmainへ回収し、WorkspaceViewModelのTabs/ActiveEditor、DataTemplateSelector、Appscoped登録へ接続。GetHousehold exactqueryも追加。親が個別EditorのActivate/Deactivate/CanLeaveと利用者交代Resetを管理する。個別Viewは二重に生命周期を動かさない。
-
-共通WorkspaceEditorのprotectedvirtual NotifyCommandsがCanRead/CanWriteの変更を通知し、派生がコマンドと算出状態を再評価する。手動通知はcached PropertyChangedEventArgs。Observablepartialはpublic、初期化子禁止でctor初期化、Notifyは一属性一対象。
-
-人物rev2と年忌rev2の独立レビューで4件/5件を修正済み。対象3試験はeditor-integration-test-3.logで成功。人物入力訂正、確定後再読込失敗の同一操作再試行、未保存切替拒否/破棄/再表示、管理者trashから一般入力者復帰、年忌規則保存/確定を実DI/暗号化保存で確認。
-
-WinUIはledger-editors-winui-build-6.logで8project/0error/0warning。最初のnativePID53268はテンプレートrootへのDataContext={x:Bind}自己書戻しでstack overflow。dotnet tool exec dotnet-dumpのmanaged stackで特定し、そのバインドを外して修正。PID31304で既存fixtureのopen/login→人物切替/新規/保存→年忌切替/新規→通常終了exit0。現在appは起動していない。証跡docs/verification/ledger-editors-20260920。最後の寸法/共通日付見出し変更はbuildのみでUIを反復していない。
-
-UIデモ保存先artifacts/fleet-mvp/editor-smoke-workspaceは架空寺院/架空人物のみ。native初回のdumpには試験資格情報があり得るためコミットしない。クラッシュ調査補助winappPID52416は終了し、元のattachedsession58653はexit1、修復後session27183はexit0。
-
-## 2026-09-20 23時台の追加実装
-
-MapServiceはmainに回収しRootが4指摘を修正。承認済み背景の再保存、無効化後の実照合IDの監査、派生元とPNGヘッダー/寸法検査、Canvasを含む承認配置hashを実装。部分uniqueindexの公開切替は旧Publishedを同一取引内でSupersededへflushし、新公開とpointerを更新する。途中失敗で全rollbackして同じ要求を再試行できる。MapServiceTests4件成功: artifacts/fleet-mvp/map-service-test-2.log。独立review2指摘なし、snapshot633568969E22BF6A15F3A3653A63D19813D5D85E6C8F7781FFB118ADBB04D5B5、review94045FF86EC4E6703FFEE4366D9040BCE4EF84D007D3AF3BDE923589012F5F8F。PNGヘッダー検査だけを完全decodeと呼ばない。後述PDFから共用する3helperだけprivateからinternalへ変更した。
-
-画像Application/AssetsとWinUI/MapImageCodecを追加。入力bytesをawait前に複製、PNG/JPEG64MiB/16M画素/各辺16384上限、WinRT nativeでEXIF向き/sRGBを反映し画素から白背景の不透明PNGを新規作成。元bytes/filenameを暗号素材として保持し、派生素材はDerivativeOf/hash/寸法を記録する。大きいbytesはWorkspaceExecutorのJSONへ入れずhash等を渡す。receiptチェック後だけAssetIdを採番し、DB失敗時の未参照暗号素材は無確認削除しない。MapImageServiceTests2件成功: map-image-service-test-2.log。独立review指摘なし: snapshot4CFE314FA7F7216EE7E99D767418CC0C6E84FB87144548F9C921EE4629E4390D、review77C5DD66F84677F8C4A36C3D2C8F65EA779200CCBDC495AE4B7AAA64760EAD8D。nativecodecは未コンパイル/未実行。ホストはIMapImageCodecを登録。未登録時Read可/Import設定エラー。
-
-故人rev2をmainへ回収。ごみ箱選択は許可済み一覧DTOを使い、既存本人選択を無効化、関係者の本人除外/拒否と一覧更新中の書戻し抑止を追加。独立review2指摘なし: snapshotD09E4EC5F249D2633F4AA152721857FF5D82B198250202FA8F74998938101F2E、review2B91B82D07D0F2E88C42BEDD7FE758DB5869B5ABE20AF3B8433C0206112256D2。App/WorkspacePage/TemplateSelectorへ故人/墓所を登録したが、統合build1は墓所の下記不具合で失敗。故人nativeは未実行。
-
-VisitorGuideService/ExportVisitorGuideとIOutputFileStore/OutputFileStoreをRootが実装。最初と最終のDB writer内で公開版/図形照合/区画確認/制限/背景承認/最新権限を検査。PDF生成はwriter外、最終File.Moveはsession gateとDB writerを保持し上書きなし。失敗時は自分の一時出力を消す。専用DTOの図形IDは今回の仮IDで、内部IDを渡さない。利用者の案内確認boolを要求。試験初回はテストのGrayAlpha PNGがPDFsharpで読めず、既存のRGB PNG fixtureへ差替えた。visitor-guide-service-test-2.logの実行結果を確認する。独立レビューはこれから。UI出力操作は後続。
-
-## Fleetの所有範囲
-
-各childは必ず絶対パスをapply_patchへ渡し、exec_commandのworkdirを毎回指定する。Set-Locationは次のツールに永続しない。全workerはbuild/test/restore/launch/Git禁止、Rootだけが逐次検証する。close APIはない。
-
-- /root/burial_ui_fix rev2: D:/gitroot/danka.net-burial-ui HEAD06040e3。Presentation/Burial4filesとBurialEditorView2filesを修正中。元入力snapshot editor-input-snapshot.json SHA792A9E6EB7C783B07F672AC7C16051D52F86CB2FBFE6369BA90B448FAE20E51E。review1 3A1D0BAF9B84757BDE65AC0853572B1318EF7D54CA19698C177AF04EA13329AFは、23個の未生成OnXChanged partialによるCS0759、pendingを再利用しない二重登録、未保存確認を経ない新規/Refresh、不変項目/非選択/削除済みフォームの編集許可を指摘。mainにはrev1があり、修正後だけ回収する。
-- /root/map_ui_v1 rev1: D:/gitroot/danka.net-map-ui HEADc67c7fd branchfleet/map-ui。新Presentation/Maps/**とMapEditorView2filesのみ。受入済みMap API/input snapshot artifacts/fleet-mvp/map-ui-input.json SHAE00FA7A6304B2168A04B53AF60A77680AAF8F638085BB47C65763CF457301E64。白紙/版選択/矩形/drag1操作/数値resize/link/duplicate/undo/panzoom/fit/照合/公開。画像import/preview/PDFの将来APIを推測して実装せず、Rootがあとで接続する。既存Background値は保持する。
-- /root/workspace_ui_review: 故人rev2と画像review完了。次にPDFレビューを割当可能。
-- /root/schema_upgrade_review: Maprev2と墓所rev1review完了。墓所fixrev2後の独立再レビューを依頼する。
-
-## 次に進める作業
-
-墓所fixを回収して故人/墓所/画像WinUIを一度buildし、少数の保存再試行/未保存/画面確認を実施。PDF失敗試験の結果を確認して独立review。地図UIを回収し、画像filepicker/preview/承認/出力確認を接続する。進捗とconcept保全hashを記録し検証した範囲をprivatecommit/pushする。原concept10filesをstageしない。
-
-その後、関連者名からの墓所/公開図検索、地区/区分/代表者選択、管理者設定/利用者/監査、年忌CSV、自動backup、完全可搬export/importと隔離復旧を完成させる。MVP全体は未完了。実寺院UATは担当未定で架空fixtureと区別する。
-
-可搬方針案: backupは暗号化DB/全素材/包装鍵束を保持、通常exportは全30表/全版をJSONL等で出し資格情報/OS鍵包装を除外。DatasetIdと業務IDを保持しimportは新KeyIdで素材再暗号化。既存AEADの64MiB上限に合わせZip各entryを保護し、認証manifestで集合/名前/長さ/hashを束ねる案。未実装。import後の資格情報再設定と履歴ID保持の契約を先に固定する。
+[初期の実装計画](MVP-PLAN.md)、[性能測定](PERFORMANCE.md)、`docs/verification/` には各検証時点の条件と結果があります。移行前の再開メモは `git show b9e9b69:docs/MVP-HANDOFF.md` で参照できます。

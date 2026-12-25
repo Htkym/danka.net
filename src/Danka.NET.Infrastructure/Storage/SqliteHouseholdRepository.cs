@@ -9,11 +9,15 @@ internal sealed class SqliteHouseholdRepository(DankaDbContext db) : IHouseholdR
     public async ValueTask<Household?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         await db.Set<Household>().SingleOrDefaultAsync(value => value.Id == id, cancellationToken).ConfigureAwait(false);
 
-    public async ValueTask<IReadOnlyList<Household>> SearchAsync(string searchKey, Guid? districtId, Guid? categoryId, bool deleted, int skip, int take, CancellationToken cancellationToken) =>
+    public async ValueTask<IReadOnlyList<HouseholdDetails>> SearchAsync(string searchKey, Guid? districtId, Guid? categoryId, bool deleted, int skip, int take, CancellationToken cancellationToken) =>
         await db.Set<Household>().AsNoTracking().Where(value => value.IsDeleted == deleted &&
             (searchKey == "" || value.SearchKey.Contains(searchKey)) &&
             (districtId == null || value.DistrictId == districtId) && (categoryId == null || value.CategoryId == categoryId))
-            .OrderBy(value => value.SearchKey).ThenBy(value => value.Id).Skip(skip).Take(take).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+            .OrderBy(value => value.SearchKey).ThenBy(value => value.Id).Skip(skip).Take(take)
+            .Select(value => HouseholdDetails.From(value, db.Set<Person>()
+                .Where(person => !person.IsDeleted && person.Id == value.RepresentativePersonId)
+                .Select(person => person.NameRaw).FirstOrDefault()))
+            .ToArrayAsync(cancellationToken).ConfigureAwait(false);
 
     public async ValueTask<bool> IsActiveLookupAsync(Guid id, LookupKind kind, CancellationToken cancellationToken) =>
         await db.Set<BasicLookup>().AnyAsync(value => value.Id == id && value.Kind == kind && value.IsActive, cancellationToken).ConfigureAwait(false);

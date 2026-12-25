@@ -14,12 +14,16 @@ try {
         throw 'Build from a clean tagged checkout.'
     }
 
+    if ([semver](dotnet --version) -lt [semver]'11.0.101') {
+        throw 'Use .NET SDK 11.0.101 or later to bundle the serviced .NET 11 runtime.'
+    }
+
     $ui = 'src/Danka.NET.UI.WinUI'
     $output = Join-Path $PWD "artifacts/fleet-mvp/installer/$version"
     $payload = Join-Path $output ([guid]::NewGuid().ToString('N'))
     dotnet publish "$ui/Danka.NET.UI.WinUI.csproj" -c Release -r win-x64 --self-contained true -o $payload `
         -p:Platform=x64 -p:WindowsPackageType=None -p:EnableMsixTooling=false -p:WindowsAppSDKSelfContained=true `
-        -p:RuntimeFrameworkVersion=11.0.1 -p:DebugType=None -p:DebugSymbols=false "-p:Version=$version" -m:1
+        -p:DebugType=None -p:DebugSymbols=false "-p:Version=$version" -m:1
 
     $assets = Get-Content -Raw "$ui/obj/project.assets.json" | ConvertFrom-Json -AsHashtable
     $deps = Get-Content -Raw "$payload/Danka.NET.UI.WinUI.deps.json" | ConvertFrom-Json -AsHashtable

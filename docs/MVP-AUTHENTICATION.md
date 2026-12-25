@@ -8,7 +8,7 @@ CommitはApplication内のinternal操作で、UI向けIAuthenticationSessionに�
 
 SqliteAuthenticationGatewayは暗号化DB内の利用者を検査し、失敗回数・5回失敗後の5分拒否・成功時リセットを監査/変更連番と同時に保存する。未知利用者・停止中利用者には有効なアクセスを返さない。認証されたパスワードが確認できても後続で取消された場合があるため、監査の成功ActionはCredentialsVerifiedとする。アプリの画面が実際に開いたという意味ではない。
 
-パスワードはMicrosoft.Extensions.Identity.Core 10.0.16 の PasswordHasherを使う。Identity V3、PBKDF2 SHA512、saltと形式ヘッダーを含む標準形式、210000回。新規パスワードは12文字以上、1024 UTF16コード単位以下、不正UTF16なし。ハッシュや秘密を一般ログ/監査の差分へ書かない。通常可搬exportでは認証秘密を除く。利用者管理の画面と復旧手順は [動作確認手順](V0.1-OPERATION-CHECK.md) を参照。
+パスワードのハッシュ化には `Microsoft.Extensions.Identity.Core` 11.0.1 の `PasswordHasher` を使う。Identity V3、PBKDF2 SHA512、saltと形式ヘッダーを含む標準形式、210000回。新規パスワードは12文字以上、1024 UTF16コード単位以下、不正UTF16なし。ハッシュや秘密を一般ログ/監査の差分へ書かない。通常可搬exportでは認証秘密を除く。利用者管理の画面と復旧手順は [動作確認手順](V0.1-OPERATION-CHECK.md) を参照。
 
 EncryptedDatasetDatabaseは既存DBのみを開き、DatasetId・schemaVersion・検索正規化版を検査する。欠落・不一致を空DBへ置き換えない。受け取ったDatasetKeysはworkspace側の所有で、factoryは共有鍵を勝手に破棄しない。UIの構成ルート以外はこのfactoryやDbContextへアクセスしない。
 

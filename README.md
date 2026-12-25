@@ -8,7 +8,7 @@ Danka.NET is a Windows desktop application for Buddhist temple records. A local 
 
 ## Build and run
 
-Use Windows, the .NET 10 SDK (10.0.400 or later in the 10.0 line) selected by `global.json`, PowerShell 7 and WinApp CLI with MSIX development registration available. Run these x64 commands from this checkout. NuGet restores the dependencies.
+Use Windows with PowerShell 7, WinApp CLI and MSIX development registration enabled. Install .NET 11 SDK 11.0.100 or a later 11.0 SDK. `global.json` selects the SDK for all projects. The encrypted workspace uses the bundled x64 SQLite3 Multiple Ciphers library. Run these commands from the repository root.
 
 ```powershell
 dotnet test danka.net.slnx -m:1

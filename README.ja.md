@@ -14,7 +14,7 @@ v0.1 は、少量の架空データで操作を試す段階です。寺院の実
 
 ## 開発用の起動と検証
 
-Windows 上で `global.json` に合う .NET 10 SDK（10.0.400 以降）、PowerShell 7、WinApp CLI を用意します。MSIX の開発用登録ができる環境で、リポジトリのルートから実行してください。
+Windows 上で `global.json` に合う .NET 11 SDK（11.0.100 以降の 11.0 系）、PowerShell 7、WinApp CLI を用意します。暗号化した台帳には同梱の x64 版 SQLite3 Multiple Ciphers を使います。MSIX の開発用登録ができる環境で、リポジトリのルートから実行してください。
 
 ```powershell
 dotnet test danka.net.slnx -m:1

@@ -1,6 +1,6 @@
 # Reactor と Zendiator の統合仕様
 
-Danka.NET の UI は WinUI 3 上で動く C# のコンポーネントで構成します。開発に必要なのはこのリポジトリ、.NET 10 SDK（10.0.400 以降）と NuGet の依存パッケージです。Reactor の解析器とコード生成器には Roslyn 5.9 が必要です。実機での起動と検証には Windows と WinApp CLI も使います。[ビルド手順](../README.ja.md)と[試用時の手順](V0.1-OPERATION-CHECK.md)を分けて記載しています。
+Danka.NET は .NET 11 と C# 15 を使います。WinUI 3 のアプリと実機テストは `net11.0-windows10.0.26100.0`、ほかのプロジェクトは `net11.0` が対象です。Windows 上で .NET 11 SDK（11.0.100 以降の 11.0 系）、NuGet の依存パッケージ、WinApp CLI を使います。[ビルド手順](../README.ja.md)と[試用時の手順](V0.1-OPERATION-CHECK.md)を分けて記載しています。
 
 ## 構成と責務
 
@@ -9,7 +9,9 @@ Danka.NET の UI は WinUI 3 上で動く C# のコンポーネントで構成�
 | [UI](../src/Danka.NET.UI.WinUI) | `Program.cs` が `ReactorApp` を起動します。`Microsoft.UI.Reactor` と `Microsoft.UI.Reactor.Advanced` はともに `0.1.0-preview.18` です。Devtools は Debug 構成だけに含めます。 |
 | [Application](../src/Danka.NET.Application) | `ApplicationServices.AddDankaApplication` で `AddZendiator()` を呼び、`[Handler]` を付けた処理を Zendiator `2.0.0` がコンパイル時に登録します。認可、操作の重複防止、監査、保存と復旧を担当します。 |
 | [Domain](../src/Danka.NET.Domain) | 歴史日付、年忌、区画図などの業務規則を定義します。UI への依存はありません。 |
-| [Infrastructure](../src/Danka.NET.Infrastructure) | ローカル台帳のデータベース、暗号化した素材、世代の切り替え、ファイルの出力を担当します。 |
+| [Infrastructure](../src/Danka.NET.Infrastructure) | EF Core 11 と [SQLite3 Multiple Ciphers](ADR-ENCRYPTED-SQLITE.md) で台帳を保存し、暗号化した素材、世代の切り替え、ファイルの出力を扱います。 |
+
+WinUI の2プロジェクトでは、Reactor が参照する `System.Drawing.Common` を 11.0.1 に指定しています。実機テストではカバレッジ計測が参照する `Microsoft.Extensions.DependencyModel` も 11.0.1 に揃えています。
 
 `WorkspaceRuntime` はウィンドウ単位でサービスとスコープを所有し、`IZendiator`、セッション、保存先、ファイル選択、未保存の確認をコンポーネントに渡します。自動バックアップは別のスコープで実行します。アプリの起動後と定期確認時、保全設定を保存した直後に、実行時期の判定を Application に依頼します。
 

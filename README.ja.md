@@ -1,6 +1,6 @@
 # Danka.NET
 
-[English](README.md) · [利用範囲と代替手順](docs/V0.1-SCOPE.md) · [架空データでの動作確認](docs/V0.1-OPERATION-CHECK.md)
+[English](README.md) · [使い方ガイド](https://htkym.github.io/danka.net/) · [利用範囲と代替手順](docs/V0.1-SCOPE.md) · [架空データでの動作確認](docs/V0.1-OPERATION-CHECK.md)
 
 Danka.NET は、寺務の記録と墓所を管理する Windows アプリです。名簿、過去帳・年忌、墓所・区画図、保全・持出し、管理・監査の5領域で、一つの台帳を扱います。
 

@@ -6,6 +6,16 @@ Danka.NET is a Windows desktop application for Buddhist temple records. A local 
 
 **Use fictional records for the v0.1 trial.** Temple staff still need to check source records, historical dates, glyphs, site numbering and printed guides on the intended PCs. Production use and real data imports have not been approved.
 
+## Install the Windows beta
+
+**[Download Danka.NET v0.1.0-beta.1 for Windows x64](https://github.com/Htkym/danka.net/releases/download/v0.1.0-beta.1/Danka.NET-0.1.0-beta.1-win-x64-setup.exe)** · [Release notes and checksum](https://github.com/Htkym/danka.net/releases/tag/v0.1.0-beta.1) · [All releases](https://github.com/Htkym/danka.net/releases)
+
+Sign in to GitHub with an account that can read this repository. The Japanese installer includes .NET 11 and the Windows App SDK. It installs for the current Windows user. This beta is unsigned. If Windows blocks the file, leave the security settings in place and contact your administrator.
+
+1. Open the downloaded `.exe`, select **インストール** and then **完了**.
+2. Open **Danka.NET** from Start. Follow the [first-time setup guide](https://htkym.github.io/danka.net/prepare/) to create a trial workspace in a separate empty folder.
+3. To remove the app, close it and uninstall **Danka.NET** in Windows Settings. Keep your workspace, backups and recovery code separately.
+
 ## Build and run
 
 Use Windows with PowerShell 7, WinApp CLI and MSIX development registration enabled. Install .NET 11 SDK 11.0.100 or a later 11.0 SDK. `global.json` selects the SDK for all projects. The encrypted workspace uses the bundled x64 SQLite3 Multiple Ciphers library. Run these commands from the repository root.
@@ -20,6 +30,10 @@ winapp run src/Danka.NET.UI.WinUI/Danka.NET.UI.WinUI.csproj --arch x64 --detach
 The solution covers Domain, Application, Infrastructure and headless UI logic. Build the WinUI and packaged test projects separately on Windows. The native tests exercise actual Reactor controls, a virtualized grid, Win2D and image decoding.
 
 Start with **新規作成**. Choose an empty local folder and mark it as a trial workspace. Store the recovery code separately from the data. The administrator menu in the title bar can enable automatic sign-in on this PC. Anyone who can open the workspace can then act as an administrator, even after a lock. Leave it off on shared PCs and with real records.
+
+## Build a tagged installer
+
+Windows installers use [Semantic Versioning](https://semver.org/). Check out the release tag, for example `v0.1.0-beta.1`, in a clean Git checkout. With .NET SDK 11.0.101 or later, PowerShell 7.4 or later and [Inno Setup 7](https://jrsoftware.org/isdl.php), run `./scripts/Build-WindowsInstaller.ps1 -Compiler 'C:\path\to\ISCC.exe'`. The script derives the application and installer versions from the tag and writes the setup file and `SHA256SUMS.txt` under `artifacts/fleet-mvp/installer/`. Mark versions with a prerelease suffix as prereleases on GitHub.
 
 ## Check the interface
 

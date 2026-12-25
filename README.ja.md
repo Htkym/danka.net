@@ -45,7 +45,7 @@ UI には Microsoft.UI.Reactor と Microsoft.UI.Reactor.Advanced の `0.1.0-prev
 
 ## タグからインストーラーを作る
 
-配布版は [Semantic Versioning](https://semver.org/lang/ja/) に従い、`v0.1.0-beta.1` のような Git タグで管理します。変更が残っていない状態で対象タグをチェックアウトし、PowerShell 7.4 以降と [Inno Setup 7](https://jrsoftware.org/isdl.php) を用意します。
+配布版は [Semantic Versioning](https://semver.org/lang/ja/) に従い、`v0.1.0-beta.1` のような Git タグで管理します。変更が残っていない状態で対象タグをチェックアウトし、.NET SDK 11.0.101 以降、PowerShell 7.4 以降と [Inno Setup 7](https://jrsoftware.org/isdl.php) を用意します。
 
 ```powershell
 ./scripts/Build-WindowsInstaller.ps1 -Compiler 'C:\path\to\ISCC.exe'

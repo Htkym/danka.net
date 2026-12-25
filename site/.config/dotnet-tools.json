@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "isRoot": true,
+  "tools": {
+    "lithosharp.tool": {
+      "version": "6.0.0",
+      "commands": [
+        "lithosharp"
+      ],
+      "rollForward": false
+    }
+  }
+}

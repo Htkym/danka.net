@@ -1,6 +1,6 @@
 # Danka.NET
 
-[日本語](README.ja.md) · [Trial scope](docs/V0.1-SCOPE.md) · [Walkthrough](docs/V0.1-OPERATION-CHECK.md)
+[日本語](README.ja.md) · [User guide (日本語)](https://htkym.github.io/danka.net/) · [Trial scope](docs/V0.1-SCOPE.md) · [Walkthrough](docs/V0.1-OPERATION-CHECK.md)
 
 Danka.NET is a Windows desktop application for Buddhist temple records. A local workspace holds households, people, historical death records, memorial rules, burial spaces, maps and audit history. The interface is in Japanese.
 

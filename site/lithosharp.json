@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Htkym/lithosharp/v6.0.0/schemas/lithosharp.schema.json",
+  "site": {
+    "title": "Danka.NET",
+    "description": "寺院の台帳を初めて扱う方へ。世帯と家族の登録、過去帳と年忌、墓所の案内、バックアップと復旧を、画面を見ながら練習できます。",
+    "baseUrl": "https://htkym.github.io/danka.net/",
+    "language": "ja",
+    "timeZone": "Asia/Tokyo"
+  },
+  "template": {
+    "enableHeaderSearch": true,
+    "compactHome": true,
+    "showStartLink": false,
+    "collapseTopics": false
+  },
+  "footer": "Danka.NET　使い方ガイド　｜　試用版・架空の記録でお試しください。",
+  "theme": {
+    "cssFiles": [
+      "guide.css"
+    ]
+  },
+  "urlStyle": "clean",
+  "agentReady": false,
+  "okf": false
+}

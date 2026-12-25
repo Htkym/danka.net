@@ -1,8 +1,12 @@
 name: User guide
 
 on:
-  push:
-    branches: [docs/user-guide]
+  pull_request:
+    paths:
+      - site/**
+      - src/Danka.NET.UI.WinUI/Assets/AppIcon.ico
+      - global.json
+      - .github/workflows/guide.yml
   release:
     types: [released]
 
@@ -27,12 +31,12 @@ jobs:
         shell: pwsh
         run: ./site/Build.ps1
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
-        if: github.event_name == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/docs/user-guide')
+        if: github.event_name == 'release'
         with:
           path: site/dist
 
   deploy:
-    if: github.event_name == 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/docs/user-guide')
+    if: github.event_name == 'release'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10

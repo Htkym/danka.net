@@ -9,6 +9,14 @@
 - 認証や保全を変更する前に、[セッションと自動ログイン](MVP-AUTHENTICATION.md)、[保存先と復旧](MVP-WORKSPACE.md)、[トランザクション](MVP-TRANSACTIONS.md) を確認してください。
 - 作業用データは `artifacts/fleet-mvp/` に置きます。新しく作った空フォルダーを復旧先にします。試験用のパスワードや回復コードもリポジトリに記録しません。
 
+## アプリアイコンと Microsoft Store
+
+[鯉の原画](../imgs/icon.png)は 2048×2048 の透過 PNG です。EXE とウィンドウには [AppIcon.ico](../src/Danka.NET.UI.WinUI/Assets/AppIcon.ico) を使います。Partner Center の [1:1 アプリアイコン](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/screenshots-and-images) には [300×300 の PNG](../src/Danka.NET.UI.WinUI/Assets/Square150x150Logo.scale-200.png) を使えます。
+
+原画を差し替える場合は、[Package.appxmanifest](../src/Danka.NET.UI.WinUI/Package.appxmanifest) を作業用フォルダーにコピーし、リポジトリのルートから `winapp manifest update-assets imgs/icon.png --light-image imgs/icon.png --manifest <コピー先のマニフェスト>` を実行します。生成先の `app.ico` で `AppIcon.ico` を更新し、[Assets](../src/Danka.NET.UI.WinUI/Assets) と同名の PNG を置き換えます。通常のビルドで画像の再生成は不要です。
+
+発行元の `AppPublisher` は仮の値です。[Store 提出前の確認事項](https://learn.microsoft.com/en-us/windows/apps/publish/store-readiness-checklist)に従い、マニフェストの `Identity/Name`、`Identity/Publisher`、`Properties/PublisherDisplayName` を Partner Center の製品 ID 情報と一致させてから提出用パッケージを作成します。
+
 ## 検証と受入の区別
 
 | 確認する対象 | 方法 |

@@ -2,6 +2,7 @@ using Danka.NET.Application.Common;
 using Danka.NET.Application.Export;
 using Danka.NET.Application.Memorial;
 using Danka.NET.Domain.Dates;
+using Danka.NET.Domain.Maps;
 using Danka.NET.Infrastructure.Pdf;
 using UglyToad.PdfPig;
 
@@ -95,11 +96,16 @@ public sealed class ReportPdfRendererTests
     public void InternalMapLabelsEveryPlotAndClearlyMarksTheRestrictedCopy()
     {
         var plots = Enumerable.Range(1, 300).Select(i => new NumberedPlot(new((i - 1) % 20 * 10, (i - 1) / 20 * 10, 9, 9), $"東-A-{i:D3}")).ToArray();
-        using var document = Render(new InternalMapPdf("東墓地", 2, true, 200, 150, plots));
+        using var document = Render(new InternalMapPdf("東墓地", 2, true, 200, 150, plots,
+            [new(FacilityKind.Entrance, new(54.5, 74.5))]));
         var page = Assert.Single(document.GetPages());
         Assert.Contains("寺務内部用", page.Text);
         Assert.Contains("下書き", page.Text);
         foreach (var plot in plots) Assert.Contains(plot.Code, page.Text);
+        Assert.EndsWith("入口", page.Text);
+        foreach (var glyph in page.Letters.TakeLast(2).Select(letter => letter.BoundingBox))
+            Assert.DoesNotContain(page.Letters.SkipLast(2), other => other.BoundingBox.Right > glyph.Left &&
+                other.BoundingBox.Left < glyph.Right && other.BoundingBox.Bottom < glyph.Top && other.BoundingBox.Top > glyph.Bottom);
     }
 
     [Fact]

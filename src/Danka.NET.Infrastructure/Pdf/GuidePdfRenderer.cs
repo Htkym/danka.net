@@ -54,6 +54,7 @@ public sealed class GuidePdfRenderer : IGuidePdfRenderer
             }
             map.Plot(graphics, destination.Bounds, destination.RotationDegrees, destination.Polygon,
                 new XPen(XColors.Red, 2), new XSolidBrush(XColor.FromArgb(48, XColors.Red)));
+            map.Reserve(map.Rectangle(destination.Bounds.VisualBounds(destination.RotationDegrees, destination.Polygon)));
             map.Facilities(graphics, regular, snapshot.Markers, snapshot.Entrance);
             if (snapshot.ArrowStart is { } start && snapshot.ArrowEnd is { } end)
                 DrawArrow(graphics, map.Position(start), map.Position(end));

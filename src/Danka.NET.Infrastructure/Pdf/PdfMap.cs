@@ -13,6 +13,7 @@ internal sealed class PdfMap
     private static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
     private readonly double scale;
     private readonly MapRectangle area;
+    private readonly List<XRect> occupied = [];
     public XRect Clip { get; }
 
     internal PdfMap(XRect frame, MapRectangle area)
@@ -41,6 +42,33 @@ internal sealed class PdfMap
         else graphics.DrawPolygon(pen, fill, bounds.Outline(rotation, polygon).Select(Position).ToArray(), XFillMode.Winding);
     }
 
+    public void Reserve(XRect label) => occupied.Add(label);
+
+    private XRect LabelBox(XPoint point, XSize size)
+    {
+        var x = point.X + 6 + size.Width > Clip.Right ? point.X - size.Width - 6 : point.X + 6;
+        var first = Box(x, point.Y - size.Height / 2);
+        if (Clear(first)) return first;
+        for (var dy = 6; dy <= 48; dy += 2)
+        {
+            var above = Box(point.X - size.Width / 2, point.Y - dy - size.Height);
+            if (Clear(above)) return above;
+            var below = Box(point.X - size.Width / 2, point.Y + dy);
+            if (Clear(below)) return below;
+        }
+        return first;
+
+        XRect Box(double left, double top) => new(Math.Clamp(left, Clip.X, Clip.Right - size.Width),
+            Math.Clamp(top, Clip.Y, Clip.Bottom - size.Height), size.Width, size.Height);
+    }
+
+    private bool Clear(XRect bounds)
+    {
+        foreach (var prior in occupied)
+            if (bounds.X < prior.Right && bounds.Right > prior.X && bounds.Y < prior.Bottom && bounds.Bottom > prior.Y) return false;
+        return true;
+    }
+
     public void Facilities(XGraphics graphics, XFont font, IReadOnlyList<FacilityMarker>? markers, MapPoint? entrance = null)
     {
         if (markers is not null)
@@ -56,12 +84,17 @@ internal sealed class PdfMap
             if (!double.IsFinite(size.Width) || !double.IsFinite(size.Height) || size.Width > Clip.Width || size.Height > Clip.Height)
                 throw new ArgumentException("The facility label cannot fit the map.");
             var point = Position(position);
-            var x = point.X + 6 + size.Width > Clip.Right ? point.X - size.Width - 6 : point.X + 6;
-            var y = Math.Clamp(point.Y - size.Height / 2, Clip.Y, Clip.Bottom - size.Height);
-            var box = new XRect(Math.Clamp(x, Clip.X, Clip.Right - size.Width), y, size.Width, size.Height);
-            graphics.DrawEllipse(XBrushes.DarkBlue, point.X - 3, point.Y - 3, 6, 6);
+            var box = LabelBox(point, size);
+            var pin = new XRect(point.X - 3, point.Y - 3, 6, 6);
+            var line = new XPen(XColors.DarkBlue, 0.6);
+            if (box.Bottom < point.Y || box.Y > point.Y)
+                graphics.DrawLine(line, point, new XPoint(Math.Clamp(point.X, box.X, box.Right), Math.Clamp(point.Y, box.Y, box.Bottom)));
+            if (Clear(pin)) graphics.DrawEllipse(XBrushes.DarkBlue, pin);
+            else graphics.DrawEllipse(line, pin);
             graphics.DrawRectangle(XBrushes.White, box);
             graphics.DrawString(label, font, XBrushes.DarkBlue, box, XStringFormats.TopLeft);
+            Reserve(box);
+            Reserve(pin);
         }
     }
 

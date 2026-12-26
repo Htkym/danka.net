@@ -352,7 +352,7 @@ function Test-Memorial {
     $csv = Join-Path $run 'candidates.csv'
     Save-OutputFile $csv
     Wait-Enabled ExportMemorialCsv
-    if ((Get-Content -LiteralPath $csv -Raw) -notmatch 'YearOnly') { throw 'Expected year precision in CSV.' }
+    if ((Get-Content -LiteralPath $csv -Raw) -notmatch '月日不明') { throw 'Expected year precision in CSV.' }
 }
 
 
@@ -643,6 +643,8 @@ try {
     Test-Roster
     Test-Memorial
     Test-Burial
+    . "$PSScriptRoot/Test-MapEditing.ps1"
+    Test-MapEditing
     Invoke-Control NavProtection
     Wait-Enabled CreateBackup
     Test-UiPage 'protection' @('CreateBackup','OpenPortableExport','AutomaticBackupSettings')

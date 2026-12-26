@@ -70,7 +70,7 @@ internal sealed partial class RosterWorkspace
         if (filter.Text.Length > 0 || filter.District.HasValue || filter.Category.HasValue)
             return Empty("条件に合う記録がありません。", Btn("ClearRosterFilters", "条件をクリア", () => FilterBy(new(filter.People, Trash: filter.Trash))));
         return Empty(filter.Trash ? "ごみ箱は空です。" : filter.People ? "人物の登録はまだありません。" :
-            Allowed(Permission.EditLedger) ? "最初の世帯を保存すると、家族を追加できます。" : "世帯の登録はまだありません。");
+            Allowed(Permission.EditLedger) ? "「世帯を追加」から代表者と家族を一緒に登録できます。" : "世帯の登録はまだありません。");
     }
 
     private Element Lookup(string id, string label, LookupKind kind, Guid? selected, Action<Guid?> change, bool all = false, bool enabled = true)

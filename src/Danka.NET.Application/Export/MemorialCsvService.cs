@@ -1,23 +1,20 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Memorial;
 using Danka.NET.Application.Security;
 using Danka.NET.Application.Storage;
-using Danka.NET.Domain.Common;
+using Danka.NET.Domain.Records;
 using Danka.NET.Domain.Memorial;
 
 namespace Danka.NET.Application.Export;
 
 public sealed class MemorialCsvService(IWorkspaceTransactionFactory transactions, AuthenticationSession session, IOutputFileStore output, TimeProvider? timeProvider = null)
 {
-    private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-    private static readonly IReadOnlyList<string?> Header =
+    private static readonly string[] Header =
     [
-        "TargetYear", "RuleSetId", "RuleVersion", "InputContentSequence", "DeceasedRecordId", "SecularName", "DharmaName",
-        "RelatedHouseholdIds", "RelatedHouseholdLabels", "MemorialLabel", "DeathYear", "YearOffset", "TheoreticalDate", "DateResolution", "ReviewReasons", "ResultKind"
+        "対象年", "状態", "世帯名", "代表者氏名", "敬称", "郵便番号", "住所", "電話番号", "地区", "区分",
+        "回忌名", "命日", "命日原記載", "俗名", "法名", "年忌予定日", "要確認理由"
     ];
 
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
@@ -33,37 +30,44 @@ public sealed class MemorialCsvService(IWorkspaceTransactionFactory transactions
         MemoryStream? stream = null;
         try
         {
-            MemorialCandidateBatch batch;
-            IReadOnlyList<MemorialInput> inputs;
+            MemorialSheet sheet;
             await using (var read = await transactions.BeginReadAsync(lease.User.UserId, token).ConfigureAwait(false))
             {
                 var actor = read.Actor;
                 session.Commit(lease, Permission.ExportMemorialCsv, actor, static () => true);
                 if (read.ContentChangeSequence != request.ExpectedContentSequence) throw Changed();
-                var rule = await read.Memorials.FindAsync(request.RuleSetId, token).ConfigureAwait(false)
-                    ?? throw new UseCaseException("RULE_NOT_FOUND", "指定した年忌規則が見つかりません。");
-                var items = await read.Memorials.ItemsAsync(rule.Id, token).ConfigureAwait(false);
-                inputs = await read.Memorials.ReadInputsAsync(request.TargetYear, items, token).ConfigureAwait(false);
-                try { batch = MemorialCalculator.Calculate(request.TargetYear, MemorialService.ToSnapshot(rule, items), inputs, read.ContentChangeSequence, clock.GetUtcNow()); }
-                catch (DomainValidationException) { throw new UseCaseException("MEMORIAL_CALCULATION_INVALID", "年忌候補を計算できません。規則と過去帳を確認してください。"); }
+                sheet = request.Sheet ?? await MemorialSheet.ReadAsync(read, request.TargetYear, request.RuleSetId, clock.GetUtcNow(), token).ConfigureAwait(false);
+                if (sheet.DatasetId != read.DatasetId || sheet.Batch.InputContentSequence != request.ExpectedContentSequence ||
+                    sheet.Batch.TargetYear != request.TargetYear || sheet.Batch.RuleSetId != request.RuleSetId) throw Changed();
+                var latest = await read.FinishAsync(token).ConfigureAwait(false);
+                session.Commit(lease, Permission.ExportMemorialCsv, latest, static () => true);
             }
 
-            var rows = BuildRows(batch, inputs);
+            var batch = sheet.Batch;
+            var filter = request.Filter ?? new();
+            var matching = sheet.Select(filter, request.Kind == MemorialCsvKind.MailMerge);
+            if (matching.Count == 0) throw new UseCaseException("NO_MATCHING_ROWS", "選択条件で出力できる年忌候補がありません。");
+            var unresolved = matching.Count(r => r.Item is null);
             stream = new MemoryStream();
-            SafeCsvWriter.Write(stream, rows, token);
+            SafeCsvWriter.Write(stream, matching.Select(row => Cells(row, batch.TargetYear, filter.DistrictId)).Prepend(Header), token);
             var csv = stream.ToArray();
             bytes = csv;
             await using var file = await output.StageAsync(request.Destination, csv, token).ConfigureAwait(false);
             await using var final = await transactions.BeginAsync(token).ConfigureAwait(false);
-            if (final.ContentChangeSequence != batch.InputContentSequence) throw Changed();
+            if (final.DatasetId != sheet.DatasetId || final.ContentChangeSequence != batch.InputContentSequence) throw Changed();
             var currentRule = await final.Memorials.FindAsync(request.RuleSetId, token).ConfigureAwait(false);
             if (currentRule is not { Status: RuleSetStatus.Confirmed } || currentRule.Version != batch.RuleVersion) throw Changed();
             var latestActor = await final.ReadUserAccessAsync(lease.User.UserId, token).ConfigureAwait(false);
             return session.Commit(lease, Permission.ExportMemorialCsv, latestActor, () =>
             {
                 token.ThrowIfCancellationRequested();
-                file.Complete();
-                return new MemorialCsvExportResult(batch.Candidates.Count, batch.UnresolvedRecords.Count, batch.InputContentSequence, csv.LongLength);
+                var result = new MemorialCsvExportResult(matching.Count - unresolved, unresolved, batch.InputContentSequence, csv.LongLength);
+                var operation = new WorkspaceOperation(final, lease.User.UserId, Guid.NewGuid(), clock.GetUtcNow());
+                operation.Audit(nameof(DatasetMetadata), sheet.DatasetId, "ExportMemorialCsv", null,
+                    new { batch.RuleSetId, batch.TargetYear, kind = request.Kind.ToString(), filter.DistrictId,
+                        status = filter.Review.ToString(), searched = filter.Search.Length > 0, result });
+                file.Complete(() => final.CommitMaintenance(operation.Audits, CancellationToken.None));
+                return result;
             });
         }
         finally
@@ -77,46 +81,36 @@ public sealed class MemorialCsvService(IWorkspaceTransactionFactory transactions
         }
     }
 
-    private static IReadOnlyList<IReadOnlyList<string?>> BuildRows(MemorialCandidateBatch batch, IReadOnlyList<MemorialInput> inputs)
+    private static IReadOnlyList<string?> Cells(MemorialRow row, int year, Guid? district)
     {
-        var inputByRecord = inputs.ToDictionary(value => value.DeceasedRecordId);
-        var rows = new List<IReadOnlyList<string?>>(1 + batch.Candidates.Count + batch.UnresolvedRecords.Count) { Header };
-        foreach (var candidate in batch.Candidates)
+        var homes = row.Households.Where(h => district is null || h.DistrictId == district).ToArray();
+        var home = homes.Length == 1 ? homes[0] : null;
+        var reason = row.Households.Count switch
         {
-            var households = Order(candidate.Households);
-            rows.Add(
-            [
-                batch.TargetYear.ToString(CultureInfo.InvariantCulture), batch.RuleSetId.ToString("D"), batch.RuleVersion.ToString(CultureInfo.InvariantCulture), batch.InputContentSequence.ToString(CultureInfo.InvariantCulture),
-                candidate.DeceasedRecordId.ToString("D"), candidate.SecularName, candidate.DharmaName, HouseholdIds(households), HouseholdLabels(households), candidate.MemorialLabel,
-                candidate.DeathYear.ToString(CultureInfo.InvariantCulture), candidate.YearOffset.ToString(CultureInfo.InvariantCulture), candidate.TheoreticalDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                candidate.DateResolution.ToString(), Values(candidate.ReviewReasons), "Candidate"
-            ]);
-        }
-        foreach (var unresolved in batch.UnresolvedRecords)
-        {
-            var input = inputByRecord[unresolved.DeceasedRecordId];
-            var households = Order(input.Households ?? []);
-            rows.Add(
-            [
-                batch.TargetYear.ToString(CultureInfo.InvariantCulture), batch.RuleSetId.ToString("D"), batch.RuleVersion.ToString(CultureInfo.InvariantCulture), batch.InputContentSequence.ToString(CultureInfo.InvariantCulture),
-                unresolved.DeceasedRecordId.ToString("D"), input.SecularName, input.DharmaName, HouseholdIds(households), HouseholdLabels(households), null,
-                null, null, null, null, Values(unresolved.Reasons), "Unresolved"
-            ]);
-        }
-        return rows;
+            0 => "関連世帯なし", > 1 => "宛先が複数", _ when home?.CanMail != true => "代表者または住所が未登録", _ => ""
+        };
+        var death = row.Death;
+        var date = death.GetDateOrNull()?.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture) ??
+            (death.GregorianYear is { } y ? death.Month is { } m ? $"{y}年{m}月" : $"{y}年" : "");
+        return
+        [
+            year.ToString(CultureInfo.InvariantCulture), row.State switch
+            {
+                MemorialReview.Unresolved => "算定不能", MemorialReview.Check => "要確認", _ => "確認済み"
+            },
+            string.Join("・", homes.Select(h => h.HouseholdName)), home?.RepresentativeName,
+            string.IsNullOrWhiteSpace(home?.RepresentativeName) ? "" : "様", home?.PostalCode, home?.Address, home?.Phone,
+            home?.District, home?.Category, row.Label, date, death.RawText, row.Name, row.Dharma,
+            row.Due == "未定" ? "" : row.Due, string.Join("・", new[] { row.Reasons, reason }.Where(r => r.Length > 0))
+        ];
     }
-
-    private static IReadOnlyList<RelatedHousehold> Order(IEnumerable<RelatedHousehold> households) =>
-        households.Where(value => value is not null).GroupBy(value => value.Id).OrderBy(value => value.Key).Select(value => value.First()).ToArray();
-
-    private static string HouseholdIds(IReadOnlyList<RelatedHousehold> households) => Values(households.Select(value => value.Id.ToString("D")));
-    private static string HouseholdLabels(IReadOnlyList<RelatedHousehold> households) => Values(households.Select(value => value.DisplayName));
-    private static string Values(IEnumerable<string> values) => JsonSerializer.Serialize(values, Json);
 
     private static void Validate(ExportMemorialCsv request)
     {
         if (!request.PersonalDataExportConfirmed) throw new UseCaseException("PERSONAL_DATA_EXPORT_NOT_CONFIRMED", "個人情報を含むCSVの持ち出しを確認してください。");
-        if (request.RuleSetId == Guid.Empty || request.TargetYear is < 1 or > 9999 || request.ExpectedContentSequence < 0 ||
+        if (request.Filter is { } filter) InputValidation.Text(filter.Search, "検索語", 1024);
+        if (!Enum.IsDefined(request.Kind) || request.Filter is { } conditions && !Enum.IsDefined(conditions.Review) ||
+            request.RuleSetId == Guid.Empty || request.TargetYear is < 1 or > 9999 || request.ExpectedContentSequence < 0 ||
             !string.Equals(Path.GetExtension(request.Destination), ".csv", StringComparison.OrdinalIgnoreCase))
             throw new UseCaseException("MEMORIAL_EXPORT_INVALID", "年忌規則、対象年、表示中の内容、CSVの保存先を確認してください。");
     }

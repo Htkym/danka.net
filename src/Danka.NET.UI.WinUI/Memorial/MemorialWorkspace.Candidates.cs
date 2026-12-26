@@ -9,21 +9,14 @@ namespace Danka.NET.UI.WinUI;
 
 internal sealed partial class MemorialWorkspace
 {
-    private enum Review { All, Check, Unresolved }
-    private sealed record CandidateRow(Guid Id, Guid? Item, string Name, string? Dharma, string Families, string Label,
-        string Due, string Calculation, string Reasons)
-    {
-        public string Key => $"{Id:N}-{Item:N}";
-        public Review State => Item is null ? Review.Unresolved : Reasons.Length == 0 ? Review.All : Review.Check;
-    }
+    private MemorialSheet? sheet;
+    private MemorialCandidateBatch? batch => sheet?.Batch;
+    private IReadOnlyList<MemorialRow> visible = [];
+    private MemorialFilter filter = new();
+    private readonly Dictionary<Guid, string> candidateDistricts = [];
 
     private Guid selectedRuleId;
     private string year = DateTime.Today.Year.ToString();
-    private string candidateSearch = "";
-    private Review filter;
-    private MemorialCandidateBatch? batch;
-    private IReadOnlyList<CandidateRow> candidates = [], visible = [];
-
     private Element Candidates()
     {
         var confirmed = rules.Where(rule => rule.Snapshot.Status == RuleSetStatus.Confirmed).ToDictionary(r => r.Id);
@@ -43,18 +36,27 @@ internal sealed partial class MemorialWorkspace
                 }, !Dirty).Width(232),
             Field("CandidateYear", "対象年", year, x => { year = x; ClearResults(); Changed(); }, !Dirty).Width(100),
             Btn("CalculateCandidates", "候補を算定", () => Run(CalculateAsync), !Dirty && selectedRuleId != Guid.Empty, primary: true),
-            Allowed(Permission.ExportMemorialCsv) ? Btn("ExportMemorialCsv", "全件をCSVに保存", () => Run(ExportAsync),
-                !Dirty && batch is not null && MatchesBatch(batch)) : null,
+            Allowed(Permission.ExportMemorialCsv) ? Btn("ExportMemorialCsv", "確認一覧CSV…",
+                () => Run(ct => ExportAsync(MemorialCsvKind.Review, ct)),
+                !Dirty && batch is not null && MatchesBatch(batch) && visible.Count > 0) : null,
+            Allowed(Permission.ExportMemorialCsv) ? Btn("ExportMailMergeCsv", "宛名差し込みCSV…",
+                () => Run(ct => ExportAsync(MemorialCsvKind.MailMerge, ct)),
+                !Dirty && batch is not null && MatchesBatch(batch) && visible.Any(row => row.CanMail))
+                .ToolTip("確認済みで宛先が一つに決まる候補のみ") : null,
             CandidatePdfButton(false), CandidatePdfButton(true));
         if (batch is null)
             return ListArea(conditions, Empty("確定規則版と対象年を指定して候補を算定してください。"));
 
         var summary = $"第{batch.RuleVersion}版　連番 {batch.InputContentSequence}　候補 {batch.Candidates.Count}件　算定不能 {batch.UnresolvedRecords.Count}件";
         var toolbar = VStack(8, conditions, Toolbar(
-            Search("CandidateSearch", candidateSearch, x => { candidateSearch = x; FilterCandidates(); }, "俗名・法名・世帯・年忌"),
-            Switcher("CandidateFilter", ["すべて", "要確認", "算定不能"], (int)filter, i => { filter = (Review)i; FilterCandidates(); }),
+            Search("CandidateSearch", filter.Search, x => FilterCandidates(filter with { Search = x }), "俗名・法名・世帯・年忌"),
+            Switcher("CandidateFilter", ["すべて", "要確認", "算定不能", "確認済み"], (int)filter.Review,
+                i => FilterCandidates(filter with { Review = (MemorialReview)i })),
+            Choice("CandidateDistrict", "地区", (Guid[])[Guid.Empty, ..candidateDistricts.Keys], filter.DistrictId ?? Guid.Empty,
+                id => id == Guid.Empty ? "すべての地区" : candidateDistricts[id],
+                id => FilterCandidates(filter with { DistrictId = id == Guid.Empty ? null : id })).Width(160),
             Label(summary, 12)));
-        if (visible.Count == 0) return ListArea(toolbar, Empty(candidates.Count == 0 ? "指定年の候補はありません。" : "条件に合う行がありません。"));
+        if (visible.Count == 0) return ListArea(toolbar, Empty(sheet!.Rows.Count == 0 ? "指定年の候補はありません。" : "条件に合う行がありません。"));
         return ListArea(toolbar, Table("MemorialCandidatesGrid", visible, row => row.Key, Inspect,
             ("確認", 112, row => CandidateBadge(row)),
             ("俗名", 140, row => row.Name),
@@ -66,32 +68,32 @@ internal sealed partial class MemorialWorkspace
             ("関連世帯", 196, row => row.Families)));
     }
 
-    private void FilterCandidates()
+    private void FilterCandidates(MemorialFilter conditions)
     {
-        var key = SearchText.Normalize(candidateSearch);
-        visible = candidates.Where(row => (filter == Review.All || row.State == filter)
-            && (key.Length == 0 || SearchText.Normalize($"{row.Name}\n{row.Dharma}\n{row.Families}\n{row.Label}").Contains(key))).ToArray();
+        if (Busy || sheet is null) return;
+        filter = conditions;
+        visible = sheet.Select(filter);
         Changed();
     }
 
-    private static StatusCell CandidateBadge(CandidateRow row)
+    private static StatusCell CandidateBadge(MemorialRow row)
     {
-        var text = row.State switch { Review.Unresolved => "算定不能", Review.Check => "要確認", _ => "候補" };
-        return new(text, row.State != Review.All, "CandidateStatus" + row.Key, $"{text}　{row.Name}の過去帳を開く",
+        var text = row.State switch { MemorialReview.Unresolved => "算定不能", MemorialReview.Check => "要確認", _ => "確認済み" };
+        return new(text, row.State != MemorialReview.Confirmed, "CandidateStatus" + row.Key, $"{text}　{row.Name}の過去帳を開く",
             row.Reasons.Length > 0 ? row.Reasons : "過去帳を開く");
     }
 
-    private void Inspect(CandidateRow row)
+    private void Inspect(MemorialRow row)
     {
         if (current?.Id != row.Id) Navigate(ct => OpenDeceasedAsync(row.Id, ct));
     }
 
     private void ClearResults()
     {
-        batch = null;
-        candidates = visible = [];
-        candidateSearch = "";
-        filter = Review.All;
+        sheet = null;
+        visible = [];
+        candidateDistricts.Clear();
+        filter = new();
     }
 
     private bool MatchesBatch(MemorialCandidateBatch result) =>
@@ -107,42 +109,36 @@ internal sealed partial class MemorialWorkspace
             throw new UseCaseException("YEAR_OUT_OF_RANGE", "規則の適用期間内の対象年を入力してください。");
 
         ClearResults();
-        var request = new CalculateMemorialCandidates(target, rule.Id);
+        var request = new PrepareMemorialSheet(target, rule.Id);
         var result = await Send(Permission.Read, (bus, token) => bus.SendAsync(request, token), ct);
-        var rows = result.Candidates.Select(c => new CandidateRow(c.DeceasedRecordId, c.RuleItemId, c.SecularName, c.DharmaName,
-            string.Join("・", c.Households.Select(h => h.DisplayName)), c.MemorialLabel, c.TheoreticalDate?.ToString("yyyy/MM/dd") ?? "未定",
-            $"{c.DeathYear}年 ＋ {c.YearOffset}年", MemorialText.ReviewReasons(c.ReviewReasons))).ToList();
-        if (result.UnresolvedRecords.Count != 0)
-        {
-            var known = (trash || search.Length > 0 ? await ReadDeceasedAsync("", false, ct) : records).ToDictionary(d => d.Id);
-            foreach (var unresolved in result.UnresolvedRecords)
-            {
-                var details = known.GetValueOrDefault(unresolved.DeceasedRecordId);
-                rows.Add(new CandidateRow(unresolved.DeceasedRecordId, null, details?.SecularNameRaw ?? "名称不明", details?.DharmaNameRaw,
-                    "", "", "未定", details?.DeathDateRaw ?? "", MemorialText.ReviewReasons(unresolved.Reasons)));
-            }
-        }
-
-        if (section != Section.Candidates || !MatchesBatch(result)) return;
-        candidates = visible = rows;
-        batch = result;
+        if (section != Section.Candidates || !MatchesBatch(result.Batch)) return;
+        foreach (var home in result.Rows.SelectMany(row => row.Households))
+            if (home.DistrictId is { } district) candidateDistricts[district] = home.District ?? "地区名不明";
+        sheet = result;
+        visible = result.Rows;
     }
 
-    private async Task ExportAsync(CancellationToken ct)
+    private async Task ExportAsync(MemorialCsvKind kind, CancellationToken ct)
     {
-        var result = batch;
-        if (result is null || !MatchesBatch(result)) throw Recalculate();
+        var snapshot = sheet;
+        var conditions = filter;
+        if (snapshot is null || !MatchesBatch(snapshot.Batch) || Dirty) throw Recalculate();
+        var result = snapshot.Batch;
+        var mailing = kind == MemorialCsvKind.MailMerge;
+        var count = mailing ? visible.Count(row => row.CanMail) : visible.Count;
+        var title = mailing ? "宛名差し込み" : "確認一覧";
+        var scope = mailing ? $"表示中のうち、確認済みで宛先が一つに決まる{count}件" : $"表示中の{count}件";
         var confirmed = await Runtime.Interaction.ConfirmAsync("個人情報を含むCSVを保存",
-            $"絞り込みにかかわらず、候補{result.Candidates.Count}件と算定不能{result.UnresolvedRecords.Count}件の氏名・法名・世帯を暗号化せずに書き出します。保存先を確認してください。", ct);
+            $"{scope}の氏名・住所・電話番号・法名を含む{title}を暗号化せずに保存します。保存先を確認してください。", ct);
         EnsureActive(ct);
         if (!confirmed) return;
-        var path = await Runtime.Files.ChooseOutputPathAsync($"年忌候補-{result.TargetYear}", ".csv", ct);
+        var path = await Runtime.Files.ChooseOutputPathAsync($"年忌{title}-{result.TargetYear}", ".csv", ct);
         EnsureActive(ct);
         if (path is null) return;
-        if (!ReferenceEquals(batch, result) || !MatchesBatch(result) || Dirty) throw Recalculate();
-        var request = new ExportMemorialCsv(result.RuleSetId, result.TargetYear, result.InputContentSequence, path, true);
+        if (!ReferenceEquals(sheet, snapshot) || filter != conditions || !MatchesBatch(result) || Dirty) throw Recalculate();
+        var request = new ExportMemorialCsv(result.RuleSetId, result.TargetYear, result.InputContentSequence, path, true, kind, conditions, snapshot);
         var saved = await Send(Permission.ExportMemorialCsv, (bus, token) => bus.SendAsync(request, token), ct);
-        Status = $"候補{saved.CandidateRows}件と算定不能{saved.UnresolvedRows}件をCSVに保存しました。";
+        Status = $"{title}を{saved.CandidateRows + saved.UnresolvedRows}件保存しました。";
         await Runtime.Files.OfferOutputActionsAsync(path, ct);
 
         static UseCaseException Recalculate() => new("MEMORIAL_CALCULATION_REQUIRED", "現在の条件でもう一度算定してください。");

@@ -47,15 +47,23 @@ public sealed class MemorialService
 
     public ValueTask<MemorialCandidateBatch> CalculateAsync(int targetYear, Guid ruleSetId, CancellationToken cancellationToken = default) =>
         executor.ReadAsync(Permission.Read, async (transaction, token) =>
-        {
-            if (ruleSetId == Guid.Empty) throw Invalid();
-            var row = await transaction.Memorials.FindAsync(ruleSetId, token).ConfigureAwait(false)
-                ?? throw new UseCaseException("RULE_NOT_FOUND", "指定した年忌規則が見つかりません。");
-            var items = await transaction.Memorials.ItemsAsync(row.Id, token).ConfigureAwait(false);
-            var input = await transaction.Memorials.ReadInputsAsync(targetYear, items, token).ConfigureAwait(false);
-            try { return MemorialCalculator.Calculate(targetYear, ToSnapshot(row, items), input, transaction.ContentChangeSequence, clock.GetUtcNow()); }
-            catch (DomainValidationException) { throw new UseCaseException("MEMORIAL_CALCULATION_INVALID", "年忌候補を計算できません。規則と過去帳を確認してください。"); }
-        }, cancellationToken);
+            (await CalculateCoreAsync(transaction, targetYear, ruleSetId, clock.GetUtcNow(), token).ConfigureAwait(false)).Batch, cancellationToken);
+
+    public ValueTask<MemorialSheet> PrepareAsync(int targetYear, Guid ruleSetId, CancellationToken cancellationToken = default) =>
+        executor.ReadAsync(Permission.Read, (transaction, token) =>
+            MemorialSheet.ReadAsync(transaction, targetYear, ruleSetId, clock.GetUtcNow(), token), cancellationToken);
+
+    internal static async ValueTask<(MemorialCandidateBatch Batch, IReadOnlyList<MemorialInput> Inputs)> CalculateCoreAsync(
+        IReadOnlyWorkspaceTransaction transaction, int targetYear, Guid ruleSetId, DateTimeOffset now, CancellationToken token)
+    {
+        if (ruleSetId == Guid.Empty) throw Invalid();
+        var row = await transaction.Memorials.FindAsync(ruleSetId, token).ConfigureAwait(false)
+            ?? throw new UseCaseException("RULE_NOT_FOUND", "指定した年忌規則が見つかりません。");
+        var items = await transaction.Memorials.ItemsAsync(row.Id, token).ConfigureAwait(false);
+        var input = await transaction.Memorials.ReadInputsAsync(targetYear, items, token).ConfigureAwait(false);
+        try { return (MemorialCalculator.Calculate(targetYear, ToSnapshot(row, items), input, transaction.ContentChangeSequence, now), input); }
+        catch (DomainValidationException) { throw new UseCaseException("MEMORIAL_CALCULATION_INVALID", "年忌候補を計算できません。規則と過去帳を確認してください。"); }
+    }
 
     private static async ValueTask<LedgerSaveResult> SaveCoreAsync(WorkspaceOperation operation, SaveMemorialRule request, CancellationToken token)
     {

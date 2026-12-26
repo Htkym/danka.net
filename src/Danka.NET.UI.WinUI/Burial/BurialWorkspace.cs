@@ -39,7 +39,8 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     protected override bool Dirty => InMap ? MapDirty :
         draft is not null && (pending || draft != baseline || draft.Correction || draft.Consequential);
     protected override bool CanSave => InMap ? CanSaveMap :
-        draft is not null && Allowed(draft.Access) && draft.CanSubmit(baseline, reason);
+        draft is not null && Allowed(draft.Access) && draft.CanSubmit(baseline, reason) &&
+        (draft is not Relinquish release || !ReturnBlocked(release));
 
     protected override async Task LoadAsync(CancellationToken ct)
     {
@@ -187,6 +188,8 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     private void BeginForm(BurialForm? form)
     {
         draft = baseline = form;
+        historySelection = null;
+        intermentHistory = [];
         reason = "";
         pending = false;
         addHolder = addContact = null;

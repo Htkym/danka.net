@@ -139,6 +139,8 @@ internal sealed partial class BurialWorkspace
                 Field("BurialLocationOrder", "表示順", node.Order, s => Edit(node, item => item with { Order = s }), enabled)),
             Space record => SpaceForm(record, enabled && space?.IsDeleted != true),
             Right right => RightForm(right),
+            Relinquish release => ReturnForm(release),
+            Transfer move => TransferForm(move),
             Interment interment => IntermentForm(interment),
             _ => VStack(12, Badge(form.Action, true), Label(Confirmation(form)))
         };

@@ -35,6 +35,33 @@ public sealed class BurialFormTests
     }
 
     [Fact]
+    public void OperationalHistoryRequiresAnEditorDateReasonAndUsableDestination()
+    {
+        var id = Guid.NewGuid();
+        var space = Guid.NewGuid();
+        var date = DateInput.Parse("令和八年");
+        var target = new BurialTarget(space, 1, "東一番", UsageStatus.Vacant, RestrictionStatus.None);
+        var move = new Transfer(Guid.NewGuid(), id, 1, Guid.NewGuid(), EntryKind.Reburial, date, target);
+        BurialForm[] entries = [
+            new Right(Guid.NewGuid(), id, 1, new(space, HolderPersonId: Guid.NewGuid()), date, true),
+            new Relinquish(Guid.NewGuid(), id, 1, 1, UsageStatus.UnderMaintenance, date),
+            move, move with { Kind = EntryKind.Split }
+        ];
+        Assert.All(entries, entry =>
+        {
+            Assert.True(RolePermissions.Allows(UserRole.Editor, entry.Access));
+            Assert.False(RolePermissions.Allows(UserRole.Viewer, entry.Access));
+            Assert.True(entry.Consequential);
+            Assert.False(entry.Correction);
+            Assert.False(entry.CanSubmit(null, "　"));
+            Assert.True(entry.CanSubmit(null, "原本照合"));
+        });
+        Assert.False((move with { Target = null }).CanSubmit(null, "原本照合"));
+        Assert.False((move with { Date = new() }).CanSubmit(null, "原本照合"));
+        Assert.False((move with { Target = target with { Usage = UsageStatus.UnderMaintenance } }).CanSubmit(null, "原本照合"));
+    }
+
+    [Fact]
     public void VoidsAndTrashAreNeverOrdinaryDataEntry()
     {
         var id = Guid.NewGuid();

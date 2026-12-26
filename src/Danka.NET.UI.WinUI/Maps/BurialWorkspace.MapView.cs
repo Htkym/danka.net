@@ -9,6 +9,9 @@ namespace Danka.NET.UI.WinUI;
 
 internal sealed partial class BurialWorkspace
 {
+    private bool mapInternalBackground;
+    private bool mapInternalZoom;
+
     private Element MapWin2DWorkspace(Element? leftTable)
     {
         Element NewDocument() => Btn("MapNewDocument", "新しい区画図", () => Close(() => CreateMap(false)),
@@ -68,17 +71,26 @@ internal sealed partial class BurialWorkspace
     {
         var inspector = VStack(12,
             mapAction != MapAction.Draft || mapPending ? Badge(MapActionLabel, true) : null,
-            Switcher("MapSections", ["図形", "図面", "背景", "案内PDF"], mapTab, SelectMapTab),
+            MapSectionTabs(),
             mapTab switch
             {
                 1 => MapDocumentPanel(mapSource!),
                 2 => MapBackgroundPanel(),
                 3 => MapGuidePanel(),
+                4 => MapLayoutPanel(),
                 _ => MapShapePanel()
             });
         return Detail(MapVersionName(current), inspector,
             HideMapInspector, MapActionLabel, MapReasonRequired ? mapReason : null,
             MapReasonRequired && !mapPending ? value => { mapReason = value; DetailChanged(); } : null);
+    }
+
+    private Element MapSectionTabs()
+    {
+        string[] names = ["図形", "図面", "背景", "案内PDF", "配置"];
+        return Toolbar(names.Select((label, i) =>
+            Btn("MapSections" + i, label, () => SelectMapTab(i), primary: i == mapTab)
+                .AutomationName(i == mapTab ? label + "（選択中）" : label)).ToArray());
     }
 
     private void HideMapInspector()
@@ -127,11 +139,8 @@ internal sealed partial class BurialWorkspace
                 MapNumber("MapWidth", "図面の幅", mapContent.CanvasWidth, width => ResizeMap(width, mapContent.CanvasHeight)),
                 MapNumber("MapHeight", "図面の高さ", mapContent.CanvasHeight, height => ResizeMap(mapContent.CanvasWidth, height))),
             Allowed(Permission.EditDraftMap) ? Btn("MapNewDocument", "新しい区画図", () => Close(() => CreateMap(false))) : null,
-            Allowed(Permission.ExportInternalMap) ? Btn("ExportInternalMap", "寺務内部用の区画図PDF…", () => Run(ct =>
-                ExportReportAsync(new ReportSelection.InternalMap(source.Version.Id, source.Version.Revision), "内部用区画図",
-                    "区画図名と区画番号を含みます。来訪者には渡さないでください。", () => source == mapSource && !MapDirty, ct)),
-                source.Version is { Revision: > 0, Status: MapRevisionStatus.Published or MapRevisionStatus.Draft }
-                    && !MapDirty && mapHistory.Current.Count > 0) : null,
+            MapEditable ? Btn("MapLayoutOpen", "格子・施設を配置", () => SelectMapTab(4)) : null,
+            Allowed(Permission.ExportInternalMap) ? InternalMapOptions(source) : null,
             Label("保存済みの版の診断", 16, true),
             source.Version.Revision == 0 ? Label("保存後に区画と素材を診断します。") :
             issues.Length == 0 ? Badge("図形以外の問題なし") :
@@ -149,12 +158,39 @@ internal sealed partial class BurialWorkspace
                 }, itemHeight: 40).Height(160));
     }
 
+    private Element InternalMapOptions(MapSnapshot source)
+    {
+        var focus = MapShape?.ShapeId;
+        var zoom = mapInternalZoom && focus.HasValue;
+        var background = mapInternalBackground && mapContent.InternalBackground is not null;
+        return VStack(8,
+            Check("MapInternalZoom", "選択した区画の周辺を拡大", zoom, value => { mapInternalZoom = value; DetailChanged(); }, focus.HasValue),
+            Check("MapInternalBackground", "内部用の背景を含める", background, value =>
+            {
+                mapInternalBackground = value;
+                DetailChanged();
+            }, mapContent.InternalBackground is not null),
+            Btn("ExportInternalMap", "寺務内部用の区画図PDF…", () => Run(ct =>
+                ExportReportAsync(new ReportSelection.InternalMap(source.Version.Id, source.Version.Revision, zoom ? focus : null, background),
+                    "内部用区画図", background ? "図面名、区画番号、内部用の背景を含みます。来訪者には渡さないでください。"
+                        : "図面名と区画番号を含みます。来訪者には渡さないでください。",
+                    () => source == mapSource && focus == MapShape?.ShapeId && !MapDirty &&
+                        zoom == (mapInternalZoom && focus.HasValue) && background == (mapInternalBackground && mapContent.InternalBackground is not null), ct)),
+                source.Version is { Revision: > 0, Status: MapRevisionStatus.Published or MapRevisionStatus.Draft }
+                    && !MapDirty && mapHistory.Current.Count > 0));
+    }
+
     private Element MapShapePanel()
     {
         var rows = mapHistory.Current;
         var active = MapShape;
         return VStack(12,
             Label($"図形　{rows.Count:N0} 件", 16, true),
+            MapEditable ? Toolbar(
+                Btn("MapGridOpen", "格子を配置", () => { layoutTab = 0; SelectMapTab(4); }),
+                Btn("MapRangeSelect", "範囲選択", () => StartMapTool(MapTool.Range), rows.Count > 0),
+                Btn("MapSelectAll", "すべて選択", SelectAllShapes, rows.Count > 0)) : null,
+            mapSelected.Count > 1 ? SelectionPanel() : null,
             rows.Count == 0 ? Label("「＋ 図形」で区画を配置できます。") :
                 VirtualList(rows.Count, i =>
                 {
@@ -162,14 +198,15 @@ internal sealed partial class BurialWorkspace
                     var label = $"{MapMark(shape)}　{MapCode(shape.BurialSpaceId) ?? $"図形 {i + 1}"}　{MapStatus(shape)}";
                     return Btn($"MapShape_{shape.ShapeId:N}", label, () =>
                     {
-                        SelectMapShape(shape.ShapeId, true);
+                        if (MapEditable && MapKeyHeld(Windows.System.VirtualKey.Control)) ToggleShape(shape.ShapeId);
+                        else SelectMapShape(shape.ShapeId, true);
                         Changed();
-                    }, mapAction == MapAction.Draft && !mapPending, shape.ShapeId == mapSelection)
+                    }, mapAction == MapAction.Draft && !mapPending, mapSelected.Contains(shape.ShapeId))
                         .AutomationName(label)
                         .OnKeyDown((sender, args) => MapKeyDown(args, shape.ShapeId));
                 }, i => rows[i].ShapeId.ToString("N"), itemHeight: 40, @ref: reference => mapList = reference)
                     .Height(Math.Min(160, rows.Count * 40)),
-            active is not null ? MapShapeDetails(active) : null);
+            active is not null && mapSelected.Count == 1 ? MapShapeDetails(active) : null);
     }
 
     private Element MapShapeDetails(MapShapeDraft shape)
@@ -206,9 +243,10 @@ internal sealed partial class BurialWorkspace
             HStack(8,
                 MapNumber("MapShapeWidth", "幅", box.Width, w => UpdateBounds(current => current with { Width = w })),
                 MapNumber("MapShapeHeight", "高さ", box.Height, h => UpdateBounds(current => current with { Height = h }))),
+            ContourPanel(shape),
             editable ? Toolbar(
-                Btn("MapDuplicate", "複製", () => DuplicateMapShape(id), mapHistory.Current.Count < 1000),
-                Btn("MapDelete", "図形を削除", () => RemoveMapShape(id))) : null,
+                Btn("MapDuplicate", "複製", DuplicateSelection, mapHistory.Current.Count < 1000).ToolTip("複製 (Ctrl+D)"),
+                Btn("MapDelete", "図形を削除", RemoveSelection).ToolTip("削除 (Delete)")) : null,
             editable ? Label("矢印キーで移動、Shift＋矢印で大きさを変更", 12) : null);
     }
 
@@ -244,10 +282,16 @@ internal sealed partial class BurialWorkspace
 
     private void SelectMapShape(Guid? id, bool focus = false)
     {
+        if (id != mapSelection)
+        {
+            mapEditVertices = false;
+            mapVertex = 0;
+        }
         mapSelection = id;
-        if (MapShape is not { } selected) { mapSelection = null; return; }
+        if (MapShape is not { } selected) { mapSelection = null; mapSelected = []; return; }
+        mapSelected = [selected.ShapeId];
         if (selected.BurialSpaceId is { } linked) SelectedSpaceId = linked;
-        if (focus) FocusMapShape(selected.Bounds);
+        if (focus) FocusMapShape(selected.VisualBounds());
         if (focus && mapInspector && mapTab == 0 && mapList is not null)
             mapList.ScrollToIndex(mapHistory.Current.TakeWhile(s => s.ShapeId != id).Count());
     }
@@ -283,46 +327,28 @@ internal sealed partial class BurialWorkspace
         Changed();
     }
 
-    private void DuplicateMapShape(Guid shapeId)
-    {
-        if (!MapEditable || MapShape is not { } shape || shape.ShapeId != shapeId || mapHistory.Current.Count >= 1000) return;
-        var id = Guid.NewGuid();
-        var box = shape.Bounds;
-        mapHistory.Duplicate(shape.ShapeId, id, new(Math.Min(16, mapContent.CanvasWidth - box.X - box.Width),
-            Math.Min(16, mapContent.CanvasHeight - box.Y - box.Height)));
-        SelectMapShape(id);
-        Changed();
-    }
-
-    private void RemoveMapShape(Guid id)
-    {
-        if (!MapEditable || mapSelection != id) return;
-        mapHistory.Apply(mapHistory.Current.Where(s => s.ShapeId != id));
-        mapSelection = null;
-        Changed();
-    }
-
     private void MoveMapHistory(bool redo)
     {
         if (!MapEditable || !(redo ? mapHistory.Redo() : mapHistory.Undo())) return;
-        SelectMapShape(mapSelection);
+        SelectMapShapes(mapSelected);
         Changed();
     }
 
     private void ChangeMapBounds(Guid id, MapRectangle box)
     {
         if (MapShape is not { } shape || id != shape.ShapeId) return;
-        if (box.Validate(mapContent.CanvasWidth, mapContent.CanvasHeight).Count != 0)
-        {
-            Error = "図形が図面の内側に収まる位置と大きさを入力してください。";
-            return;
-        }
         ChangeMapShape(shape with { Bounds = box });
     }
 
     private void ChangeMapShape(MapShapeDraft shape)
     {
         if (!MapEditable || shape.ShapeId != mapSelection) return;
+        if (!shape.Bounds.Fits(mapContent.CanvasWidth, mapContent.CanvasHeight, shape.RotationDegrees, shape.Polygon))
+        {
+            Error = "図形が図面の内側に収まる位置・大きさ・角度を入力してください。";
+            Changed();
+            return;
+        }
         var firstEdit = !MapDirty;
         mapHistory.Apply(mapHistory.Current.Select(s => s.ShapeId == shape.ShapeId ? shape : s));
         if (firstEdit && MapDirty) mapInspector = true;
@@ -335,12 +361,13 @@ internal sealed partial class BurialWorkspace
     {
         if (!MapEditable || width == mapContent.CanvasWidth && height == mapContent.CanvasHeight) return;
         if (width <= 0 || height <= 0 || !float.IsFinite((float)(width * 64)) || !float.IsFinite((float)(height * 64)) ||
-            mapHistory.Current.Any(s => s.Bounds.Validate(width, height).Count != 0))
+            mapHistory.Current.Any(s => !s.Bounds.Fits(width, height, s.RotationDegrees, s.Polygon)) ||
+            mapHistory.Markers.Any(marker => marker.Position.X > width || marker.Position.Y > height))
         {
-            Error = "図面の幅と高さは、すべての図形が収まる正の値にしてください。";
+            Error = "図面の幅と高さは、すべての図形と施設が収まる正の値にしてください。";
             return;
         }
-        mapHistory = new(width, height, mapHistory.Current);
+        mapHistory = new(width, height, mapHistory.Current, mapHistory.Markers);
         mapContent = mapContent with { CanvasWidth = width, CanvasHeight = height, VisitorBackgroundApprovalId = null };
         mapGuide = new();
         FitMap();

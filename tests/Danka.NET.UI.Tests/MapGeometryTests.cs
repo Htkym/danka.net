@@ -16,16 +16,48 @@ public sealed class MapGeometryTests
         var back = new MapShapeDraft(Guid.NewGuid(), new(10, 20, 100, 80), null, null, 1);
         var front = new MapShapeDraft(Guid.NewGuid(), new(40, 50, 50, 40), null, null, 2);
         var viewport = new MapCamera(2, new(80, -10));
+        var index = new MapShapeIndex([front, back], 200, 200);
         var devicePoint = new Vector2(180, 110) * scale;
         var pointer = devicePoint / scale;
         foreach (var camera in new[] { viewport, viewport.ZoomAt(pointer, 1.25f) })
         {
             Assert.Equal(pointer, camera.Screen(50, 60));
             Assert.InRange(Vector2.Distance(camera.World(pointer), new(50, 60)), 0, 0.001f);
-            Assert.Same(front, MapGeometry.HitShape(camera, [front, back], pointer));
-            Assert.Same(back, MapGeometry.HitShape(camera, [front, back], camera.Screen(30, 50)));
-            Assert.Null(MapGeometry.HitShape(camera, [front, back], camera.Screen(9, 50)));
+            Assert.Same(front, index.Hit(camera, pointer));
+            Assert.Same(back, index.Hit(camera, camera.Screen(30, 50)));
+            Assert.Null(index.Hit(camera, camera.Screen(9, 50)));
         }
+    }
+
+    [Fact]
+    public void RotatedHandlesStayOnTheirEdgesAndTheOppositeEdgeRemainsFixed()
+    {
+        var camera = new MapCamera(2, new(15, 20));
+        var shape = new MapShapeDraft(Guid.NewGuid(), new(30, 40, 40, 20), null, null, 2, 90);
+        var handle = MapGeometry.HitHandle(camera, shape.Bounds, camera.Screen(50, 70), 90);
+        Assert.Equal(MapHandle.Right, handle);
+        Assert.Equal(2, MapGeometry.CursorAxis(handle, 90));
+        var edit = MapGeometry.Drag(shape, handle, new(0, 10), 100, 100);
+        Assert.Equal(camera.Screen(50, 30), MapGeometry.HandlePoint(camera, edit.Bounds, MapHandle.Left, 90));
+        Assert.Equal(camera.Screen(50, 80), MapGeometry.HandlePoint(camera, edit.Bounds, MapHandle.Right, 90));
+        Assert.True(MapGeometry.Drag(shape, MapHandle.Move, new(0, 100), 100, 100).Bounds.Fits(100, 100, 90, null));
+    }
+
+    [Fact]
+    public void HitAndRangeSelectionConsiderRotationAndTheCutoutInAnL()
+    {
+        var camera = new MapCamera(1.5f, new(20, 8));
+        var shape = new MapShapeDraft(Guid.NewGuid(), new(10, 10, 40, 40), null, null, 0, 0,
+            new([new(0, 0), new(1, 0), new(1, 0.5), new(0.5, 0.5), new(0.5, 1), new(0, 1)]));
+        var rotated = new MapShapeDraft(Guid.NewGuid(), new(55, 50, 40, 10), null, null, 1, 90);
+        var index = new MapShapeIndex([shape, rotated], 100, 100);
+        Assert.Null(index.Hit(camera, camera.Screen(45, 45)));
+        Assert.Same(shape, index.Hit(camera, camera.Screen(45, 15)));
+        Assert.Same(rotated, index.Hit(camera, camera.Screen(75, 38)));
+        Assert.Equal(3, MapGeometry.HitVertex(camera, shape, camera.Screen(30, 30)));
+        Assert.Equal(new MapPoint(0.5, 0.5), MapGeometry.Vertex(camera, shape, camera.Screen(30, 30)));
+        Assert.Equal([shape.ShapeId], index.Enclosed(camera, camera.Screen(100, 65), camera.Screen(0, 0)));
+        Assert.Equal(2, index.Enclosed(camera, camera.Screen(0, 0), camera.Screen(95, 80)).Count);
     }
 
     [Fact]

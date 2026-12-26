@@ -12,7 +12,8 @@ namespace Danka.NET.UI.WinUI;
 
 internal sealed partial class BurialWorkspace
 {
-    private sealed record MapGuide(MapPoint? Entrance = null, MapPoint? Start = null, MapPoint? End = null, bool Background = false);
+    private sealed record MapGuide(MapPoint? Entrance = null, MapPoint? Start = null, MapPoint? End = null,
+        bool Background = false, bool ZoomToSelection = false);
 
     private int mapLayer;
     private MapGuide mapGuide = new();
@@ -34,6 +35,7 @@ internal sealed partial class BurialWorkspace
         mapCanvas = canvas;
         canvas.Paused = true;
         canvas.ActualThemeChanged += MapThemeChanged;
+        canvas.PointerExited += MapPointerExited;
     }
 
     private void MapThemeChanged(FrameworkElement sender, object args) => InvalidateMap();
@@ -55,7 +57,12 @@ internal sealed partial class BurialWorkspace
 
     private void UnmountMap()
     {
-        if (mapCanvas is { } canvas) canvas.ActualThemeChanged -= MapThemeChanged;
+        if (mapCanvas is { } canvas)
+        {
+            canvas.ActualThemeChanged -= MapThemeChanged;
+            canvas.PointerExited -= MapPointerExited;
+        }
+        ResetMapCursor();
         mapCanvas = null;
         mapDrag = null;
         mapList = null;
@@ -214,6 +221,11 @@ internal sealed partial class BurialWorkspace
         var canInclude = mapSource?.Version.ActiveApprovalRevision is not null && mapContent.VisitorBackgroundApprovalId.HasValue;
         return VStack(12,
             Badge(ready ? $"案内先　{MapCode(MapShape?.BurialSpaceId)}" : "確認済みの区画図形を選択してください。", !ready),
+            Switcher("MapGuideArea", ["全体図", "エリア拡大図"], mapGuide.ZoomToSelection ? 1 : 0, value =>
+            {
+                mapGuide = mapGuide with { ZoomToSelection = value == 1 };
+                Changed();
+            }),
             Check("MapGuideBackground", "承認済みの来訪者用背景を含める", mapGuide.Background, include =>
             {
                 mapGuide = mapGuide with { Background = include };
@@ -223,7 +235,7 @@ internal sealed partial class BurialWorkspace
             Toolbar(
                 Btn("MapPlaceEntrance", "入口をクリック配置", () => StartMapTool(MapTool.Entrance)),
                 Btn("MapPlaceArrow", "案内矢印をドラッグ描画", () => StartMapTool(MapTool.Arrow))),
-            Check("MapGuideEntrance", "入口を表示", mapGuide.Entrance.HasValue, show =>
+            Check("MapGuideEntrance", mapHistory.Markers.Any(m => m.Kind == FacilityKind.Entrance) ? "今回だけ入口を変更" : "入口を表示", mapGuide.Entrance.HasValue, show =>
             {
                 mapGuide = mapGuide with { Entrance = show ? new(mapContent.CanvasWidth / 2, mapContent.CanvasHeight * 0.8) : null };
                 Changed();
@@ -282,7 +294,7 @@ internal sealed partial class BurialWorkspace
             EnsureActive(ct);
             if (!MapPublished || source != mapSource || shape != MapShape || guide != mapGuide || MapDirty) throw MapChanged();
         }
-        var request = new PreviewVisitorGuide(source.Version.Id, shape.ShapeId, guide.Background, guide.Entrance, guide.Start, guide.End);
+        var request = new PreviewVisitorGuide(source.Version.Id, shape.ShapeId, guide.Background, guide.Entrance, guide.Start, guide.End, guide.ZoomToSelection);
         using (var preview = await Send(Permission.ExportVisitorGuide, (bus, token) => bus.SendAsync(request, token), ct))
         {
             CheckSelection();
@@ -293,7 +305,7 @@ internal sealed partial class BurialWorkspace
         CheckSelection();
         if (string.IsNullOrWhiteSpace(path)) return;
         var export = new ExportVisitorGuide(source.Version.Id, shape.ShapeId, path, guide.Background,
-            guide.Entrance, guide.Start, guide.End, GuideConfirmed: true);
+            guide.Entrance, guide.Start, guide.End, GuideConfirmed: true, ZoomToSelection: guide.ZoomToSelection);
         var result = await Send(Permission.ExportVisitorGuide, (bus, token) => bus.SendAsync(export, token), ct);
         Status = $"案内PDFを保存しました（{result.BytesWritten:N0} バイト）。";
         await Runtime.Files.OfferOutputActionsAsync(path, ct);

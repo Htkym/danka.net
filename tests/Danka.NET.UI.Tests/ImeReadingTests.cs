@@ -22,6 +22,23 @@ public sealed class ImeReadingTests
     }
 
     [Fact]
+    public void WindowsImeCanEndWithAnEmptyRangeEvenAfterSeveralCommittedSegments()
+    {
+        var ime = new ImeReading();
+        ime.Start();
+        ime.Observe("やまだ", 0, 3);
+        ime.Observe("山田", 0, 2);
+        var first = ime.Finish("山田", 0, 0, "");
+        Assert.Equal("やまだ", first);
+        ime.Start();
+        ime.Observe("山田はなこ", 2, 3);
+        Assert.Equal("やまだはなこ", ime.Finish("山田花子", 0, 0, first));
+        ime.Start();
+        ime.Observe("山田花子さん", 4, 2);
+        Assert.Null(ime.Finish("山田花子", 0, 0, "やまだはなこ"));
+    }
+
+    [Fact]
     public void CancellationAndMidNameEditsNeverGenerateAPartialReading()
     {
         var ime = new ImeReading();

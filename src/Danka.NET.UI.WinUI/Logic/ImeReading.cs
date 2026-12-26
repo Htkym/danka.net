@@ -5,14 +5,20 @@ namespace Danka.NET.UI.WinUI;
 internal sealed class ImeReading
 {
     private string? pending;
+    private int compositionStart = -1;
     private string name = "";
     private string generated = "";
 
-    public void Start() => pending = null;
+    public void Start()
+    {
+        pending = null;
+        compositionStart = -1;
+    }
 
     public void Observe(string text, int start, int length)
     {
         if (start < 0 || length <= 0 || start > text.Length - length) return;
+        compositionStart = start;
         var fragment = text.Substring(start, length);
         if (fragment.Any(char.IsSurrogate)) return;
         var kana = fragment.Normalize(NormalizationForm.FormKC);
@@ -23,7 +29,12 @@ internal sealed class ImeReading
     public string? Finish(string text, int start, int length, string? reading)
     {
         var syllables = pending;
-        pending = null;
+        if (start == 0 && length == 0 && compositionStart >= 0)
+        {
+            start = compositionStart;
+            length = text.Length - start;
+        }
+        Start();
         if (string.IsNullOrWhiteSpace(syllables) || length <= 0 || start < 0 || start != text.Length - length ||
             !string.Equals(reading ?? "", generated, StringComparison.Ordinal)) return null;
         var prefix = text[..start];

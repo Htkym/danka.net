@@ -61,19 +61,24 @@ internal sealed partial class BurialWorkspace
             buttons.Add(Btn("MapCopyDraft", "この版から下書き", () => Close(() => CreateMap(true)),
                 !versions.Any(v => v.Status == MapRevisionStatus.Draft)));
         var main = WithTree(MapComparison(leftTable, MapSurface()));
-        var inspector = !mapInspector ? null : VStack(12,
+        return WithToolbar(Toolbar([.. buttons]), Split(main, mapInspector ? () => Inspector(current) : null));
+    }
+
+    private Element Inspector(MapRevisionSummary current)
+    {
+        var inspector = VStack(12,
             mapAction != MapAction.Draft || mapPending ? Badge(MapActionLabel, true) : null,
             Switcher("MapSections", ["図形", "図面", "背景", "案内PDF"], mapTab, SelectMapTab),
             mapTab switch
             {
-                1 => MapDocumentPanel(source),
+                1 => MapDocumentPanel(mapSource!),
                 2 => MapBackgroundPanel(),
                 3 => MapGuidePanel(),
                 _ => MapShapePanel()
             });
-        return WithToolbar(Toolbar([.. buttons]), Split(main, mapInspector ? MapVersionName(current) : null, inspector,
+        return Detail(MapVersionName(current), inspector,
             HideMapInspector, MapActionLabel, MapReasonRequired ? mapReason : null,
-            MapReasonRequired && !mapPending ? value => { mapReason = value; Changed(); } : null));
+            MapReasonRequired && !mapPending ? value => { mapReason = value; DetailChanged(); } : null);
     }
 
     private void HideMapInspector()

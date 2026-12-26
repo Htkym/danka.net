@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System.Runtime.CompilerServices;
 using static Microsoft.UI.Reactor.Advanced.Factories;
 
 namespace Danka.NET.WinUI.Tests;
@@ -54,7 +55,7 @@ public sealed class ReactorTests
         var draft = DateInput.Parse(raw);
         window.Mount(_ => DankaUI.HistoricalDateInput("Death", "没年月日", draft, update => draft = update(draft)));
         var box = await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "Death");
-        Assert.AreEqual(raw, box.Text);
+        Assert.AreEqual(raw, box.Text, "Initial date text");
         Assert.IsNull(Find(window.NativeWindow.Content, "DeathBasis"));
         var details = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "DeathDetails");
         ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(details).GetPattern(PatternInterface.Invoke)).Invoke();
@@ -65,7 +66,7 @@ public sealed class ReactorTests
         month.Text = "1";
         Assert.AreEqual("2025", draft.Year);
         Assert.AreEqual("1", draft.Month);
-        Assert.AreEqual(raw, box.Text);
+        Assert.AreEqual(raw, (await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "Death")).Text, "Date text after editing the evidence");
     });
 
     [TestMethod]
@@ -90,6 +91,14 @@ public sealed class ReactorTests
         scroll.UpdateLayout();
         Assert.IsGreaterThan(0d, scroll.ScrollableWidth);
         Assert.IsNull(Find(window.NativeWindow.Content, "Sites-499"));
+        var vertical = VerticalScroller(scroll) ?? throw new AssertFailedException("The record list is not scrollable.");
+        for (var i = 0; i < 40; i++)
+            vertical.ChangeView(null, i % 2 == 0 ? vertical.ScrollableHeight : 0, null, true);
+        await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-2");
+        vertical.ChangeView(null, vertical.ScrollableHeight, null, true);
+        await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-499");
+        vertical.ChangeView(null, 0, null, true);
+        await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-2");
         var sort = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-Sort-区画");
         var sortProvider = (IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(sort).GetPattern(PatternInterface.Invoke);
         sortProvider.Invoke();
@@ -147,7 +156,7 @@ public sealed class ReactorTests
         return completion.Task;
     }
 
-    private static async Task<T> FindAsync<T>(ReactorWindow window, string id, Predicate<T>? matches = null) where T : FrameworkElement
+    private static async Task<T> FindAsync<T>(ReactorWindow window, string id, Predicate<T>? matches = null, [CallerLineNumber] int line = 0) where T : FrameworkElement
     {
         using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(6));
         while (true)
@@ -159,10 +168,18 @@ public sealed class ReactorTests
             try { await ready.Task.WaitAsync(wait.Token); }
             catch (OperationCanceledException) when (wait.IsCancellationRequested)
             {
-                throw new TimeoutException($"Did not find {typeof(T).Name} with AutomationId {id}.");
+                throw new TimeoutException($"Did not find {typeof(T).Name} with AutomationId {id} at line {line}.");
             }
             finally { CompositionTarget.Rendering -= NextFrame; }
         }
+    }
+
+    private static Microsoft.UI.Xaml.Controls.ScrollViewer? VerticalScroller(DependencyObject parent)
+    {
+        if (parent is Microsoft.UI.Xaml.Controls.ScrollViewer { ScrollableHeight: > 0 } scroll) return scroll;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            if (VerticalScroller(VisualTreeHelper.GetChild(parent, i)) is { } found) return found;
+        return null;
     }
 
     private static DependencyObject? Find(DependencyObject parent, string id)

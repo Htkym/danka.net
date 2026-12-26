@@ -11,13 +11,18 @@ namespace Danka.NET.UI.WinUI;
 
 internal static partial class DankaUI
 {
+    internal readonly record struct StatusCell(string Text, bool Warning = false, string? Id = null, string? Name = null, string? Tip = null)
+    {
+        public Element Display() => Badge(Text, Warning);
+    }
+
     public static Element Table<T>(string id, IReadOnlyList<T> rows, Func<T, string> key, Action<T> open,
         params (string Header, double Width, Func<T, object?> Value)[] columns) =>
         RecordTable(id, rows, key, open, null, columns);
 
     public static Element RecordTable<T>(string id, IReadOnlyList<T> rows, Func<T, string> key, Action<T> open,
         Func<T, Element>? expanded, params (string Header, double Width, Func<T, object?> Value)[] columns) =>
-        Component<TableView<T>, TableProps<T>>(new(id, rows, key, open, expanded, columns)).WithKey(id);
+        Memo(_ => Component<TableView<T>, TableProps<T>>(new(id, rows, key, open, expanded, columns)), rows).WithKey(id);
 
     private sealed record TableProps<T>(string Id, IReadOnlyList<T> Rows, Func<T, string> Key, Action<T> Open,
         Func<T, Element>? Expanded, (string Header, double Width, Func<T, object?> Value)[] Columns);
@@ -34,10 +39,12 @@ internal static partial class DankaUI
                 var total = Props.Rows.Count;
                 var text = $"{total:N0} 件";
                 var original = $"{total:N0} items";
+                var plain = $"{total} items";
                 void UpdateCount(object? sender, object args)
                 {
                     if (view.Content is not Native.Border { Child: Native.Grid grid }) return;
-                    var label = grid.Children.OfType<Native.TextBlock>().FirstOrDefault(t => t.Text == original);
+                    var label = grid.Children.OfType<Native.TextBlock>().FirstOrDefault(t =>
+                        t.Text == original || t.Text == plain || t.Text == text);
                     if (label is null) return;
                     view.LayoutUpdated -= UpdateCount;
                     label.Text = text;
@@ -69,11 +76,12 @@ internal static partial class DankaUI
                 },
                 rowHeight: 40, cellTemplate: cell =>
                 {
-                    if (cell.Value is Element element)
+                    if (cell.Value is StatusCell status)
                     {
-                        if (cell.Column.Name != columns[0].Name || element is ButtonElement) return element;
-                        return Button(element, () => Props.Open(cell.Row)).SubtleButton().Padding(4, 0)
-                            .AutomationId(Props.Id + "-" + cell.Key.Value).AutomationName("実行履歴の詳細");
+                        if (cell.Column.Name != columns[0].Name) return status.Display();
+                        var action = Button(status.Display(), () => Props.Open(cell.Row)).SubtleButton().Padding(4, 0)
+                            .AutomationId(status.Id ?? Props.Id + "-" + cell.Key.Value).AutomationName(status.Name ?? "実行履歴の詳細");
+                        return status.Tip is null ? action : action.ToolTip(status.Tip);
                     }
                     var text = cell.Value?.ToString() ?? "";
                     if (cell.Column.Name == columns[0].Name)
@@ -81,8 +89,13 @@ internal static partial class DankaUI
                         var id = Props.Id + "-" + cell.Key.Value;
                         var open = Btn(id, text.Length == 0 ? "詳細" : text, () => Props.Open(cell.Row))
                             .SubtleButton().Padding(4, 0).ToolTip(text);
-                        return Props.Expanded is null ? open : open.OnMount(button =>
-                            button.Loaded += (_, _) => EnableDisclosure(button, id, text));
+                        return Props.Expanded is null ? open : open
+                            .OnMount(button => button.Loaded += EnableDisclosure)
+                            .OnUnmount(button =>
+                            {
+                                button.Loaded -= EnableDisclosure;
+                                button.PreviewKeyDown -= ToggleOnEnter;
+                            });
                     }
                     return TextBlock(text).FontSize(14).TextTrimming(TextTrimming.CharacterEllipsis)
                         .ToolTip(text).Set(block => Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(block, Microsoft.UI.Xaml.FontNumeralAlignment.Tabular));
@@ -103,12 +116,12 @@ internal static partial class DankaUI
         }
     }
 
-    private static void EnableDisclosure(FrameworkElement button, string id, string title)
+    private static void EnableDisclosure(object sender, RoutedEventArgs args)
     {
-        if (button.Parent is not Native.Grid row || row.Children.FirstOrDefault() is not Native.TextBlock toggle ||
+        if (sender is not FrameworkElement button || button.Parent is not Native.Grid row || row.Children.FirstOrDefault() is not Native.TextBlock toggle ||
             Reconciler.GetElementTag(toggle)?.Modifiers?.OnTapped is null) return;
-        AutomationProperties.SetAutomationId(toggle, id + "-Expand");
-        AutomationProperties.SetName(toggle, title + "の関連記録を展開または折りたたむ");
+        AutomationProperties.SetAutomationId(toggle, AutomationProperties.GetAutomationId(button) + "-Expand");
+        AutomationProperties.SetName(toggle, AutomationProperties.GetName(button) + "の関連記録を展開または折りたたむ");
         AutomationProperties.SetAcceleratorKey(button, "Ctrl+Enter");
         toggle.PointerPressed -= StopRowSelection;
         toggle.PointerPressed += StopRowSelection;
@@ -132,6 +145,8 @@ internal static partial class DankaUI
 
     private sealed class TableSource<T>(TableProps<T> props) : IDataSource<T>
     {
+        private SortDescriptor[] previousSort = [];
+        private IReadOnlyList<T> sorted = props.Rows;
         public Dictionary<string, T> ByKey { get; } = props.Rows.ToDictionary(props.Key);
         public DataSourceCapabilities Capabilities => DataSourceCapabilities.ServerSort | DataSourceCapabilities.ServerCount;
         public RowKey GetRowKey(T item) => props.Key(item);
@@ -140,23 +155,23 @@ internal static partial class DankaUI
         {
             cancellationToken.ThrowIfCancellationRequested();
             var start = int.TryParse(request.ContinuationToken, out var offset) ? offset : 0;
-            IEnumerable<T> rows = props.Rows;
-            if (request.Sort is { Count: > 0 })
+            if (!(request.Sort ?? Array.Empty<SortDescriptor>()).SequenceEqual(previousSort))
             {
-                foreach (var sort in request.Sort.Reverse())
+                previousSort = request.Sort?.ToArray() ?? [];
+                IEnumerable<T> rows = props.Rows;
+                foreach (var sort in previousSort.Reverse())
                 {
                     var column = props.Columns.First(c => c.Header == sort.Field);
                     object? Key(T row) => column.Value(row) switch
                     {
-                        StackElement stack => stack.Children.OfType<TextBlockElement>().LastOrDefault()?.Content,
-                        ButtonElement button => button.Modifiers?.AutomationName,
-                        Element => null,
+                        StatusCell status => status.Text,
                         var value => value
                     };
                     rows = sort.Direction == SortDirection.Ascending ? rows.OrderBy(Key) : rows.OrderByDescending(Key);
                 }
+                sorted = previousSort.Length == 0 ? props.Rows : rows.ToArray();
             }
-            var page = rows.Skip(start).Take(request.PageSize).ToArray();
+            var page = sorted.Skip(start).Take(request.PageSize).ToArray();
             var end = start + page.Length;
             return Task.FromResult(new DataPage<T>(page, end < props.Rows.Count ? end.ToString() : null, props.Rows.Count));
         }

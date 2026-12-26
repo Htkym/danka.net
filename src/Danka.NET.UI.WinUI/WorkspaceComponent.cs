@@ -13,8 +13,9 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
     private SessionLease owner = null!;
     private PendingOperation operation = null!;
     private Action changed = null!;
+    private Action? detailChanged;
     private double width, paneWidth = 468;
-    private bool reducedMotion;
+    private bool reducedMotion, visible;
     protected string? ContrastScheme { get; private set; }
     protected bool Narrow => width < 1024;
     private bool showingPane, awaitingDecision;
@@ -67,9 +68,13 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
 
     private void UseUnsavedGuard()
     {
+        visible = UseContext(WorkspaceRuntime.Visible);
         UseEffect(() =>
         {
-            Runtime.Guard.Current = this;
+            if (visible) Runtime.Guard.Current = this;
+        }, visible);
+        UseEffect(() =>
+        {
             Run(LoadAsync);
             return () =>
             {
@@ -89,8 +94,9 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
     protected void EnsureActive(CancellationToken ct) => guard.EnsureActive(ct);
     protected Guid Operation<T>(T snapshot, Func<T, T, bool>? matches = null) where T : notnull =>
         operation.For(snapshot, matches);
-    private bool Active => !lifetime.IsCancellationRequested && !owner.CancellationToken.IsCancellationRequested;
+    private bool Active => visible && !lifetime.IsCancellationRequested && !owner.CancellationToken.IsCancellationRequested;
     protected void Changed() { if (Active) changed(); }
+    protected void DetailChanged() { if (Active) (detailChanged ?? changed)(); }
     protected void Run(Func<CancellationToken, Task> action) => _ = RunAsync(action);
 
     protected async Task RunAsync(Func<CancellationToken, Task> action)
@@ -172,15 +178,53 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
         ? Label(Error).AutomationId("WorkspaceError").Foreground(Theme.SystemCritical).Margin(12, 8)
         : Status.Length != 0 ? Badge(Status).AutomationId("WorkspaceStatus").Margin(12, 8) : null;
 
-    protected Element Split(Element main, string? title, Element? body, Action close, string saveLabel = "保存",
+    private sealed class DetailProps(WorkspaceComponent owner, Func<Element> content)
+    {
+        public WorkspaceComponent Owner => owner;
+        public Element Render() => content();
+    }
+
+    private sealed class DetailPane : Component<DetailProps>
+    {
+        public override Element Render()
+        {
+            var (_, update) = UseReducer(0);
+            UseEffect(() =>
+            {
+                var owner = Props.Owner;
+                void Refresh() => update(n => n + 1);
+                owner.detailChanged = Refresh;
+                return () => { if (owner.detailChanged == Refresh) owner.detailChanged = null; };
+            });
+            return Props.Render();
+        }
+    }
+
+    protected Element Split(Element main, Func<Element>? detail)
+    {
+        showingPane = detail is not null;
+        var pane = detail is null ? null : Component<DetailPane, DetailProps>(new(this, detail));
+        return SplitView(pane, main).PaneBackground(Theme.SolidBackground)
+            .Set(view => view.PanePlacement = Microsoft.UI.Xaml.Controls.SplitViewPanePlacement.Right)
+            .OnMount(element => ((Microsoft.UI.Xaml.Controls.SplitView)element).PaneClosing += KeepPaneOpen)
+            .OnUnmount(element => ((Microsoft.UI.Xaml.Controls.SplitView)element).PaneClosing -= KeepPaneOpen) with
+        {
+            IsPaneOpen = showingPane,
+            DisplayMode = Narrow ? Microsoft.UI.Xaml.Controls.SplitViewDisplayMode.Overlay : Microsoft.UI.Xaml.Controls.SplitViewDisplayMode.Inline,
+            OpenPaneLength = Math.Min(paneWidth, Math.Max(240, width - 88))
+        };
+    }
+
+    private void KeepPaneOpen(Microsoft.UI.Xaml.Controls.SplitView sender, Microsoft.UI.Xaml.Controls.SplitViewPaneClosingEventArgs args) =>
+        args.Cancel = showingPane && Active;
+
+    protected Element Detail(string title, Element body, Action close, string saveLabel = "保存",
         string? reason = null, Action<string>? setReason = null, Element? header = null, Element? footer = null)
     {
-        showingPane = title is not null;
-        var overlay = Narrow;
         var content = Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto, GridSize.Star(), GridSize.Auto],
-            VStack(8, header, Label(title ?? "", 20, true)).Margin(16),
+            VStack(8, header, Label(title, 20, true)).Margin(16),
             Btn("ClosePane", "閉じる", close).SubtleButton().ToolTip("Esc").Grid(column: 1).Margin(8),
-            FormScroll(body ?? Empty()).Grid(row: 1, columnSpan: 2).Padding(16, 4),
+            FormScroll(body).Grid(row: 1, columnSpan: 2).Padding(16, 4),
             VStack(8, Feedback(), footer,
                 Dirty && reason is not null && setReason is not null ? Field("ChangeReason", "変更理由（必須）", reason, setReason) : null,
                 Dirty ? Toolbar(Badge("未保存", true),
@@ -195,18 +239,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
                 Escape();
             });
         if (!reducedMotion) pane = pane.Transition(Transition.Enter(Transition.Fade), Curve.Ease(160, Easing.EaseOut));
-        return SplitView(showingPane ? pane : null, main).PaneBackground(Theme.SolidBackground)
-            .Set(view => view.PanePlacement = Microsoft.UI.Xaml.Controls.SplitViewPanePlacement.Right)
-            .OnMount(element =>
-            {
-                var split = (Microsoft.UI.Xaml.Controls.SplitView)element;
-                split.PaneClosing += (_, args) => args.Cancel = showingPane && Active;
-            }) with
-        {
-            IsPaneOpen = showingPane,
-            DisplayMode = overlay ? Microsoft.UI.Xaml.Controls.SplitViewDisplayMode.Overlay : Microsoft.UI.Xaml.Controls.SplitViewDisplayMode.Inline,
-            OpenPaneLength = Math.Min(paneWidth, Math.Max(240, width - 88))
-        };
+        return pane;
     }
 
     private Element Grip() => Button(Border(null).Width(1).Background(Theme.DividerStroke), () =>
@@ -246,8 +279,8 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
     protected void CancelNewPerson() { inlineName = null; inlineReading = ""; inlineId = default; }
 
     protected Element NewPerson(string initialName, Action<LookupHit> saved, Action cancel) =>
-        VStack(8, Field("InlineName", "氏名", inlineName ?? initialName, s => { inlineName = s; Changed(); }),
-            Field("InlineReading", "読み", inlineReading, s => { inlineReading = s; Changed(); }),
+        VStack(8, Field("InlineName", "氏名", inlineName ?? initialName, s => { inlineName = s; DetailChanged(); }),
+            Field("InlineReading", "読み", inlineReading, s => { inlineReading = s; DetailChanged(); }),
             Toolbar(Btn("InlineRegister", "人物を登録して紐付ける", () => Run(async ct =>
             {
                 if (inlineId == Guid.Empty) inlineId = Guid.NewGuid();

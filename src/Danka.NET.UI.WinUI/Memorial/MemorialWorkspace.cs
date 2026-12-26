@@ -45,19 +45,27 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
             Section.Candidates => Candidates(),
             _ => Rules()
         };
+        return Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()],
+            Switcher("MemorialSections", ["過去帳", "年忌候補", "年忌規則"], (int)section, i => SelectSection((Section)i))
+                .Margin(0, 0, 0, 12),
+            Split(main.WithKey(section.ToString()), current is null ? null : Editor).Grid(row: 1));
+    }
+
+    private Element Editor()
+    {
         var title = current switch
         {
             RegisterDraft d when d.Revision == 0 => "新しい故人",
             RegisterDraft d => d.Details.Input.SecularNameRaw,
             RuleDraft r when r.Revision == 0 => r.NewVersion ? "新しい規則版" : "新しい年忌規則",
             RuleDraft r => $"{r.Name}　第{r.Version}版",
-            _ => null
+            _ => throw new InvalidOperationException()
         };
         var body = current switch
         {
             RegisterDraft d => RegisterEditor(d),
             RuleDraft r => RuleEditor(r),
-            _ => null
+            _ => throw new InvalidOperationException()
         };
         var saveLabel = pending switch
         {
@@ -69,11 +77,8 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
         };
         var header = pending != Pending.Edit ? Badge(saveLabel, true)
             : section == Section.Candidates ? Btn("BackToCandidates", "年忌候補に戻る", Escape) : null;
-        return Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()],
-            Switcher("MemorialSections", ["過去帳", "年忌候補", "年忌規則"], (int)section, i => SelectSection((Section)i))
-                .Margin(0, 0, 0, 12),
-            Split(main.WithKey(section.ToString()), title, body?.WithKey(current!.Id.ToString("N")), Escape, saveLabel,
-                NeedsReason ? reason : null, NeedsReason ? value => { reason = value; Changed(); } : null, header).Grid(row: 1));
+        return Detail(title, body.WithKey(current.Id.ToString("N")), Escape, saveLabel,
+            NeedsReason ? reason : null, NeedsReason ? value => { reason = value; DetailChanged(); } : null, header);
     }
 
     private void SelectSection(Section next)
@@ -102,7 +107,8 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
         if (next.Id != current?.Id || pending != Pending.Edit) return;
         current = original is not null && SameDraft(next, original) ? original : next;
         if (current == original) reason = "";
-        Changed();
+        if (section == Section.Candidates) Changed();
+        else DetailChanged();
     }
 
     private static bool SameDraft(Draft first, Draft second) => first.Revision == second.Revision && (first, second) switch

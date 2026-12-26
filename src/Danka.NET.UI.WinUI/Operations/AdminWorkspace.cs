@@ -92,8 +92,12 @@ internal sealed class AdminWorkspace : WorkspaceComponent
                 Page.Users => UsersGrid(),
                 _ => DirectoryGrid()
             }).Grid(row: 1));
-        if (selected is { } row) return Split(main, $"監査ログ #{row.Event.Sequence:N0}", AuditDetails(row), Escape);
-        if (draft is null) return Split(main, null, null, Escape);
+        return Split(main, selected is not null || draft is not null ? Editor : null);
+    }
+
+    private Element Editor()
+    {
+        if (selected is { } row) return Detail($"監査ログ #{row.Event.Sequence:N0}", AuditDetails(row), Escape);
         var (title, form) = draft switch
         {
             Account account => (account.Registration ?? account.User.DisplayName, UserForm(account)),
@@ -102,8 +106,8 @@ internal sealed class AdminWorkspace : WorkspaceComponent
             _ => throw new InvalidOperationException()
         };
         var needsReason = Dirty && draft.Registration is null;
-        return Split(main, title, form, Escape, draft.Registration is null ? "保存" : "登録", needsReason ? reason : null,
-            needsReason ? value => { if (!Busy && Dirty) { reason = value; Changed(); } } : null);
+        return Detail(title, form, Escape, draft.Registration is null ? "保存" : "登録", needsReason ? reason : null,
+            needsReason ? value => { if (!Busy && Dirty) { reason = value; DetailChanged(); } } : null);
     }
 
     private Element AuditGrid()
@@ -188,7 +192,7 @@ internal sealed class AdminWorkspace : WorkspaceComponent
             Check("AppUserActive", "ログインを許可", user.Status == UserStatus.Active,
                 active => Change(current => current with { Status = active ? UserStatus.Active : UserStatus.Disabled })),
             Secret("AppUserPassword", user.Revision == 0 ? "初期パスワード（12文字以上）" : "新しいパスワード（変更時のみ、12文字以上）",
-                password, value => { if (Active()) { password = value; Changed(); } }),
+                password, value => { if (Active()) { password = value; DetailChanged(); } }),
             pending?.HasPassword == true ? Badge("保存結果を確認するには同じパスワードを再入力してください。", true) : null,
             self ? Label("利用者名・役割・ログイン許可・パスワードを変更すると、保存後に再ログインが必要です。", 12) : null)
             .WithKey($"account-{user.Id}");
@@ -248,7 +252,7 @@ internal sealed class AdminWorkspace : WorkspaceComponent
     private static Element Listing(Element toolbar, Element table) =>
         Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()], toolbar.Margin(bottom: 12), table.Grid(row: 1));
 
-    private static Element Enabled(bool active) => Badge(active ? "有効" : "無効", !active);
+    private static StatusCell Enabled(bool active) => new(active ? "有効" : "無効", !active);
 
     private void SearchOn(Page target, string text)
     {
@@ -267,7 +271,7 @@ internal sealed class AdminWorkspace : WorkspaceComponent
     {
         draft = value;
         if (!Dirty) reason = "";
-        Changed();
+        DetailChanged();
     }
 
     protected override void Escape()

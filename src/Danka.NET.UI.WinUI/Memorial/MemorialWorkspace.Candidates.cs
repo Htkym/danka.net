@@ -67,12 +67,11 @@ internal sealed partial class MemorialWorkspace
         Changed();
     }
 
-    private Element CandidateBadge(CandidateRow row)
+    private static StatusCell CandidateBadge(CandidateRow row)
     {
         var text = row.State switch { Review.Unresolved => "算定不能", Review.Check => "要確認", _ => "候補" };
-        return Button(Badge(text, row.State != Review.All), () => Inspect(row)).SubtleButton()
-            .AutomationId("CandidateStatus" + row.Key).AutomationName($"{text}　{row.Name}の過去帳を開く")
-            .ToolTip(row.Reasons.Length > 0 ? row.Reasons : "過去帳を開く");
+        return new(text, row.State != Review.All, "CandidateStatus" + row.Key, $"{text}　{row.Name}の過去帳を開く",
+            row.Reasons.Length > 0 ? row.Reasons : "過去帳を開く");
     }
 
     private void Inspect(CandidateRow row)

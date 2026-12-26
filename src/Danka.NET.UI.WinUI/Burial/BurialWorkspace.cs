@@ -204,7 +204,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     {
         if (pending || draft is not T latest || latest.Id != shown.Id || latest.Revision != shown.Revision || !Allowed(latest.Access)) return;
         draft = change(latest);
-        Changed();
+        DetailChanged();
     }
 
     protected override void Escape()
@@ -240,11 +240,12 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
         var table = empty ? Empty("施設がありません。", CanEdit ? SiteButton() : null) : SpaceTable();
         if (InMap && !empty) return WithToolbar(toolbar, MapWin2DWorkspace(surface == Surface.Compare ? table : null))
             .WithKey(surface.ToString());
-        return WithToolbar(toolbar, Split(WithTree(table), draft is null ? null : FormTitle(draft), draft is null ? null : Editor(draft),
-            Escape, pending ? "保存結果を再確認" : draft?.Action ?? "保存", draft?.Revision > 0 ? reason : null,
-            draft?.Revision > 0 ? s => { if (!pending) { reason = s; Changed(); } } : null,
-            header: FormHeader()));
+        return WithToolbar(toolbar, Split(WithTree(table), draft is null ? null : Editor));
     }
+
+    private Element Editor() => Detail(FormTitle(draft!), Editor(draft!), Escape, pending ? "保存結果を再確認" : draft!.Action,
+        draft!.Revision > 0 ? reason : null, draft.Revision > 0 ? s => { if (!pending) { reason = s; DetailChanged(); } } : null,
+        header: FormHeader());
 
     private Element WithTree(Element main)
     {

@@ -32,7 +32,7 @@ internal static class Program
             Backdrop = BackdropChoice.Of(BackdropKind.Mica),
             Icon = WindowIcon.FromPath(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico")),
             ExtendsContentIntoTitleBar = true
-        }, host => host.Reconciler.Pool.Enabled = false);
+        }, host => host.Reconciler.Pool.Enabled = true);
     }
 }
 
@@ -61,7 +61,9 @@ internal sealed class WorkspaceRuntime : IAsyncDisposable
     public event Action? SettingsChanged;
     public void RefreshSettings() => SettingsChanged?.Invoke();
     public static readonly Context<SessionLease> Lease = new(null!);
+    public static readonly Context<bool> Visible = new(true);
     private (Area Area, Guid Id)? destination;
+    public bool HasTarget => destination.HasValue;
     public Guid? TakeTarget(Area area)
     {
         var link = destination;
@@ -142,6 +144,7 @@ internal sealed class WorkspaceRoot : Component
         var window = UseWindow()!;
         var runtime = UseMemo(() => new WorkspaceRuntime(window.NativeWindow));
         var session = UseSession(runtime);
+        UseEffect(() => window.Host.Reconciler.Pool.Clear(), session?.SessionId);
         UseClosingGuard(() =>
         {
             if (closed) return true;
@@ -202,6 +205,7 @@ internal sealed class WorkspaceRoot : Component
 
     private static bool FocusSearch(DependencyObject node)
     {
+        if (node is UIElement { Visibility: Visibility.Collapsed }) return false;
         if (node is Microsoft.UI.Xaml.Controls.TextBox input && IsSearchField(input) && input.Focus(FocusState.Keyboard))
         {
             input.SelectAll();

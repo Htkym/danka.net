@@ -13,6 +13,8 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
     private int preferenceFailures;
     private Action refresh = null!;
     private int version;
+    private long? contentSequence;
+    private readonly Dictionary<Area, int> mounted = new() { [Area.Roster] = 0 };
 
     public override Element Render()
     {
@@ -41,7 +43,7 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
                 Destination(Area.Burial, "墓所・区画図", "墓所", "\uE707")),
             admin ? VStack(4, Destination(Area.Protection, "保全・持出し", "保全", "\uE72E"),
                 Destination(Area.Admin, "管理・監査", "管理", "\uE713")).Grid(row: 1) : null).Padding(8, 16);
-        var current = area switch
+        Element Workspace(Area page) => page switch
         {
             Area.Memorial => Component<MemorialWorkspace>(),
             Area.Burial => Component<BurialWorkspace>(),
@@ -76,7 +78,10 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
             .RightHeader(HStack(8, user, Btn("Lock", "ロック", () => _ = LockAsync()).SubtleButton()));
         return Grid([GridSize.Px(wide ? 220 : 88), GridSize.Star()], [GridSize.Auto, GridSize.Star()],
             title.Grid(columnSpan: 2), navigation.Grid(row: 1),
-            Border(current.WithKey($"{area}-{version}").Provide(WorkspaceRuntime.Lease, Props)).Background(Theme.LayerFill).CornerRadius(8)
+            Border(Grid([GridSize.Star()], [GridSize.Star()], mounted.Select(item =>
+                Border(Workspace(item.Key).Provide(WorkspaceRuntime.Visible, item.Key == area))
+                    .IsVisible(item.Key == area).WithKey($"{item.Key}-{item.Value}")).ToArray())
+                .Provide(WorkspaceRuntime.Lease, Props)).Background(Theme.LayerFill).CornerRadius(8)
                 .Grid(row: 1, column: 1));
 
         Element Destination(Area target, string name, string shortName, string glyph)
@@ -96,8 +101,10 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
 
     private void Navigate(Area target)
     {
+        if (runtime.HasTarget) mounted.Remove(target);
+        if (area is Area.Admin or Area.Protection) mounted.Remove(area);
+        if (!mounted.ContainsKey(target)) mounted[target] = ++version;
         area = target;
-        version++;
         refresh();
     }
 
@@ -107,7 +114,25 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
         switching = true;
         try
         {
-            if (await runtime.Guard.CanLeaveAsync() && !Props.CancellationToken.IsCancellationRequested) runtime.Open(target);
+            var origin = area;
+            var session = Props;
+            var owner = runtime.Guard.Current;
+            if (!await runtime.Guard.CanLeaveAsync() || session.CancellationToken.IsCancellationRequested) return;
+            var guard = new SessionGuard(runtime.Session, session, session.CancellationToken);
+            var settings = await guard.SendAsync(Permission.Read, token => runtime.Bus.SendAsync(new GetDirectorySettings(), token), default);
+            if (origin != area || owner != runtime.Guard.Current || owner is { Busy: true } or { HasUnsavedInput: true }) return;
+            if (contentSequence != settings.ContentChangeSequence)
+            {
+                foreach (var stale in mounted.Keys.Where(page => page != area).ToArray()) mounted.Remove(stale);
+                contentSequence = settings.ContentChangeSequence;
+            }
+            runtime.Open(target);
+        }
+        catch (OperationCanceledException) when (Props.CancellationToken.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            if (!Props.CancellationToken.IsCancellationRequested)
+                await runtime.Interaction.NotifyAsync("画面を切り替えられません", ErrorMessage(error), Props.CancellationToken);
         }
         finally { switching = false; }
     }
@@ -154,6 +179,7 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
             var guard = new SessionGuard(runtime.Session, Props, Props.CancellationToken);
             var result = await guard.SendAsync(Permission.Read, token => runtime.Bus.SendAsync(new GetDirectorySettings(), token), default);
             temple = result.TempleNameRaw;
+            contentSequence ??= result.ContentChangeSequence;
         }
         catch (Exception) { temple = "寺院名を取得できません"; }
         if (!Props.CancellationToken.IsCancellationRequested) refresh();

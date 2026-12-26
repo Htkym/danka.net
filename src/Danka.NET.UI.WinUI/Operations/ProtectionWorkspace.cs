@@ -81,21 +81,25 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
                 .Margin(bottom: 12),
             History(overview.Runs).Grid(row: 1));
 
+        return Split(main, draft is not null || checkingCode || exporting || selected is not null ? Editor : null);
+    }
+
+    private Element Editor()
+    {
         if (draft is { } edit)
-            return Split(main, "自動バックアップと自動ロック", Settings(edit), Escape, "設定を保存",
-                Dirty ? reason : null, Dirty ? text => { if (!Busy && Dirty) { reason = text; Changed(); } } : null);
+            return Detail("自動バックアップと自動ロック", Settings(edit), Escape, "設定を保存",
+                Dirty ? reason : null, Dirty ? text => { if (!Busy && Dirty) { reason = text; DetailChanged(); } } : null);
         if (checkingCode)
-            return Split(main, "回復コードの照合", VStack(12,
+            return Detail("回復コードの照合", VStack(12,
                 Secret("CheckRecoveryCode", "控えた回復コード", recoveryCode, value => { if (!Busy && checkingCode) recoveryCode = value; }),
                 Btn("ConfirmRecoveryCode", "照合する", () => Run(VerifyCodeAsync))), Escape);
         if (exporting)
-            return Split(main, "可搬形式の持出し", VStack(12,
+            return Detail("可搬形式の持出し", VStack(12,
                 Badge("可搬形式には全個人情報が含まれます。", true),
-                Secret("PortableRecoveryCode", "回復コード", recoveryCode, value => { if (!Busy && exporting) { recoveryCode = value; Changed(); } }),
+                Secret("PortableRecoveryCode", "回復コード", recoveryCode, value => { if (!Busy && exporting) { recoveryCode = value; DetailChanged(); } }),
                 Btn("ExportPortable", "可搬形式を保存", () => Run(ExportAsync),
                     Allowed(Permission.PortableExportOrImport) && !string.IsNullOrWhiteSpace(recoveryCode), true)), Escape);
-        if (selected is { } run) return Split(main, Kind(run.Kind), RunDetails(run), Escape);
-        return Split(main, null, null, Escape);
+        return Detail(Kind(selected!.Kind), RunDetails(selected), Escape);
     }
 
     private Element History(IReadOnlyList<MaintenanceRunDetails> all)
@@ -108,7 +112,7 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
                 Discard();
                 selected = overview?.Runs.FirstOrDefault(item => item.Id == run.Id);
             }),
-            ("状態", 124, RunStatus),
+            ("状態", 124, run => RunStatus(run)),
             ("種類", 152, run => Kind(run.Kind)),
             ("契機", 104, run => Trigger(run.Trigger)),
             ("開始日時", 172, run => LocalTime(run.StartedAtUtc)),
@@ -127,7 +131,7 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
     };
 
     private static Element RunDetails(MaintenanceRunDetails run) => VStack(12,
-        Toolbar(RunStatus(run), Label(Trigger(run.Trigger))),
+        Toolbar(RunStatus(run).Display(), Label(Trigger(run.Trigger))),
         Label($"開始　{LocalTime(run.StartedAtUtc)}"),
         Label($"終了　{(run.FinishedAtUtc is { } end ? LocalTime(end) : "—")}"),
         Label($"所要時間　{Duration(run)}"),
@@ -168,13 +172,13 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
         _ => trigger.ToString()
     };
 
-    private static Element RunStatus(MaintenanceRunDetails run) => run.Status switch
+    private static StatusCell RunStatus(MaintenanceRunDetails run) => run.Status switch
     {
-        MaintenanceStatus.Running => Badge("実行中"),
-        MaintenanceStatus.Succeeded when run.ErrorCode is not null => Badge("成功・要確認", true),
-        MaintenanceStatus.Succeeded => Badge("成功"),
-        MaintenanceStatus.Failed => Badge("失敗", true),
-        _ => Badge("中断", true)
+        MaintenanceStatus.Running => new("実行中"),
+        MaintenanceStatus.Succeeded when run.ErrorCode is not null => new("成功・要確認", true),
+        MaintenanceStatus.Succeeded => new("成功"),
+        MaintenanceStatus.Failed => new("失敗", true),
+        _ => new("中断", true)
     };
 
     private void OpenSettings()
@@ -207,7 +211,7 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
     {
         draft = value;
         if (!Dirty) reason = "";
-        Changed();
+        DetailChanged();
     }
 
     private async Task ChooseDirectoryAsync(CancellationToken ct)

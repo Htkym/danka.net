@@ -21,10 +21,10 @@ internal static partial class DankaUI
     public static ButtonElement Btn(string id, string label, Action click, bool enabled = true, bool primary = false)
     {
         var button = Button(label, click).AutomationId(id).AutomationName(label).IsEnabled(enabled);
-        return primary ? button.AccentButton().WithKey(id + "-primary") : button.WithKey(id);
+        return (primary ? button.AccentButton() : button).WithKey(id);
     }
 
-    public static TextBoxElement Field(string id, string label, string? value, Action<string> change, bool enabled = true) =>
+    public static Element Field(string id, string label, string? value, Action<string> change, bool enabled = true) =>
         TextInput(value ?? "", change, header: label)
             .AutomationId(id).AutomationName(label).IsEnabled(enabled).WithKey(id);
 
@@ -32,20 +32,25 @@ internal static partial class DankaUI
 
     public static bool IsSearchField(Native.TextBox input) => input.Tag is InputHandler { Search: true };
 
-    private static TextBoxElement TextInput(string value, Action<string> change, string? header = null, string? placeholder = null) =>
-        TextBox(placeholderText: placeholder, header: header).Set(box =>
+    private static Element TextInput(string value, Action<string> change, string? header = null, string? placeholder = null) =>
+        XamlHost(static () => new Native.TextBox(), element =>
         {
+            var box = (Native.TextBox)element;
+            box.Header = header;
+            box.PlaceholderText = placeholder ?? "";
             if (box.Text != value)
             {
                 box.Tag = null;
                 box.Text = value;
             }
             box.Tag = new InputHandler(change, placeholder is not null);
-        }).OnMount(element => ((Native.TextBox)element).TextChanging += ApplyInput)
+        }, nameof(TextInput)).OnMount(element => ((Native.TextBox)element).TextChanging += ApplyInput)
             .OnUnmount(element =>
             {
-                ((Native.TextBox)element).TextChanging -= ApplyInput;
-                element.Tag = null;
+                var box = (Native.TextBox)element;
+                box.TextChanging -= ApplyInput;
+                box.Tag = null;
+                box.Text = "";
             });
 
     private static void ApplyInput(Native.TextBox box, Native.TextBoxTextChangingEventArgs args)
@@ -76,7 +81,7 @@ internal static partial class DankaUI
 
     public static Element Switcher(string id, string[] labels, int selected, Action<int> change) =>
         HStack(4, labels.Select((label, i) => Btn(id + i, label, () => { if (i != selected) change(i); }, primary: i == selected)
-            .AutomationName(i == selected ? label + "（選択中）" : label).WithKey($"{id}{i}-{i == selected}")).ToArray());
+            .AutomationName(i == selected ? label + "（選択中）" : label).WithKey(id + i)).ToArray());
 
     public static ScrollViewerElement FormScroll(Element body) => ScrollViewer(body) with
     {

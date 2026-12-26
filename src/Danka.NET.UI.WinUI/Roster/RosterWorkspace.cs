@@ -152,7 +152,7 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
         if (Busy || deleting || current is not T latest || latest.Id != shown.Id || latest.Revision != shown.Revision) return;
         current = change(latest);
         if (!Dirty) reason = "";
-        Changed();
+        DetailChanged();
     }
 
     protected override void Discard()

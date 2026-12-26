@@ -40,7 +40,12 @@ internal sealed partial class RosterWorkspace
                 }), primary: true) : null);
         var count = member ? people.Count : families.Count;
         var main = count == 0 ? NoRecords() : member ? People() : Families();
-        if (current is not { } draft) return WithToolbar(toolbar, Split(main, null, null, Escape));
+        return WithToolbar(toolbar, Split(main, current is null ? null : Editor));
+    }
+
+    private Element Editor()
+    {
+        var draft = current!;
         var action = draft.Deleted ? "復元する" : "ごみ箱に移す";
         var editable = !draft.Deleted && !deleting && Allowed(Permission.EditLedger);
         var body = VStack(16, draft switch
@@ -51,9 +56,9 @@ internal sealed partial class RosterWorkspace
         }, draft.Revision > 0 && Allowed(Permission.DeleteOrRestore) && !Dirty ?
             Btn("RosterDeleteRestore", action + "…", () => { deleting = true; Changed(); }) : null).WithKey(draft.Id.ToString());
         var needsReason = Dirty && draft.Revision > 0;
-        return WithToolbar(toolbar, Split(main, Title(draft), body, Escape, deleting ? action : "保存", needsReason ? reason : null,
-            needsReason ? text => { reason = text; Changed(); } : null,
-            deleting ? Badge(action, true) : parent is { } id ? Btn("BackToHousehold", $"‹　{names[id]}", Escape).SubtleButton() : null));
+        return Detail(Title(draft), body, Escape, deleting ? action : "保存", needsReason ? reason : null,
+            needsReason ? text => { reason = text; DetailChanged(); } : null,
+            deleting ? Badge(action, true) : parent is { } id ? Btn("BackToHousehold", $"‹　{names[id]}", Escape).SubtleButton() : null);
     }
 
     private void FilterBy(Filter next) => Run(ct => ReadListAsync(next, ct));

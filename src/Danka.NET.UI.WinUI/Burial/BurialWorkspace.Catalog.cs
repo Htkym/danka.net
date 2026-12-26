@@ -84,8 +84,8 @@ internal sealed partial class BurialWorkspace
                 ("区画番号", 148, row => row.Input.CodeRaw + (row.Id == SelectedSpaceId ? "　選択中" : "")),
                 ("施設・階層", 188, row => $"{catalog.Site!.Input.NameRaw} › {catalog.Tree.Path(row.Input.NumberingScopeNodeId)}"),
                 ("種別", 116, row => DisplayText.Of(row.Input.Kind)),
-                ("使用状況", 108, row => Badge(DisplayText.Of(row.Input.UsageStatus), row.Input.UsageStatus == UsageStatus.Unknown)),
-                ("確認状況", 120, row => Badge(DisplayText.Of(row.Input.CheckStatus), row.Input.CheckStatus != VerificationStatus.Confirmed)),
+                ("使用状況", 108, row => new StatusCell(DisplayText.Of(row.Input.UsageStatus), row.Input.UsageStatus == UsageStatus.Unknown)),
+                ("確認状況", 120, row => new StatusCell(DisplayText.Of(row.Input.CheckStatus), row.Input.CheckStatus != VerificationStatus.Confirmed)),
                 ("現在の使用者", 208, row => row.CurrentHolders),
                 ("利用制限", 108, row => DisplayText.Of(row.Input.RestrictionStatus)));
         return !selectedOutside ? rows : Grid([Star()], [Auto, Star()],

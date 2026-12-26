@@ -1,11 +1,44 @@
 using Danka.NET.Domain.Records;
+using Danka.NET.Application.Burial;
 using Microsoft.EntityFrameworkCore;
 
 namespace Danka.NET.Infrastructure.Storage;
 
 internal sealed partial class SqliteBurialRepository
 {
-    public async ValueTask<IReadOnlyList<BurialSpace>> SpacesAsync(Guid? siteId, Guid? locationId, string key, bool deleted, int skip, int take, CancellationToken token, Guid? householdId = null)
+    public async ValueTask<IReadOnlyList<BurialSpace>> SpacesAsync(Guid? siteId, Guid? locationId, string key, bool deleted, int skip, int take, CancellationToken token, Guid? householdId = null) =>
+        await Filter(siteId, locationId, key, deleted, householdId).Skip(skip).Take(take).ToArrayAsync(token).ConfigureAwait(false);
+
+    public async ValueTask<IReadOnlyList<BurialSpaceListRow>> ListBurialSpaceAsync(Guid? siteId, Guid? locationId, string key,
+        bool deleted, Guid? householdId, int? take, CancellationToken token)
+    {
+        var spaces = Filter(siteId, locationId, key, deleted, householdId);
+        if (take.HasValue) spaces = spaces.Take(take.Value);
+        var rows = await (from space in spaces
+                          join right in db.Set<BurialRight>().Where(r => r.Status == CurrentRecordStatus.Current)
+                              on space.Id equals right.BurialSpaceId into rights
+                          from right in rights.DefaultIfEmpty()
+                          join home in db.Set<Household>().Where(h => !h.IsDeleted) on right.HouseholdId equals home.Id into homes
+                          from home in homes.DefaultIfEmpty()
+                          join person in db.Set<Person>().Where(p => !p.IsDeleted) on right.HolderPersonId equals person.Id into people
+                          from person in people.DefaultIfEmpty()
+                          select new
+                          {
+                              space.Id, space.IsDeleted,
+                              Input = new BurialSpaceInput(space.BurialSiteId, space.NumberingScopeNodeId, space.CodeRaw, space.Kind,
+                                  space.UsageStatus, space.CheckStatus, space.CheckReasonRaw, space.RestrictionStatus, space.RestrictionNoteRaw, space.NoteRaw),
+                              Home = right.HouseholdId == null ? null : home.DisplayNameRaw ?? "削除済み世帯",
+                              Holder = right.HolderPersonId == null ? null : person.NameRaw ?? "削除済み人物"
+                          }).ToArrayAsync(token).ConfigureAwait(false);
+        return rows.GroupBy(row => row.Id).Select(group =>
+        {
+            var row = group.First();
+            var holders = group.Select(r => r.Home is null ? r.Holder : r.Holder is null ? r.Home : r.Home + " ・ " + r.Holder);
+            return new BurialSpaceListRow(row.Id, row.IsDeleted, row.Input, string.Join("、", holders));
+        }).ToArray();
+    }
+
+    private IQueryable<BurialSpace> Filter(Guid? siteId, Guid? locationId, string key, bool deleted, Guid? householdId)
     {
         var spaces = db.Set<BurialSpace>().AsNoTracking().Where(value => value.IsDeleted == deleted &&
             (siteId == null || value.BurialSiteId == siteId) && (locationId == null || value.NumberingScopeNodeId == locationId));
@@ -20,25 +53,10 @@ internal sealed partial class SqliteBurialRepository
         }
         if (key.Length != 0)
         {
-            var people = db.Set<Person>().Where(person => !person.IsDeleted && (person.SearchKey.Contains(key) ||
-                db.Set<PersonSearchAlias>().Any(alias => !alias.IsDeleted && alias.PersonId == person.Id && alias.SearchKey.Contains(key)) ||
-                db.Set<DharmaNameRecord>().Any(name => name.Status == CurrentRecordStatus.Current && name.PersonId == person.Id && name.SearchKey.Contains(key))))
-                .Select(person => person.Id);
-            var households = db.Set<Household>().Where(household => !household.IsDeleted && (household.SearchKey.Contains(key) ||
-                db.Set<PersonHouseholdLink>().Any(link => !link.IsDeleted && link.HouseholdId == household.Id && people.Contains(link.PersonId))))
-                .Select(household => household.Id);
-            var deceased = db.Set<DeceasedRecord>().Where(record => !record.IsDeleted && (record.SecularSearchKey.Contains(key) || people.Contains(record.PersonId) ||
-                db.Set<DeceasedHouseholdLink>().Any(link => !link.IsDeleted && link.DeceasedRecordId == record.Id && households.Contains(link.HouseholdId)) ||
-                db.Set<DeceasedPersonLink>().Any(link => !link.IsDeleted && link.DeceasedRecordId == record.Id && people.Contains(link.RelatedPersonId))))
-                .Select(record => record.Id);
-            spaces = spaces.Where(space => space.CodeSearchKey.Contains(key) ||
-                db.Set<BurialRight>().Any(right => right.BurialSpaceId == space.Id && right.Status == CurrentRecordStatus.Current &&
-                    ((right.HolderPersonId != null && people.Contains(right.HolderPersonId.Value)) ||
-                     (right.ContactPersonId != null && people.Contains(right.ContactPersonId.Value)) ||
-                     (right.HouseholdId != null && households.Contains(right.HouseholdId.Value)))) ||
-                db.Set<IntermentRecord>().Any(record => record.BurialSpaceId == space.Id && record.Status == CurrentRecordStatus.Current && deceased.Contains(record.DeceasedRecordId)));
+            var ids = SearchIndex.Matches(db, key, nameof(BurialSpace));
+            spaces = spaces.Where(space => ids.Contains(space.Id));
         }
-        return await spaces.OrderBy(value => value.CodeKey).ThenBy(value => value.BurialSiteId).ThenBy(value => value.NumberingScopeNodeId)
-            .ThenBy(value => value.Id).Skip(skip).Take(take).ToArrayAsync(token).ConfigureAwait(false);
+        return spaces.OrderBy(value => value.CodeKey).ThenBy(value => value.BurialSiteId).ThenBy(value => value.NumberingScopeNodeId)
+            .ThenBy(value => value.Id);
     }
 }

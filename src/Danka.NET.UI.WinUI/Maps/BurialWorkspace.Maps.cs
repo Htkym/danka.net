@@ -105,12 +105,11 @@ internal sealed partial class BurialWorkspace
         var diagnostics = await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetMapDiagnostics(version.Id), token), ct);
         var codes = Spaces.Where(s => s.Input.BurialSiteId == site && !s.IsDeleted).ToDictionary(s => s.Id, s => s.Input.CodeRaw);
         var missing = version.Content.Shapes.Where(s => s.BurialSpaceId.HasValue).Select(s => s.BurialSpaceId!.Value).Except(codes.Keys).ToHashSet();
-        for (var skip = 0; missing.Count != 0; skip += 100)
+        if (missing.Count != 0)
         {
-            var page = await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetBurialSpaces(site, Skip: skip), token), ct);
+            var page = await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetBurialSpaceList(site), token), ct);
             foreach (var space in page)
                 if (missing.Remove(space.Id)) codes[space.Id] = space.Input.CodeRaw;
-            if (page.Count < 100) break;
         }
         if (target is not null)
         {

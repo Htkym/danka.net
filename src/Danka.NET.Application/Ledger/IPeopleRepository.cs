@@ -4,6 +4,8 @@ namespace Danka.NET.Application.Ledger;
 
 public interface IPeopleRepository
 {
+    ValueTask<IReadOnlyList<DeceasedListRow>> ListDeceasedAsync(string key, Guid? householdId, bool deleted, int? take, CancellationToken token);
+    ValueTask<IReadOnlyList<PersonListRow>> ListPersonAsync(string key, Guid? householdId, bool deleted, int? take, CancellationToken token);
     ValueTask<Person?> FindPersonAsync(Guid id, CancellationToken token);
     ValueTask<DeceasedRecord?> FindDeceasedAsync(Guid id, CancellationToken token);
     ValueTask<bool> HasDeceasedAsync(Guid personId, Guid exceptId, CancellationToken token);

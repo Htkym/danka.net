@@ -14,7 +14,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     private enum Filter { Active, Review, Trash }
 
     private sealed record Catalog(IReadOnlyList<BurialSiteDetails> Sites, BurialSiteDetails? Site, BurialTree Tree,
-        IReadOnlyList<BurialSpaceDetails> Spaces, Dictionary<Guid, string> Names, string Search, Filter Filter, Guid? Scope);
+        IReadOnlyList<BurialSpaceListRow> Spaces, Dictionary<Guid, string> Names, string Search, Filter Filter, Guid? Scope);
 
     private Catalog catalog = new([], null, new([]), [], [], "", Filter.Active, null);
     private Surface surface;
@@ -24,7 +24,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
         (InMap ? !mapInspector : draft is null));
     private Guid? SiteId => catalog.Site?.Id;
     private Guid? SelectedSpaceId { get; set; }
-    private IReadOnlyList<BurialSpaceDetails> Spaces => catalog.Spaces;
+    private IReadOnlyList<BurialSpaceListRow> Spaces => catalog.Spaces;
     private BurialSpaceDetails? space;
     private PublishedMapTargets? targets;
     private BurialForm? draft;
@@ -64,20 +64,10 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
 
     private async Task<Catalog> ReadRowsAsync(Catalog next, CancellationToken ct)
     {
-        var spaces = new List<BurialSpaceDetails>();
         var deleted = next.Filter == Filter.Trash;
-        for (var skip = 0; ; skip += 100)
-        {
-            var query = new GetBurialSpaces(next.Site?.Id, Search: next.Search, Deleted: deleted, Skip: skip);
-            var page = await Send(deleted ? Permission.DeleteOrRestore : Permission.Read,
-                (bus, token) => bus.SendAsync(query, token), ct);
-            spaces.AddRange(page);
-            if (page.Count < 100) break;
-        }
-        var names = new Dictionary<Guid, string>(next.Names);
-        foreach (var right in spaces.SelectMany(s => s.Rights).Where(r => r.Status == CurrentRecordStatus.Current))
-            await ResolveRightAsync(right.Input, names, ct);
-        return next with { Spaces = spaces, Names = names };
+        var query = new GetBurialSpaceList(next.Site?.Id, Search: next.Search, Deleted: deleted);
+        var spaces = await Send(deleted ? Permission.DeleteOrRestore : Permission.Read, (bus, token) => bus.SendAsync(query, token), ct);
+        return next with { Spaces = spaces };
     }
 
     private async Task ResolveRightAsync(BurialRightInput input, Dictionary<Guid, string> names, CancellationToken ct)
@@ -91,8 +81,8 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
                     ?.Input.NameRaw ?? "削除済み人物";
     }
 
-    private async Task<BurialSpaceDetails> GetSpaceAsync(Guid id, CancellationToken ct) =>
-        await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetBurialSpace(id), token), ct) ?? throw Missing();
+    private async Task<BurialSpaceDetails> GetSpaceAsync(Guid id, CancellationToken ct, bool deleted = false) =>
+        await Send(deleted ? Permission.DeleteOrRestore : Permission.Read, (bus, token) => bus.SendAsync(new GetBurialSpace(id, deleted), token), ct) ?? throw Missing();
 
     private static UseCaseException Missing() => new("BURIAL_NOT_FOUND", "対象の施設・区画が見つかりません。");
 
@@ -114,7 +104,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
         BeginForm(new Space(row.Id, row.Revision, row.Input));
     }
 
-    private void SelectSpace(BurialSpaceDetails row)
+    private void SelectSpace(BurialSpaceListRow row)
     {
         if (InMap)
         {
@@ -126,7 +116,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
                 catch { SelectedSpaceId = previous; throw; }
             });
         }
-        else Navigate(async ct => await OpenSpaceAsync(row.IsDeleted ? row : await GetSpaceAsync(row.Id, ct), ct));
+        else Navigate(async ct => await OpenSpaceAsync(await GetSpaceAsync(row.Id, ct, row.IsDeleted), ct));
     }
 
     private void ChangeSite(BurialSiteDetails site) => Navigate(async ct =>

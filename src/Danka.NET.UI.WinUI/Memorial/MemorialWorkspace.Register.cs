@@ -11,7 +11,7 @@ internal sealed partial class MemorialWorkspace
             && Details.Households.SequenceEqual(other.Details.Households) && Details.RelatedPeople.SequenceEqual(other.Details.RelatedPeople);
     }
 
-    private IReadOnlyList<DeceasedDetails> records = [];
+    private IReadOnlyList<DeceasedListRow> records = [];
     private Dictionary<Guid, string> people = [], households = [];
     private string search = "";
     private bool trash;
@@ -41,30 +41,21 @@ internal sealed partial class MemorialWorkspace
         return ListArea(toolbar, Table("DeceasedGrid", records, d => d.Id.ToString("N"), row =>
         {
             if (current?.Id == row.Id) return;
-            Navigate(ct => OpenDeceasedAsync(row.Id, ct, row.IsDeleted ? row : null));
+            Navigate(ct => OpenDeceasedAsync(row.Id, ct, row.IsDeleted));
         },
-            ("俗名", 148, d => d.Input.SecularNameRaw),
-            ("法名", 168, d => d.Input.DharmaNameRaw),
-            ("没年", 80, d => d.Input.DeathDate.GregorianYear),
-            ("没年月日・原記載", 168, d => d.Input.DeathDate.RawText),
-            ("確認", 108, d => DisplayText.Of(d.Input.DeathDate.VerificationStatus)),
-            ("年齢の原記載", 124, d => $"{d.Input.RecordedAgeLabel}{d.Input.RecordedAgeText}"),
-            ("読み", 140, d => d.Input.SecularReadingRaw),
-            ("世帯数", 88, d => d.Households.Count)));
+            ("俗名", 148, d => d.SecularNameRaw),
+            ("法名", 168, d => d.DharmaNameRaw),
+            ("没年", 80, d => d.DeathYear),
+            ("没年月日・原記載", 168, d => d.DeathDateRaw),
+            ("確認", 108, d => DisplayText.Of(d.VerificationStatus)),
+            ("年齢の原記載", 124, d => $"{d.RecordedAgeLabel}{d.RecordedAgeText}"),
+            ("読み", 140, d => d.SecularReadingRaw),
+            ("世帯数", 88, d => d.HouseholdCount)));
     }
 
-    private async Task<IReadOnlyList<DeceasedDetails>> ReadDeceasedAsync(string filter, bool deleted, CancellationToken ct)
-    {
-        var permission = deleted ? Permission.DeleteOrRestore : Permission.Read;
-        var rows = new List<DeceasedDetails>();
-        while (true)
-        {
-            var request = new GetDeceasedRecords(filter, Deleted: deleted, Skip: rows.Count);
-            var page = await Send(permission, (bus, token) => bus.SendAsync(request, token), ct);
-            rows.AddRange(page);
-            if (page.Count < request.Take) return rows;
-        }
-    }
+    private async Task<IReadOnlyList<DeceasedListRow>> ReadDeceasedAsync(string filter, bool deleted, CancellationToken ct) =>
+        await Send(deleted ? Permission.DeleteOrRestore : Permission.Read,
+            (bus, token) => bus.SendAsync(new GetDeceasedList(filter, Deleted: deleted), token), ct);
 
     private void StartDeceased()
     {
@@ -74,10 +65,10 @@ internal sealed partial class MemorialWorkspace
         SetDraft(new RegisterDraft(details, new()));
     }
 
-    private async Task OpenDeceasedAsync(Guid id, CancellationToken ct, DeceasedDetails? deleted = null)
+    private async Task OpenDeceasedAsync(Guid id, CancellationToken ct, bool deleted = false)
     {
         var selection = current;
-        var details = deleted ?? await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetDeceased(id), token), ct)
+        var details = await Send(deleted ? Permission.DeleteOrRestore : Permission.Read, (bus, token) => bus.SendAsync(new GetDeceased(id, deleted), token), ct)
             ?? throw new UseCaseException("RECORD_NOT_FOUND", "該当する故人が見つかりません。");
         var names = new Dictionary<Guid, string>();
         var families = new Dictionary<Guid, string>();

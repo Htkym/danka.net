@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 
 namespace Danka.NET.Infrastructure.Storage;
 
@@ -6,6 +7,52 @@ internal static class SearchIndex
 {
     internal static readonly string[] Tables =
         ["SearchIndex", "SearchIndex_data", "SearchIndex_idx", "SearchIndex_content", "SearchIndex_docsize", "SearchIndex_config"];
+
+    internal static IQueryable<Guid> Matches(DankaDbContext db, string key, string target)
+    {
+        var trigram = key.EnumerateRunes().Take(3).Count() == 3 && !key.Contains('\0');
+        var pattern = trigram ? "\"" + key.Replace("\"", "\"\"") + "\"" : key;
+        var predicate = trigram ? "SearchIndex MATCH {0}" : "instr(Key, {0}) > 0";
+        var query = $"""
+            SELECT Id AS Value FROM (
+              WITH hits AS MATERIALIZED (SELECT Kind, EntityId FROM SearchIndex WHERE {predicate}),
+              people(Id) AS MATERIALIZED (
+                SELECT Id FROM Person WHERE NOT IsDeleted AND Id IN (
+                  SELECT EntityId FROM hits WHERE Kind='Person'
+                  UNION ALL SELECT PersonId FROM PersonSearchAlias WHERE NOT IsDeleted AND Id IN (SELECT EntityId FROM hits WHERE Kind='PersonSearchAlias')
+                  UNION ALL SELECT PersonId FROM DharmaNameRecord WHERE Status='Current' AND Id IN (SELECT EntityId FROM hits WHERE Kind='DharmaNameRecord'))),
+              homes(Id) AS MATERIALIZED (
+                SELECT Id FROM Household WHERE NOT IsDeleted AND Id IN (
+                  SELECT EntityId FROM hits WHERE Kind='Household'
+                  UNION ALL SELECT HouseholdId FROM PersonHouseholdLink WHERE NOT IsDeleted AND PersonId IN people)),
+              deaths(Id) AS MATERIALIZED (
+                SELECT Id FROM DeceasedRecord WHERE NOT IsDeleted AND (
+                  Id IN (SELECT EntityId FROM hits WHERE Kind='DeceasedRecord') OR PersonId IN people
+                  OR Id IN (SELECT DeceasedRecordId FROM DeceasedHouseholdLink WHERE NOT IsDeleted AND HouseholdId IN homes)
+                  OR Id IN (SELECT DeceasedRecordId FROM DeceasedPersonLink WHERE NOT IsDeleted AND RelatedPersonId IN people)))
+            """;
+        query += target switch
+        {
+            "Household" => "SELECT EntityId AS Id FROM hits WHERE Kind='Household'",
+            "Person" => """
+                SELECT EntityId AS Id FROM hits WHERE Kind='Person'
+                UNION ALL SELECT PersonId FROM PersonSearchAlias WHERE NOT IsDeleted AND Id IN (SELECT EntityId FROM hits WHERE Kind='PersonSearchAlias')
+                UNION ALL SELECT PersonId FROM DharmaNameRecord WHERE Status='Current' AND Id IN (SELECT EntityId FROM hits WHERE Kind='DharmaNameRecord')
+                """,
+            "DeceasedRecord" => """
+                SELECT EntityId AS Id FROM hits WHERE Kind='DeceasedRecord'
+                UNION ALL SELECT Id FROM DeceasedRecord WHERE PersonId IN people
+                """,
+            "BurialSpace" => """
+                SELECT EntityId AS Id FROM hits WHERE Kind='BurialSpace'
+                UNION ALL SELECT BurialSpaceId FROM BurialRight WHERE Status='Current' AND
+                  (HolderPersonId IN people OR ContactPersonId IN people OR HouseholdId IN homes)
+                UNION ALL SELECT BurialSpaceId FROM IntermentRecord WHERE Status='Current' AND DeceasedRecordId IN deaths
+                """,
+            _ => throw new ArgumentOutOfRangeException(nameof(target))
+        };
+        return db.Database.SqlQuery<Guid>(System.Runtime.CompilerServices.FormattableStringFactory.Create(query + ")", pattern));
+    }
 
     internal static void Create(SqliteConnection connection, SqliteTransaction? transaction)
     {

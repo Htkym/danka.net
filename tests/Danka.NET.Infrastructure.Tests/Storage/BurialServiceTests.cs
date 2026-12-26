@@ -41,6 +41,16 @@ public sealed class BurialServiceTests : IDisposable
         foreach (var name in new[] { "a-01", "架空世帯甲", "架空保持者", "旧字体別名", "架空過去帳名", "架空法名", "架空関係者" })
             Assert.Equal(space, Assert.Single(await service.SearchAsync(search: name)).Id);
         Assert.Empty(await service.SearchAsync(search: "取消済み保持者"));
+        Assert.Equal("架空世帯甲 ・ 架空保持者", Assert.Single(await service.ListAsync(search: "旧 字体別名")).CurrentHolders);
+        Assert.Equal("A-01", Assert.Single(await service.ListAsync(search: "０１")).Input.CodeRaw);
+        Assert.Empty(await service.ListAsync(search: "取消済み保持者"));
+        Assert.Empty(await service.ListAsync(search: "甲\" OR 乙"));
+        var homes = new Danka.NET.Application.Ledger.HouseholdService(fixture.Transactions, fixture.Session);
+        Assert.Equal(household.Id, Assert.Single(await homes.ListAsync("架空 世帯")).Id);
+        var people = new Danka.NET.Application.Ledger.PersonService(fixture.Transactions, fixture.Session);
+        Assert.Equal("旧字体別名", Assert.Single(await people.ListAsync("旧字体")).Aliases);
+        var register = new Danka.NET.Application.Ledger.DeceasedService(fixture.Transactions, fixture.Session);
+        Assert.Equal(deceased.Id, Assert.Single(await register.ListAsync("架空法名")).Id);
     }
 
     [Fact, Trait("Acceptance", "T-BUR-01"), Trait("Acceptance", "T-BUR-02")]

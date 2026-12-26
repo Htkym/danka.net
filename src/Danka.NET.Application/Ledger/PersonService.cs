@@ -56,10 +56,19 @@ public sealed class PersonService
         }, cancellationToken);
     }
 
-    public ValueTask<PersonDetails?> GetAsync(Guid id, CancellationToken cancellationToken = default) => executor.ReadAsync<PersonDetails?>(Permission.Read, async (transaction, token) =>
+    public ValueTask<IReadOnlyList<PersonListRow>> ListAsync(string? search = null, Guid? householdId = null, bool deleted = false, int? take = null, CancellationToken cancellationToken = default)
+    {
+        InputValidation.Text(search, "検索語", 1024);
+        if (take is < 1 or > 100) throw new UseCaseException("VALIDATION_FAILED", "一覧の表示範囲を確認してください。");
+        var key = Danka.NET.Domain.Text.SearchText.Normalize(search);
+        return executor.ReadAsync(deleted ? Permission.DeleteOrRestore : Permission.Read, (transaction, token) =>
+            transaction.People.ListPersonAsync(key, householdId, deleted, take, token), cancellationToken);
+    }
+
+    public ValueTask<PersonDetails?> GetAsync(Guid id, CancellationToken cancellationToken = default, bool deleted = false) => executor.ReadAsync<PersonDetails?>(deleted ? Permission.DeleteOrRestore : Permission.Read, async (transaction, token) =>
     {
         var person = await transaction.People.FindPersonAsync(id, token).ConfigureAwait(false);
-        return person is null || person.IsDeleted ? null : await DetailsAsync(transaction.People, person, token).ConfigureAwait(false);
+        return person is null || person.IsDeleted != deleted ? null : await DetailsAsync(transaction.People, person, token).ConfigureAwait(false);
     }, cancellationToken);
 
     public ValueTask<IReadOnlyList<PersonDetails>> SearchAsync(string? search = null, Guid? householdId = null, bool deleted = false, int skip = 0, int take = 100, CancellationToken cancellationToken = default)

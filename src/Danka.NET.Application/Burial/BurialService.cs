@@ -28,11 +28,20 @@ public sealed partial class BurialService
         executor.ReadAsync<IReadOnlyList<LocationDetails>>(Permission.Read, async (transaction, token) =>
             (await transaction.Burials.LocationsAsync(siteId, token).ConfigureAwait(false)).Select(row => new LocationDetails(row.Id, row.Revision, row.BurialSiteId, row.ParentId, row.Kind, row.NameRaw, row.CodeRaw, row.SortOrder)).ToArray(), cancellationToken);
 
-    public ValueTask<BurialSpaceDetails?> GetAsync(Guid id, CancellationToken cancellationToken = default) =>
-        executor.ReadAsync<BurialSpaceDetails?>(Permission.Read, async (transaction, token) =>
+    public ValueTask<IReadOnlyList<BurialSpaceListRow>> ListAsync(Guid? siteId = null, Guid? locationId = null, string? search = null, bool deleted = false, Guid? householdId = null, int? take = null, CancellationToken cancellationToken = default)
+    {
+        InputValidation.Text(search, "検索語", 1024);
+        if (take is < 1 or > 100) throw new UseCaseException("VALIDATION_FAILED", "一覧の表示範囲を確認してください。");
+        var key = Danka.NET.Domain.Text.SearchText.Normalize(search);
+        return executor.ReadAsync(deleted ? Permission.DeleteOrRestore : Permission.Read, (transaction, token) =>
+            transaction.Burials.ListBurialSpaceAsync(siteId, locationId, key, deleted, householdId, take, token), cancellationToken);
+    }
+
+    public ValueTask<BurialSpaceDetails?> GetAsync(Guid id, CancellationToken cancellationToken = default, bool deleted = false) =>
+        executor.ReadAsync<BurialSpaceDetails?>(deleted ? Permission.DeleteOrRestore : Permission.Read, async (transaction, token) =>
         {
             var row = await transaction.Burials.FindSpaceAsync(id, token).ConfigureAwait(false);
-            return row is null || row.IsDeleted ? null : await DetailsAsync(transaction.Burials, row, token).ConfigureAwait(false);
+            return row is null || row.IsDeleted != deleted ? null : await DetailsAsync(transaction.Burials, row, token).ConfigureAwait(false);
         }, cancellationToken);
 
     public ValueTask<IReadOnlyList<BurialSpaceDetails>> SearchAsync(Guid? siteId = null, Guid? locationId = null, string? search = null,

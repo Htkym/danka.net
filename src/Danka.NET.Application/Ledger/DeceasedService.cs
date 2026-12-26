@@ -38,10 +38,19 @@ public sealed class DeceasedService
         return executor.ExecuteAsync(request.OperationId, "Deceased.Save.v1", Permission.EditLedger, request, SaveCoreAsync, cancellationToken);
     }
 
-    public ValueTask<DeceasedDetails?> GetAsync(Guid id, CancellationToken cancellationToken = default) => executor.ReadAsync<DeceasedDetails?>(Permission.Read, async (transaction, token) =>
+    public ValueTask<IReadOnlyList<DeceasedListRow>> ListAsync(string? search = null, Guid? householdId = null, bool deleted = false, int? take = null, CancellationToken cancellationToken = default)
+    {
+        InputValidation.Text(search, "検索語", 1024);
+        if (take is < 1 or > 100) throw new UseCaseException("VALIDATION_FAILED", "一覧の表示範囲を確認してください。");
+        var key = Danka.NET.Domain.Text.SearchText.Normalize(search);
+        return executor.ReadAsync(deleted ? Permission.DeleteOrRestore : Permission.Read, (transaction, token) =>
+            transaction.People.ListDeceasedAsync(key, householdId, deleted, take, token), cancellationToken);
+    }
+
+    public ValueTask<DeceasedDetails?> GetAsync(Guid id, CancellationToken cancellationToken = default, bool deleted = false) => executor.ReadAsync<DeceasedDetails?>(deleted ? Permission.DeleteOrRestore : Permission.Read, async (transaction, token) =>
     {
         var row = await transaction.People.FindDeceasedAsync(id, token).ConfigureAwait(false);
-        return row is null || row.IsDeleted ? null : await DetailsAsync(transaction.People, row, token).ConfigureAwait(false);
+        return row is null || row.IsDeleted != deleted ? null : await DetailsAsync(transaction.People, row, token).ConfigureAwait(false);
     }, cancellationToken);
 
     public ValueTask<IReadOnlyList<DeceasedDetails>> SearchAsync(string? search = null, Guid? householdId = null, bool deleted = false, int skip = 0, int take = 100, CancellationToken cancellationToken = default)

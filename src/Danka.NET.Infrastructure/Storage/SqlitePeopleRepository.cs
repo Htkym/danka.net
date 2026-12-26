@@ -10,19 +10,61 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
     public async ValueTask<DeceasedRecord?> FindDeceasedAsync(Guid id, CancellationToken token) => await db.Set<DeceasedRecord>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
     public async ValueTask<bool> HasDeceasedAsync(Guid personId, Guid exceptId, CancellationToken token) => await db.Set<DeceasedRecord>().AnyAsync(value => value.PersonId == personId && value.Id != exceptId, token).ConfigureAwait(false);
 
+    private IQueryable<Person> People(string key, Guid? householdId, bool deleted)
+    {
+        var rows = db.Set<Person>().AsNoTracking().Where(p => p.IsDeleted == deleted);
+        if (householdId.HasValue) rows = rows.Where(p => db.Set<PersonHouseholdLink>().Any(l => l.PersonId == p.Id && l.HouseholdId == householdId && !l.IsDeleted));
+        if (key.Length != 0)
+        {
+            var ids = SearchIndex.Matches(db, key, nameof(Person));
+            rows = rows.Where(p => ids.Contains(p.Id));
+        }
+        return rows.OrderBy(p => p.SearchKey).ThenBy(p => p.Id);
+    }
+
+    private IQueryable<DeceasedRecord> Deceased(string key, Guid? householdId, bool deleted)
+    {
+        var rows = db.Set<DeceasedRecord>().AsNoTracking().Where(d => d.IsDeleted == deleted);
+        if (householdId.HasValue) rows = rows.Where(d => db.Set<DeceasedHouseholdLink>().Any(l => l.DeceasedRecordId == d.Id && l.HouseholdId == householdId && !l.IsDeleted));
+        if (key.Length != 0)
+        {
+            var ids = SearchIndex.Matches(db, key, nameof(DeceasedRecord));
+            rows = rows.Where(d => ids.Contains(d.Id));
+        }
+        return rows.OrderBy(d => d.SecularSearchKey).ThenBy(d => d.Id);
+    }
+
     public async ValueTask<IReadOnlyList<Person>> SearchPeopleAsync(string key, Guid? householdId, bool deleted, int skip, int take, CancellationToken token) =>
-        await db.Set<Person>().AsNoTracking().Where(person => person.IsDeleted == deleted &&
-            (householdId == null || db.Set<PersonHouseholdLink>().Any(link => link.PersonId == person.Id && link.HouseholdId == householdId && !link.IsDeleted)) &&
-            (key == "" || person.SearchKey.Contains(key) || db.Set<PersonSearchAlias>().Any(alias => alias.PersonId == person.Id && !alias.IsDeleted && alias.SearchKey.Contains(key))))
-            .OrderBy(person => person.SearchKey).ThenBy(person => person.Id).Skip(skip).Take(take).ToArrayAsync(token).ConfigureAwait(false);
+        await People(key, householdId, deleted).Skip(skip).Take(take).ToArrayAsync(token).ConfigureAwait(false);
 
     public async ValueTask<IReadOnlyList<DeceasedRecord>> SearchDeceasedAsync(string key, Guid? householdId, bool deleted, int skip, int take, CancellationToken token) =>
-        await db.Set<DeceasedRecord>().AsNoTracking().Where(deceased => deceased.IsDeleted == deleted &&
-            (householdId == null || db.Set<DeceasedHouseholdLink>().Any(link => link.DeceasedRecordId == deceased.Id && link.HouseholdId == householdId && !link.IsDeleted)) &&
-            (key == "" || deceased.SecularSearchKey.Contains(key) ||
-             db.Set<DharmaNameRecord>().Any(name => name.PersonId == deceased.PersonId && name.Status == CurrentRecordStatus.Current && name.SearchKey.Contains(key)) ||
-             db.Set<PersonSearchAlias>().Any(alias => alias.PersonId == deceased.PersonId && !alias.IsDeleted && alias.SearchKey.Contains(key))))
-            .OrderBy(deceased => deceased.SecularSearchKey).ThenBy(deceased => deceased.Id).Skip(skip).Take(take).ToArrayAsync(token).ConfigureAwait(false);
+        await Deceased(key, householdId, deleted).Skip(skip).Take(take).ToArrayAsync(token).ConfigureAwait(false);
+
+    public async ValueTask<IReadOnlyList<PersonListRow>> ListPersonAsync(string key, Guid? householdId, bool deleted, int? take, CancellationToken token)
+    {
+        var people = People(key, householdId, deleted);
+        if (take.HasValue) people = people.Take(take.Value);
+        return await people.Select(p => new PersonListRow(p.Id, p.IsDeleted, p.NameRaw, p.ReadingRaw, p.PhoneRaw, p.AddressRaw,
+            p.BirthDate == null ? null : p.BirthDate.RawText,
+            db.Set<PersonSearchAlias>().Where(a => !a.IsDeleted && a.PersonId == p.Id).GroupBy(a => a.PersonId)
+                .Select(g => string.Join("・", g.Select(a => a.TextRaw))).FirstOrDefault() ?? "",
+            (from link in db.Set<PersonHouseholdLink>() join home in db.Set<Household>() on link.HouseholdId equals home.Id
+             where link.PersonId == p.Id && !link.IsDeleted && !home.IsDeleted group home by link.PersonId into homes
+             select string.Join("・", homes.Select(h => h.DisplayNameRaw))).FirstOrDefault() ?? "",
+            db.Set<PersonHouseholdLink>().Where(l => !l.IsDeleted && l.PersonId == p.Id && l.HouseholdId == householdId)
+                .Select(l => l.RelationshipRaw).FirstOrDefault())).ToArrayAsync(token).ConfigureAwait(false);
+    }
+
+    public async ValueTask<IReadOnlyList<DeceasedListRow>> ListDeceasedAsync(string key, Guid? householdId, bool deleted, int? take, CancellationToken token)
+    {
+        var deaths = Deceased(key, householdId, deleted);
+        if (take.HasValue) deaths = deaths.Take(take.Value);
+        return await deaths.Select(d => new DeceasedListRow(d.Id, d.IsDeleted, d.SecularNameRaw, d.SecularReadingRaw,
+            db.Set<DharmaNameRecord>().Where(n => n.PersonId == d.PersonId && n.Status == CurrentRecordStatus.Current)
+                .Select(n => n.NameRaw).FirstOrDefault(), d.DeathDate.RawText, d.DeathDate.GregorianYear, d.DeathDate.VerificationStatus,
+            d.RecordedAgeLabel, d.RecordedAgeText, db.Set<DeceasedHouseholdLink>().Count(l => l.DeceasedRecordId == d.Id && !l.IsDeleted)))
+            .ToArrayAsync(token).ConfigureAwait(false);
+    }
 
     public async ValueTask<IReadOnlyList<PersonSearchAlias>> AliasesAsync(Guid personId, CancellationToken token) => await db.Set<PersonSearchAlias>().Where(value => value.PersonId == personId && !value.IsDeleted).OrderBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
     public async ValueTask<IReadOnlyList<PersonHouseholdLink>> PersonHouseholdsAsync(Guid personId, CancellationToken token) => await db.Set<PersonHouseholdLink>().Where(value => value.PersonId == personId && !value.IsDeleted).OrderBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);

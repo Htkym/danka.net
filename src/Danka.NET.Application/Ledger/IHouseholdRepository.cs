@@ -4,6 +4,7 @@ namespace Danka.NET.Application.Ledger;
 
 public interface IHouseholdRepository
 {
+    ValueTask<IReadOnlyList<HouseholdListRow>> ListHouseholdAsync(string key, Guid? districtId, Guid? categoryId, bool deleted, int? take, CancellationToken token);
     ValueTask<Household?> FindAsync(Guid id, CancellationToken cancellationToken);
     ValueTask<IReadOnlyList<HouseholdDetails>> SearchAsync(string searchKey, Guid? districtId, Guid? categoryId, bool deleted, int skip, int take, CancellationToken cancellationToken);
     ValueTask<bool> IsActiveLookupAsync(Guid id, LookupKind kind, CancellationToken cancellationToken);

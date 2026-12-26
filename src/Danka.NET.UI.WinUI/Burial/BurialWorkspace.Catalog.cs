@@ -9,7 +9,7 @@ internal sealed partial class BurialWorkspace
 {
     private Catalog? displayed;
     private Guid? displayedId;
-    private BurialSpaceDetails[] visible = [];
+    private BurialSpaceListRow[] visible = [];
 
     private Element LocationFilter()
     {
@@ -86,8 +86,7 @@ internal sealed partial class BurialWorkspace
                 ("種別", 116, row => DisplayText.Of(row.Input.Kind)),
                 ("使用状況", 108, row => Badge(DisplayText.Of(row.Input.UsageStatus), row.Input.UsageStatus == UsageStatus.Unknown)),
                 ("確認状況", 120, row => Badge(DisplayText.Of(row.Input.CheckStatus), row.Input.CheckStatus != VerificationStatus.Confirmed)),
-                ("現在の使用者", 208, row => string.Join("、", row.Rights
-                    .Where(right => right.Status == CurrentRecordStatus.Current).Select(right => Holder(right.Input)))),
+                ("現在の使用者", 208, row => row.CurrentHolders),
                 ("利用制限", 108, row => DisplayText.Of(row.Input.RestrictionStatus)));
         return !selectedOutside ? rows : Grid([Star()], [Auto, Star()],
             Badge($"絞り込み外の選択　{space?.Input.CodeRaw ?? MapCode(SelectedSpaceId)}", true).Margin(8),

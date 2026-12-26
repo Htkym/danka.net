@@ -15,13 +15,13 @@ internal sealed partial class RosterWorkspace
         var related = relatives;
         var members = related?.People ?? [];
         var selected = members.FirstOrDefault(p => p.Id == input.RepresentativePersonId);
-        PersonDetails?[] options = [null, .. members];
+        PersonListRow?[] options = [null, .. members];
         return VStack(12,
             Field("HouseholdName", "世帯名（必須）", input.DisplayNameRaw, x => Update(i => i with { DisplayNameRaw = x }), editable),
             Field("HouseholdReading", "読み", input.ReadingRaw, x => Update(i => i with { ReadingRaw = Optional(x) }), editable),
             related is not null ? VStack(8, Label("家族と関連記録", 16, true),
                 members.Count > 0 ? Choice("Representative", "代表者", options, selected,
-                    p => p?.Input.NameRaw ?? "未指定", p => Update(i => i with { RepresentativePersonId = p?.Id }), editable) : null,
+                    p => p?.NameRaw ?? "未指定", p => Update(i => i with { RepresentativePersonId = p?.Id }), editable) : null,
                 editable ? Btn("AddFamily", "家族を追加", () => Close(() => CreatePerson(draft.Id))) : null,
                 editable ? EntityLookupPicker("ExistingFamily", "名簿から家族を追加", LookupKindTarget.Person,
                     hit => Navigate(ct => OpenPersonAsync(hit.Id, draft.Id, ct, true)), text => Close(() => CreatePerson(draft.Id, text))) : null,

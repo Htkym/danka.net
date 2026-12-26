@@ -10,14 +10,33 @@ internal sealed class SqliteHouseholdRepository(DankaDbContext db) : IHouseholdR
         await db.Set<Household>().SingleOrDefaultAsync(value => value.Id == id, cancellationToken).ConfigureAwait(false);
 
     public async ValueTask<IReadOnlyList<HouseholdDetails>> SearchAsync(string searchKey, Guid? districtId, Guid? categoryId, bool deleted, int skip, int take, CancellationToken cancellationToken) =>
-        await db.Set<Household>().AsNoTracking().Where(value => value.IsDeleted == deleted &&
-            (searchKey == "" || value.SearchKey.Contains(searchKey)) &&
-            (districtId == null || value.DistrictId == districtId) && (categoryId == null || value.CategoryId == categoryId))
-            .OrderBy(value => value.SearchKey).ThenBy(value => value.Id).Skip(skip).Take(take)
+        await Filter(searchKey, districtId, categoryId, deleted).Skip(skip).Take(take)
             .Select(value => HouseholdDetails.From(value, db.Set<Person>()
                 .Where(person => !person.IsDeleted && person.Id == value.RepresentativePersonId)
                 .Select(person => person.NameRaw).FirstOrDefault()))
             .ToArrayAsync(cancellationToken).ConfigureAwait(false);
+
+    private IQueryable<Household> Filter(string key, Guid? districtId, Guid? categoryId, bool deleted)
+    {
+        var homes = db.Set<Household>().AsNoTracking().Where(value => value.IsDeleted == deleted &&
+            (districtId == null || value.DistrictId == districtId) && (categoryId == null || value.CategoryId == categoryId));
+        if (key.Length != 0)
+        {
+            var ids = SearchIndex.Matches(db, key, nameof(Household));
+            homes = homes.Where(home => ids.Contains(home.Id));
+        }
+        return homes.OrderBy(value => value.SearchKey).ThenBy(value => value.Id);
+    }
+
+    public async ValueTask<IReadOnlyList<HouseholdListRow>> ListHouseholdAsync(string key, Guid? districtId, Guid? categoryId,
+        bool deleted, int? take, CancellationToken token)
+    {
+        var homes = Filter(key, districtId, categoryId, deleted);
+        if (take.HasValue) homes = homes.Take(take.Value);
+        return await homes.Select(h => new HouseholdListRow(h.Id, h.IsDeleted, h.DisplayNameRaw, h.ReadingRaw, h.PhoneRaw,
+            h.AddressRaw, h.DistrictId, h.CategoryId, db.Set<Person>().Where(p => !p.IsDeleted && p.Id == h.RepresentativePersonId)
+                .Select(p => p.NameRaw).FirstOrDefault())).ToArrayAsync(token).ConfigureAwait(false);
+    }
 
     public async ValueTask<bool> IsActiveLookupAsync(Guid id, LookupKind kind, CancellationToken cancellationToken) =>
         await db.Set<BasicLookup>().AnyAsync(value => value.Id == id && value.Kind == kind && value.IsActive, cancellationToken).ConfigureAwait(false);

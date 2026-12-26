@@ -105,14 +105,15 @@ internal sealed partial class MemorialWorkspace
         var rows = result.Candidates.Select(c => new CandidateRow(c.DeceasedRecordId, c.RuleItemId, c.SecularName, c.DharmaName,
             string.Join("・", c.Households.Select(h => h.DisplayName)), c.MemorialLabel, c.TheoreticalDate?.ToString("yyyy/MM/dd") ?? "未定",
             $"{c.DeathYear}年 ＋ {c.YearOffset}年", ReviewReasons(c.ReviewReasons))).ToList();
-        var known = records.Where(d => !d.IsDeleted).ToDictionary(d => d.Id);
-        foreach (var unresolved in result.UnresolvedRecords)
+        if (result.UnresolvedRecords.Count != 0)
         {
-            var id = unresolved.DeceasedRecordId;
-            var details = known.GetValueOrDefault(id)
-                ?? await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetDeceased(id), token), ct);
-            rows.Add(new CandidateRow(id, null, details?.Input.SecularNameRaw ?? "名称不明", details?.Input.DharmaNameRaw,
-                "", "", "未定", details?.Input.DeathDate.RawText ?? "", ReviewReasons(unresolved.Reasons)));
+            var known = (trash || search.Length > 0 ? await ReadDeceasedAsync("", false, ct) : records).ToDictionary(d => d.Id);
+            foreach (var unresolved in result.UnresolvedRecords)
+            {
+                var details = known.GetValueOrDefault(unresolved.DeceasedRecordId);
+                rows.Add(new CandidateRow(unresolved.DeceasedRecordId, null, details?.SecularNameRaw ?? "名称不明", details?.DharmaNameRaw,
+                    "", "", "未定", details?.DeathDateRaw ?? "", ReviewReasons(unresolved.Reasons)));
+            }
         }
 
         if (section != Section.Candidates || !MatchesBatch(result)) return;

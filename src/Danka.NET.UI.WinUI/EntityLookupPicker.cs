@@ -112,19 +112,16 @@ internal static partial class DankaUI
         switch (target)
         {
             case LookupKindTarget.Person:
-                var people = await bus.SendAsync(new GetPeople(text, Take: 12), token);
-                var households = new Dictionary<Guid, string>();
-                foreach (var id in people.SelectMany(p => p.Households).Select(h => h.HouseholdId).Distinct())
-                    households[id] = (await bus.SendAsync(new GetHousehold(id), token))?.Input.DisplayNameRaw ?? "";
-                return people.Select(p => new LookupHit(p.Id, p.Input.NameRaw, $"{p.Input.ReadingRaw}　{string.Join("・", p.Households.Select(h => households[h.HouseholdId]))}")).ToArray();
+                var people = await bus.SendAsync(new GetPersonList(text, Take: 12), token);
+                return people.Select(p => new LookupHit(p.Id, p.NameRaw, $"{p.ReadingRaw}　{p.Households}")).ToArray();
             case LookupKindTarget.Household:
-                return (await bus.SendAsync(new GetHouseholds(text, Take: 12), token))
-                    .Select(h => new LookupHit(h.Id, h.Input.DisplayNameRaw, $"{h.Input.ReadingRaw}　{h.Input.AddressRaw}")).ToArray();
+                return (await bus.SendAsync(new GetHouseholdList(text, Take: 12), token))
+                    .Select(h => new LookupHit(h.Id, h.DisplayNameRaw, $"{h.ReadingRaw}　{h.AddressRaw}")).ToArray();
             case LookupKindTarget.Deceased:
-                return (await bus.SendAsync(new GetDeceasedRecords(text, Take: 12), token))
-                    .Select(d => new LookupHit(d.Id, d.Input.SecularNameRaw, $"{d.Input.DharmaNameRaw}　{d.Input.DeathDate.RawText}")).ToArray();
+                return (await bus.SendAsync(new GetDeceasedList(text, Take: 12), token))
+                    .Select(d => new LookupHit(d.Id, d.SecularNameRaw, $"{d.DharmaNameRaw}　{d.DeathDateRaw}")).ToArray();
             default:
-                return (await bus.SendAsync(new GetBurialSpaces(Search: text, Take: 12), token))
+                return (await bus.SendAsync(new GetBurialSpaceList(Search: text, Take: 12), token))
                     .Select(b => new LookupHit(b.Id, b.Input.CodeRaw, DisplayText.Of(b.Input.Kind))).ToArray();
         }
     }

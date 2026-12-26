@@ -9,10 +9,10 @@ namespace Danka.NET.UI.WinUI;
 internal sealed partial class RosterWorkspace : WorkspaceComponent
 {
     private sealed record Filter(bool People = false, string Text = "", bool Trash = false, Guid? District = null, Guid? Category = null);
-    private sealed record Relations(IReadOnlyList<PersonDetails> People, IReadOnlyList<DeceasedDetails> Deceased, IReadOnlyList<BurialSpaceDetails> Spaces);
+    private sealed record Relations(IReadOnlyList<PersonListRow> People, IReadOnlyList<DeceasedListRow> Deceased, IReadOnlyList<BurialSpaceListRow> Spaces);
     private Filter filter = new();
-    private IReadOnlyList<HouseholdDetails> families = [];
-    private IReadOnlyList<PersonDetails> people = [];
+    private IReadOnlyList<HouseholdListRow> families = [];
+    private IReadOnlyList<PersonListRow> people = [];
     private IReadOnlyList<LookupOption> lookups = [];
     private readonly Dictionary<Guid, string> names = [];
     private RosterDraft? current, baseline;
@@ -41,30 +41,18 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
         }
     }
 
-    private static async Task<List<T>> AllAsync<T>(Func<int, Task<IReadOnlyList<T>>> fetch)
-    {
-        var results = new List<T>();
-        while (true)
-        {
-            var batch = await fetch(results.Count);
-            results.AddRange(batch);
-            if (batch.Count < 100) return results;
-        }
-    }
-
     private async Task ReadListAsync(Filter next, CancellationToken ct)
     {
         var permission = next.Trash ? Permission.DeleteOrRestore : Permission.Read;
         if (next.People)
         {
-            people = await AllAsync(skip => Send(permission, (b, t) =>
-                b.SendAsync(new GetPeople(next.Text, Deleted: next.Trash, Skip: skip), t), ct));
+            people = await Send(permission, (b, t) => b.SendAsync(new GetPersonList(next.Text, Deleted: next.Trash), t), ct);
         }
         else
         {
-            var entries = await AllAsync(skip => Send(permission, (b, t) =>
-                b.SendAsync(new GetHouseholds(next.Text, next.District, next.Category, next.Trash, skip), t), ct));
-            foreach (var row in entries) names[row.Id] = row.Input.DisplayNameRaw;
+            var entries = await Send(permission, (b, t) =>
+                b.SendAsync(new GetHouseholdList(next.Text, next.District, next.Category, next.Trash), t), ct);
+            foreach (var row in entries) names[row.Id] = row.DisplayNameRaw;
             families = entries;
         }
         filter = next;
@@ -74,9 +62,9 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
 
     private async Task<Relations> RelatedAsync(Guid id, CancellationToken ct)
     {
-        var members = await AllAsync(skip => Send(Permission.Read, (b, t) => b.SendAsync(new GetPeople(HouseholdId: id, Skip: skip), t), ct));
-        var deceased = await AllAsync(skip => Send(Permission.Read, (b, t) => b.SendAsync(new GetDeceasedRecords(HouseholdId: id, Skip: skip), t), ct));
-        var graves = await AllAsync(skip => Send(Permission.Read, (b, t) => b.SendAsync(new GetBurialSpaces(HouseholdId: id, Skip: skip), t), ct));
+        var members = await Send(Permission.Read, (b, t) => b.SendAsync(new GetPersonList(HouseholdId: id), t), ct);
+        var deceased = await Send(Permission.Read, (b, t) => b.SendAsync(new GetDeceasedList(HouseholdId: id), t), ct);
+        var graves = await Send(Permission.Read, (b, t) => b.SendAsync(new GetBurialSpaceList(HouseholdId: id), t), ct);
         return new(members, deceased, graves);
     }
 
@@ -96,15 +84,15 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
         Select(new Family(family), related: related);
     }
 
-    private async Task FamilyByIdAsync(Guid id, CancellationToken ct)
+    private async Task FamilyByIdAsync(Guid id, CancellationToken ct, bool deleted = false)
     {
-        var family = await Send(Permission.Read, (b, t) => b.SendAsync(new GetHousehold(id), t), ct) ?? throw Missing();
+        var family = await Send(deleted ? Permission.DeleteOrRestore : Permission.Read, (b, t) => b.SendAsync(new GetHousehold(id, deleted), t), ct) ?? throw Missing();
         await OpenFamilyAsync(family, ct);
     }
 
-    private async Task OpenPersonAsync(Guid id, Guid? householdId, CancellationToken ct, bool link = false)
+    private async Task OpenPersonAsync(Guid id, Guid? householdId, CancellationToken ct, bool link = false, bool deleted = false)
     {
-        var person = await Send(Permission.Read, (b, t) => b.SendAsync(new GetPerson(id), t), ct) ?? throw Missing();
+        var person = await Send(deleted ? Permission.DeleteOrRestore : Permission.Read, (b, t) => b.SendAsync(new GetPerson(id, deleted), t), ct) ?? throw Missing();
         foreach (var household in person.Households)
             if (!names.ContainsKey(household.HouseholdId))
                 names[household.HouseholdId] = (await Send(Permission.Read, (b, t) =>

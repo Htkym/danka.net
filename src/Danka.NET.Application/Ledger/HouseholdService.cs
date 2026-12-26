@@ -29,11 +29,20 @@ public sealed class HouseholdService
         return executor.ExecuteAsync(request.OperationId, "Household.SetDeleted.v1", Permission.DeleteOrRestore, request, SetDeletedCoreAsync, cancellationToken);
     }
 
-    public ValueTask<HouseholdDetails?> GetAsync(Guid id, CancellationToken cancellationToken = default) =>
-        executor.ReadAsync(Permission.Read, async (transaction, token) =>
+    public ValueTask<IReadOnlyList<HouseholdListRow>> ListAsync(string? search = null, Guid? districtId = null, Guid? categoryId = null, bool deleted = false, int? take = null, CancellationToken cancellationToken = default)
+    {
+        InputValidation.Text(search, "検索語", 1024);
+        if (take is < 1 or > 100) throw new UseCaseException("VALIDATION_FAILED", "一覧の表示範囲を確認してください。");
+        var key = Danka.NET.Domain.Text.SearchText.Normalize(search);
+        return executor.ReadAsync(deleted ? Permission.DeleteOrRestore : Permission.Read, (transaction, token) =>
+            transaction.Households.ListHouseholdAsync(key, districtId, categoryId, deleted, take, token), cancellationToken);
+    }
+
+    public ValueTask<HouseholdDetails?> GetAsync(Guid id, CancellationToken cancellationToken = default, bool deleted = false) =>
+        executor.ReadAsync(deleted ? Permission.DeleteOrRestore : Permission.Read, async (transaction, token) =>
         {
             var value = await transaction.Households.FindAsync(id, token).ConfigureAwait(false);
-            return value is null || value.IsDeleted ? null : HouseholdDetails.From(value);
+            return value is null || value.IsDeleted != deleted ? null : HouseholdDetails.From(value);
         }, cancellationToken);
 
     public ValueTask<IReadOnlyList<HouseholdDetails>> SearchAsync(string? search = null, Guid? districtId = null, Guid? categoryId = null,

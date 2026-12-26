@@ -79,7 +79,7 @@ internal sealed partial class RosterWorkspace
     private Element Families()
     {
         if (grouping == 0) return HouseholdTable("HouseholdsGrid", families);
-        var groups = families.GroupBy(f => grouping == 1 ? f.Input.DistrictId : f.Input.CategoryId)
+        var groups = families.GroupBy(f => grouping == 1 ? f.DistrictId : f.CategoryId)
             .OrderBy(g => LookupName(g.Key)).ToArray();
         return RecordTable("HouseholdGroups", groups, group => group.Key?.ToString() ?? "none",
             group => FilterBy(grouping == 1 ? filter with { District = group.Key } : filter with { Category = group.Key }),
@@ -87,23 +87,22 @@ internal sealed partial class RosterWorkspace
             (grouping == 1 ? "地区" : "区分", 200, group => LookupName(group.Key)), ("世帯数", 120, group => group.Count()));
     }
 
-    private Element HouseholdTable(string id, IReadOnlyList<HouseholdDetails> rows) =>
+    private Element HouseholdTable(string id, IReadOnlyList<HouseholdListRow> rows) =>
         RecordTable(id, rows, h => h.Id.ToString("N"), h =>
         {
-            if (h.Id != current?.Id) Navigate(ct => OpenFamilyAsync(h, ct));
+            if (h.Id != current?.Id) Navigate(ct => FamilyByIdAsync(h.Id, ct, h.IsDeleted));
         }, filter.Trash ? null : h => Component<RelatedRows, RelatedProps>(new(this, h.Id, generation)).WithKey(h.Id.ToString()),
-        ("世帯名", 156, h => h.Input.DisplayNameRaw), ("読み", 148, h => h.Input.ReadingRaw),
-        ("地区", 112, h => LookupName(h.Input.DistrictId)), ("区分", 108, h => LookupName(h.Input.CategoryId)),
-        ("代表者", 148, h => h.RepresentativeName ?? "未指定"), ("電話番号", 144, h => h.Input.PhoneRaw), ("住所", 256, h => h.Input.AddressRaw));
+        ("世帯名", 156, h => h.DisplayNameRaw), ("読み", 148, h => h.ReadingRaw),
+        ("地区", 112, h => LookupName(h.DistrictId)), ("区分", 108, h => LookupName(h.CategoryId)),
+        ("代表者", 148, h => h.RepresentativeName ?? "未指定"), ("電話番号", 144, h => h.PhoneRaw), ("住所", 256, h => h.AddressRaw));
 
     private Element People() => Table("PeopleGrid", people, p => p.Id.ToString("N"), p =>
     {
         if (p.Id == current?.Id) return;
-        if (p.IsDeleted) Close(() => Select(new Member(p)));
-        else Navigate(ct => OpenPersonAsync(p.Id, null, ct));
-    }, ("氏名", 156, p => p.Input.NameRaw), ("読み", 156, p => p.Input.ReadingRaw),
-       ("別名", 136, p => string.Join("・", p.Aliases.Select(a => a.TextRaw))),
-       ("生年月日", 152, p => p.Input.BirthDate?.RawText), ("電話番号", 148, p => p.Input.PhoneRaw), ("住所", 256, p => p.Input.AddressRaw));
+        Navigate(ct => OpenPersonAsync(p.Id, null, ct, deleted: p.IsDeleted));
+    }, ("氏名", 156, p => p.NameRaw), ("読み", 156, p => p.ReadingRaw),
+       ("別名", 136, p => p.Aliases),
+       ("生年月日", 152, p => p.BirthDateRaw), ("電話番号", 148, p => p.PhoneRaw), ("住所", 256, p => p.AddressRaw));
 
     private sealed record RelatedProps(RosterWorkspace Owner, Guid Id, int Generation);
     private sealed class RelatedRows : Component<RelatedProps>
@@ -138,12 +137,12 @@ internal sealed partial class RosterWorkspace
         var prefix = (inline ? "Row" : "Detail") + id.ToString("N");
         foreach (var p in related.People)
         {
-            var relation = p.Households.First(h => h.HouseholdId == id).RelationshipRaw;
-            var text = $"家族　{p.Input.NameRaw} {relation}";
+            var relation = p.RelationshipRaw;
+            var text = $"家族　{p.NameRaw} {relation}";
             links.Add(Btn(prefix + "Member" + p.Id, text, () => Navigate(ct => OpenPersonAsync(p.Id, id, ct))).WithKey(p.Id.ToString()));
         }
         foreach (var d in related.Deceased)
-            links.Add(Btn(prefix + "Deceased" + d.Id, $"過去帳　{d.Input.SecularNameRaw}", () => Close(() => Runtime.Open(Area.Memorial, d.Id))).WithKey(d.Id.ToString()));
+            links.Add(Btn(prefix + "Deceased" + d.Id, $"過去帳　{d.SecularNameRaw}", () => Close(() => Runtime.Open(Area.Memorial, d.Id))).WithKey(d.Id.ToString()));
         foreach (var b in related.Spaces)
             links.Add(Btn(prefix + "Space" + b.Id, $"墓所　{b.Input.CodeRaw}", () => Close(() => Runtime.Open(Area.Burial, b.Id))).WithKey(b.Id.ToString()));
         return links.Count == 0 ? Label("関連する記録はありません。", 12) : Toolbar(links.ToArray());

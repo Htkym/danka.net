@@ -13,11 +13,20 @@ internal sealed partial class SqliteBurialRepository(DankaDbContext db) : IBuria
     public async ValueTask<IntermentRecord?> FindIntermentAsync(Guid id, CancellationToken token) => await db.Set<IntermentRecord>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
     public async ValueTask<IReadOnlyList<BurialSite>> SitesAsync(CancellationToken token) => await db.Set<BurialSite>().AsNoTracking().OrderBy(value => value.NameRaw).ThenBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
     public async ValueTask<IReadOnlyList<LocationNode>> LocationsAsync(Guid siteId, CancellationToken token) => await db.Set<LocationNode>().AsNoTracking().Where(value => value.BurialSiteId == siteId).OrderBy(value => value.SortOrder).ThenBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
-    public async ValueTask<IReadOnlyList<BurialRight>> RightsAsync(Guid spaceId, CancellationToken token) => await db.Set<BurialRight>().Where(value => value.BurialSpaceId == spaceId).OrderBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
-    public async ValueTask<IReadOnlyList<IntermentRecord>> IntermentsAsync(Guid spaceId, CancellationToken token) => await db.Set<IntermentRecord>().Where(value => value.BurialSpaceId == spaceId).OrderBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
-    public async ValueTask<bool> HasCurrentIntermentAsync(Guid deceasedId, Guid? exceptId, CancellationToken token) => await db.Set<IntermentRecord>().AnyAsync(value => value.DeceasedRecordId == deceasedId && value.Id != exceptId && value.Status == CurrentRecordStatus.Current, token).ConfigureAwait(false);
-    public async ValueTask<bool> HasOccupantsAsync(Guid spaceId, CancellationToken token) =>
-        await db.Set<BurialRight>().AnyAsync(value => value.BurialSpaceId == spaceId && value.Status == CurrentRecordStatus.Current, token).ConfigureAwait(false) ||
+    public async ValueTask<IReadOnlyList<BurialRight>> RightsAsync(Guid spaceId, CancellationToken token) => await db.Set<BurialRight>().Where(value => value.BurialSpaceId == spaceId).OrderByDescending(value => value.CreatedAtUtc).ThenBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
+    public async ValueTask<IReadOnlyList<IntermentRecord>> IntermentsAsync(Guid spaceId, CancellationToken token) => await db.Set<IntermentRecord>().Where(value => value.BurialSpaceId == spaceId).OrderByDescending(value => value.CreatedAtUtc).ThenBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
+    public async ValueTask<IReadOnlyList<IntermentHistoryItem>> HistoryAsync(Guid deceasedId, CancellationToken token) =>
+        await (from item in db.Set<IntermentRecord>().AsNoTracking()
+               join space in db.Set<BurialSpace>() on item.BurialSpaceId equals space.Id
+               join site in db.Set<BurialSite>() on space.BurialSiteId equals site.Id
+               where item.DeceasedRecordId == deceasedId
+               orderby item.CreatedAtUtc, item.Id
+               select new IntermentHistoryItem(item.Id, item.PredecessorId, item.CorrectsRecordId, site.NameRaw, space.Id,
+                   space.CodeRaw, space.IsDeleted, item.EntryKind, item.IntermentKind, item.Status, item.IntermentDate, item.EndedOn))
+            .ToArrayAsync(token).ConfigureAwait(false);
+    public async ValueTask<bool> HasCurrentIntermentAsync(Guid deceasedId, Guid? exceptId, CancellationToken token, Guid? spaceId = null) => await db.Set<IntermentRecord>().AnyAsync(value => value.DeceasedRecordId == deceasedId && (spaceId == null || value.BurialSpaceId == spaceId) && value.Id != exceptId && value.Status == CurrentRecordStatus.Current, token).ConfigureAwait(false);
+    public async ValueTask<bool> HasOccupantsAsync(Guid spaceId, CancellationToken token, Guid? exceptRightId = null) =>
+        await db.Set<BurialRight>().AnyAsync(value => value.BurialSpaceId == spaceId && value.Id != exceptRightId && value.Status == CurrentRecordStatus.Current, token).ConfigureAwait(false) ||
         await db.Set<IntermentRecord>().AnyAsync(value => value.BurialSpaceId == spaceId && value.Status == CurrentRecordStatus.Current, token).ConfigureAwait(false);
     public async ValueTask<bool> HasMapLinksAsync(Guid spaceId, CancellationToken token) => await db.Set<MapShape>().AnyAsync(value => value.BurialSpaceId == spaceId, token).ConfigureAwait(false);
     public void Add(BurialSite value) => db.Add(value);

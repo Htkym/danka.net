@@ -199,7 +199,12 @@ public sealed partial class WorkspaceRestoreTests
             Assert.Equal(fixture.PersonId, (await db.Set<PersonSearchAlias>().SingleAsync(value => value.Id == fixture.AliasId, token)).PersonId);
             Assert.Equal(fixture.PersonId, (await db.Set<DharmaNameRecord>().SingleAsync(value => value.Id == fixture.DharmaNameId, token)).PersonId);
             Assert.Equal(fixture.RuleSetId, (await db.Set<MemorialRuleItem>().SingleAsync(value => value.Id == fixture.RuleItemId, token)).RuleSetId);
-            Assert.Equal(fixture.SpaceId, (await db.Set<BurialRight>().SingleAsync(value => value.Id == fixture.BurialRightId, token)).BurialSpaceId);
+            var right = await db.Set<BurialRight>().SingleAsync(value => value.Id == fixture.BurialRightId, token);
+            Assert.Equal(fixture.SpaceId, right.BurialSpaceId);
+            Assert.Equal(EntryKind.Succession, right.EntryKind);
+            var predecessor = await db.Set<BurialRight>().SingleAsync(value => value.Id == right.PredecessorId, token);
+            Assert.Equal(CurrentRecordStatus.Historical, predecessor.Status);
+            Assert.Equal(right.KnownSince, predecessor.EndedOn);
             Assert.Equal(fixture.DeceasedId, (await db.Set<IntermentRecord>().SingleAsync(value => value.Id == fixture.IntermentId, token)).DeceasedRecordId);
 
             var document = await db.Set<MapDocument>().SingleAsync(value => value.Id == fixture.MapDocumentId, token);
@@ -302,6 +307,7 @@ public sealed partial class WorkspaceRestoreTests
         internal Guid RuleItemId { get; } = Guid.NewGuid();
         internal Guid SpaceId { get; } = Guid.NewGuid();
         internal Guid BurialRightId { get; } = Guid.NewGuid();
+        private Guid PredecessorId { get; } = Guid.NewGuid();
         internal Guid IntermentId { get; } = Guid.NewGuid();
         internal Guid MapDocumentId { get; } = Guid.NewGuid();
         internal Guid SupersededRevisionId { get; } = Guid.NewGuid();
@@ -445,6 +451,7 @@ public sealed partial class WorkspaceRestoreTests
                 var site = new BurialSite { Id = Guid.NewGuid(), NameRaw = "復旧対象墓地", Kind = BurialSiteKind.Cemetery };
                 var root = new LocationNode { Id = Guid.NewGuid(), BurialSiteId = site.Id, Kind = LocationKind.Root, NameRaw = "全体" };
                 var area = new LocationNode { Id = Guid.NewGuid(), BurialSiteId = site.Id, ParentId = root.Id, Kind = LocationKind.Area, NameRaw = "東区", SortOrder = 1 };
+                var succession = ConfirmedDate(administrator.Id, "使用開始原文");
                 var space = new BurialSpace { Id = SpaceId, BurialSiteId = site.Id, NumberingScopeNodeId = area.Id, CodeRaw = "A-01", CodeKey = "A-01",
                     Kind = BurialSpaceKind.GravePlot, UsageStatus = UsageStatus.InUse, CheckStatus = VerificationStatus.Confirmed,
                     CheckedByUserId = administrator.Id, CheckedAtUtc = DateTimeOffset.UtcNow, RestrictionStatus = RestrictionStatus.None };
@@ -482,7 +489,8 @@ public sealed partial class WorkspaceRestoreTests
                     new DharmaNameRecord { Id = DharmaNameId, PersonId = PersonId, NameRaw = "法名", SearchKey = "法名", Status = CurrentRecordStatus.Current },
                     new MemorialRuleSet { Id = RuleSetId, RuleSetCode = "default", Version = 1, NameRaw = "年忌規則", EffectiveFromTargetYear = 2020, Status = RuleSetStatus.Confirmed, LeapDayPolicy = LeapDayPolicy.February28, ConfirmedByUserId = administrator.Id, ConfirmedAtUtc = DateTimeOffset.UtcNow },
                     new MemorialRuleItem { Id = RuleItemId, RuleSetId = RuleSetId, ItemCode = "one", Label = "一周忌", YearOffset = 1 },
-                    new BurialRight { Id = BurialRightId, BurialSpaceId = SpaceId, HouseholdId = HouseholdId, HolderPersonId = PersonId, ContactPersonId = RelatedPersonId, EntryKind = EntryKind.Baseline, Status = CurrentRecordStatus.Current, KnownSince = ConfirmedDate(administrator.Id, "使用開始原文") },
+                    new BurialRight { Id = PredecessorId, BurialSpaceId = SpaceId, HolderPersonId = RelatedPersonId, Status = CurrentRecordStatus.Historical, EndedOn = succession with { } },
+                    new BurialRight { Id = BurialRightId, BurialSpaceId = SpaceId, HouseholdId = HouseholdId, HolderPersonId = PersonId, ContactPersonId = RelatedPersonId, EntryKind = EntryKind.Succession, PredecessorId = PredecessorId, Status = CurrentRecordStatus.Current, KnownSince = succession },
                     new IntermentRecord { Id = IntermentId, DeceasedRecordId = DeceasedId, BurialSpaceId = SpaceId, EntryKind = EntryKind.Baseline, Status = CurrentRecordStatus.Current, IntermentDate = ConfirmedDate(administrator.Id, "納骨原文") },
                     new GuideTemplateResource { TemplateSettingsId = template.Id, AssetId = TemplateAsset.AssetId },
                     new OperationReceipt { OperationId = ReceiptOperationId, ActorUserId = administrator.Id, OperationKind = "RestoreFixture.Seed", RequestDigest = new('A', 64), ResultReferenceJson = "{\"raw\":\"結果\"}", CommittedAtUtc = DateTimeOffset.UtcNow },

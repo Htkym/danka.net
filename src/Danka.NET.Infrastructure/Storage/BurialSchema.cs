@@ -25,6 +25,8 @@ internal static class BurialSchema
         spaces.HasIndex(value => new { value.BurialSiteId, value.NumberingScopeNodeId, value.CodeKey }).IsUnique();
         DatasetSchema.Check(spaces, "Code", "length(trim(CodeRaw)) > 0 AND length(trim(CodeKey)) > 0");
         DatasetSchema.Check(spaces, "Confirmed", "CheckStatus <> 'Confirmed' OR (CheckedByUserId IS NOT NULL AND CheckedAtUtc IS NOT NULL)");
+        var initial = version < 3 ? "EntryKind = 'Baseline'" : "EntryKind <> 'Correction'";
+        var correction = $"({initial} AND CorrectsRecordId IS NULL AND CorrectionReason IS NULL) OR (EntryKind = 'Correction' AND CorrectsRecordId IS NOT NULL AND CorrectsRecordId <> Id AND CorrectionReason IS NOT NULL AND length(trim(CorrectionReason)) > 0)";
         var rights = DatasetSchema.Row<BurialRight>(model);
         rights.HasOne<BurialSpace>().WithMany().HasForeignKey(value => value.BurialSpaceId);
         rights.HasOne<Household>().WithMany().HasForeignKey(value => value.HouseholdId);
@@ -32,14 +34,41 @@ internal static class BurialSchema
         rights.HasOne<Person>().WithMany().HasForeignKey(value => value.ContactPersonId);
         rights.HasOne<BurialRight>().WithMany().HasForeignKey(value => value.CorrectsRecordId);
         DatasetSchema.Check(rights, "Holder", "HouseholdId IS NOT NULL OR HolderPersonId IS NOT NULL");
-        DatasetSchema.Check(rights, "Correction", "(EntryKind = 'Baseline' AND CorrectsRecordId IS NULL AND CorrectionReason IS NULL) OR (EntryKind = 'Correction' AND CorrectsRecordId IS NOT NULL AND CorrectsRecordId <> Id AND CorrectionReason IS NOT NULL AND length(trim(CorrectionReason)) > 0)");
+        if (version < 3)
+        {
+            rights.Ignore(value => value.EndedOn);
+            rights.Ignore(value => value.PredecessorId);
+        }
+        else
+        {
+            rights.HasOne<BurialRight>().WithMany().HasForeignKey(value => value.PredecessorId);
+            DatasetSchema.Date(rights, value => value.EndedOn, "EndedOn");
+            DatasetSchema.Check(rights, "Predecessor", "(EntryKind IN ('Succession', 'Relinquished') AND PredecessorId IS NOT NULL AND PredecessorId <> Id) OR (EntryKind IN ('Baseline', 'Correction') AND PredecessorId IS NULL)");
+            DatasetSchema.Check(rights, "Ended", "(Status = 'Historical') = (EndedOn_Precision IS NOT NULL)");
+            DatasetSchema.Check(rights, "Return", "EntryKind <> 'Relinquished' OR Status = 'Historical'");
+        }
+        DatasetSchema.Check(rights, "Correction", correction);
         DatasetSchema.Date(rights, value => value.KnownSince, "KnownSince");
         var interments = DatasetSchema.Row<IntermentRecord>(model);
         interments.HasOne<DeceasedRecord>().WithMany().HasForeignKey(value => value.DeceasedRecordId);
         interments.HasOne<BurialSpace>().WithMany().HasForeignKey(value => value.BurialSpaceId);
         interments.HasOne<IntermentRecord>().WithMany().HasForeignKey(value => value.CorrectsRecordId);
         interments.HasIndex(value => new { value.DeceasedRecordId, value.BurialSpaceId }).IsUnique().HasFilter("Status = 'Current'");
-        DatasetSchema.Check(interments, "Correction", "(EntryKind = 'Baseline' AND CorrectsRecordId IS NULL AND CorrectionReason IS NULL) OR (EntryKind = 'Correction' AND CorrectsRecordId IS NOT NULL AND CorrectsRecordId <> Id AND CorrectionReason IS NOT NULL AND length(trim(CorrectionReason)) > 0)");
+        if (version < 3)
+        {
+            interments.Ignore(value => value.EndedOn);
+            interments.Ignore(value => value.PredecessorId);
+            interments.Ignore(value => value.IntermentKind);
+        }
+        else
+        {
+            interments.HasOne<IntermentRecord>().WithMany().HasForeignKey(value => value.PredecessorId);
+            DatasetSchema.Date(interments, value => value.EndedOn, "EndedOn");
+            DatasetSchema.Check(interments, "Predecessor", "(EntryKind IN ('Split', 'Reburial') AND PredecessorId IS NOT NULL AND PredecessorId <> Id) OR (EntryKind IN ('Baseline', 'Correction') AND PredecessorId IS NULL)");
+            DatasetSchema.Check(interments, "Ended", "(Status = 'Historical') = (EndedOn_Precision IS NOT NULL)");
+            DatasetSchema.Check(interments, "Split", "EntryKind <> 'Split' OR IntermentKind = 'Split'");
+        }
+        DatasetSchema.Check(interments, "Correction", correction);
         DatasetSchema.Date(interments, value => value.IntermentDate, "IntermentDate");
     }
 }

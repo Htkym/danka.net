@@ -76,8 +76,8 @@ public sealed partial class BurialService
             if ((await repository.FindLocationAsync(data.NumberingScopeNodeId, token).ConfigureAwait(false)) is not { } location || location.BurialSiteId != data.BurialSiteId) throw Invalid();
             if (row is not null && (row.BurialSiteId != data.BurialSiteId || row.NumberingScopeNodeId != data.NumberingScopeNodeId))
                 throw new UseCaseException("SPACE_MOVE_UNSUPPORTED", "区画の施設・番号範囲は変更できません。");
-            if (data.UsageStatus == UsageStatus.Vacant && await repository.HasOccupantsAsync(input.SpaceId, token).ConfigureAwait(false))
-                throw new UseCaseException("SPACE_OCCUPIED", "現在使用者または納骨記録がある区画を空きにはできません。");
+            if (data.UsageStatus is UsageStatus.Vacant or UsageStatus.UnderMaintenance && await repository.HasOccupantsAsync(input.SpaceId, token).ConfigureAwait(false))
+                throw new UseCaseException("SPACE_OCCUPIED", "現在使用者または納骨記録がある区画を空きや整備中にはできません。");
             var before = row is null ? null : ToInput(row);
             if (row is null) { row = new BurialSpace { Id = input.SpaceId }; repository.Add(row); } else repository.Update(row);
             row.BurialSiteId = data.BurialSiteId; row.NumberingScopeNodeId = data.NumberingScopeNodeId;

@@ -1,0 +1,151 @@
+const RETURN_OCCUPIED: Bool;
+const CLOSE_ON_SPLIT: Bool;
+const EDITOR_CORRECTION: Bool;
+const VOID_ON_SUCCESSION: Bool;
+
+struct State {
+    initial_right: Bool,
+    historical_right: Bool,
+    successor: Bool,
+    returned: Bool,
+    primary: Bool,
+    fragment: Bool,
+    moved: Bool,
+    corrected: Bool,
+    unauthorized: Bool,
+}
+
+impl State {
+    action start() -> State {
+        Self {
+            initial_right: true,
+            historical_right: false,
+            successor: false,
+            returned: false,
+            primary: true,
+            fragment: false,
+            moved: false,
+            corrected: false,
+            unauthorized: false,
+        }
+    }
+
+    action succeed(self) -> State {
+        require self.initial_right;
+        Self {
+            ..self,
+            initial_right: false,
+            historical_right: !VOID_ON_SUCCESSION,
+            successor: true,
+        }
+    }
+
+    action split(self) -> State {
+        require self.primary && !self.fragment;
+        Self {
+            ..self,
+            primary: !CLOSE_ON_SPLIT,
+            fragment: true,
+        }
+    }
+
+    action rebury(self) -> State {
+        require self.primary;
+        Self {
+            ..self,
+            primary: false,
+            moved: true,
+        }
+    }
+
+    action correct(self, administrator: Bool) -> State {
+        require self.primary && !self.corrected;
+        require administrator || EDITOR_CORRECTION;
+        Self {
+            ..self,
+            corrected: true,
+            unauthorized: !administrator,
+        }
+    }
+
+    action relinquish(self) -> State {
+        require !self.returned;
+        require !self.primary || RETURN_OCCUPIED;
+        Self {
+            ..self,
+            initial_right: false,
+            historical_right: true,
+            successor: false,
+            returned: true,
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            self.succeed(),
+            self.split(),
+            self.rebury(),
+            self.correct(true),
+            self.correct(false),
+            self.relinquish(),
+        }
+    }
+
+    fn rights(self) -> Bool {
+        self.initial_right != self.historical_right
+        && !(self.initial_right && self.successor)
+        && self.returned == (!self.initial_right && !self.successor)
+        && !(self.returned && self.primary)
+    }
+
+    fn location(self) -> Bool {
+        self.primary != self.moved
+    }
+
+    fn correction(self) -> Bool {
+        !self.unauthorized
+    }
+
+    fn done(self) -> Bool {
+        self.returned
+    }
+}
+
+model fixed {
+    const RETURN_OCCUPIED = false;
+    const CLOSE_ON_SPLIT = false;
+    const EDITOR_CORRECTION = false;
+    const VOID_ON_SUCCESSION = false;
+    init = State::start;
+    next = State::next;
+    terminal = State::done;
+    invariants = [
+        State::rights,
+        State::location,
+        State::correction,
+    ];
+}
+
+model bug_return_occupied {
+    ..fixed;
+    const RETURN_OCCUPIED = true;
+    expect = invariant(State::rights);
+}
+
+model bug_split_closes_source {
+    ..fixed;
+    const CLOSE_ON_SPLIT = true;
+    expect = invariant(State::location);
+}
+
+model bug_editor_correction {
+    ..fixed;
+    const EDITOR_CORRECTION = true;
+    expect = invariant(State::correction);
+}
+
+model bug_void_predecessor {
+    ..fixed;
+    const VOID_ON_SUCCESSION = true;
+    expect = invariant(State::rights);
+}

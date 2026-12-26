@@ -62,8 +62,8 @@ public sealed partial class BurialService
 
     private static async ValueTask<BurialSpaceDetails> DetailsAsync(IBurialRepository repository, BurialSpace row, CancellationToken token) =>
         new(row.Id, row.Revision, ToInput(row), row.CheckedByUserId, row.CheckedAtUtc, row.IsDeleted,
-            (await repository.RightsAsync(row.Id, token).ConfigureAwait(false)).Select(right => new BurialRightDetails(right.Id, right.Revision, ToInput(right), right.EntryKind, right.Status, right.CorrectsRecordId, right.CorrectionReason)).ToArray(),
-            (await repository.IntermentsAsync(row.Id, token).ConfigureAwait(false)).Select(record => new IntermentDetails(record.Id, record.Revision, ToInput(record), record.EntryKind, record.Status, record.CorrectsRecordId, record.CorrectionReason)).ToArray());
+            (await repository.RightsAsync(row.Id, token).ConfigureAwait(false)).Select(right => new BurialRightDetails(right.Id, right.Revision, ToInput(right), right.EntryKind, right.Status, right.CorrectsRecordId, right.CorrectionReason, right.PredecessorId, right.EndedOn)).ToArray(),
+            (await repository.IntermentsAsync(row.Id, token).ConfigureAwait(false)).Select(record => new IntermentDetails(record.Id, record.Revision, ToInput(record), record.EntryKind, record.Status, record.CorrectsRecordId, record.CorrectionReason, record.PredecessorId, record.EndedOn, record.IntermentKind)).ToArray());
     private static BurialSpaceInput ToInput(BurialSpace row) => new(row.BurialSiteId, row.NumberingScopeNodeId, row.CodeRaw, row.Kind, row.UsageStatus, row.CheckStatus, row.CheckReasonRaw, row.RestrictionStatus, row.RestrictionNoteRaw, row.NoteRaw);
     private static BurialRightInput ToInput(BurialRight row) => new(row.BurialSpaceId, row.HouseholdId, row.HolderPersonId, row.ContactPersonId, row.ContactNoteRaw, row.KnownSince);
     private static IntermentInput ToInput(IntermentRecord row) => new(row.DeceasedRecordId, row.BurialSpaceId, row.IntermentDate, row.NoteRaw);

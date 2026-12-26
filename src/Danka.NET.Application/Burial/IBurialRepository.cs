@@ -13,8 +13,9 @@ public interface IBurialRepository
     ValueTask<IReadOnlyList<BurialSpace>> SpacesAsync(Guid? siteId, Guid? locationId, string key, bool deleted, int skip, int take, CancellationToken token, Guid? householdId = null);
     ValueTask<IReadOnlyList<BurialRight>> RightsAsync(Guid spaceId, CancellationToken token);
     ValueTask<IReadOnlyList<IntermentRecord>> IntermentsAsync(Guid spaceId, CancellationToken token);
-    ValueTask<bool> HasCurrentIntermentAsync(Guid deceasedId, Guid? exceptId, CancellationToken token);
-    ValueTask<bool> HasOccupantsAsync(Guid spaceId, CancellationToken token);
+    ValueTask<IReadOnlyList<IntermentHistoryItem>> HistoryAsync(Guid deceasedId, CancellationToken token);
+    ValueTask<bool> HasCurrentIntermentAsync(Guid deceasedId, Guid? exceptId, CancellationToken token, Guid? spaceId = null);
+    ValueTask<bool> HasOccupantsAsync(Guid spaceId, CancellationToken token, Guid? exceptRightId = null);
     ValueTask<bool> HasMapLinksAsync(Guid spaceId, CancellationToken token);
     void Add(BurialSite value);
     void Add(LocationNode value);

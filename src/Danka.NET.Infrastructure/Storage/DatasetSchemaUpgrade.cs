@@ -97,6 +97,7 @@ internal static class DatasetSchemaUpgrade
             if (table is nameof(Household) or nameof(Person)) fields["PhoneKey"] = "''";
             if (table == nameof(PersonSearchAlias)) fields["IdentityKey"] = "SearchKey";
             if (table == nameof(BurialSpace)) fields["CodeSearchKey"] = "CodeKey";
+            if (table == nameof(IntermentRecord)) fields["IntermentKind"] = "'Main'";
         }
         var names = string.Join(", ", fields.Keys.Select(value => $"\"{value}\""));
         var values = string.Join(", ", fields.Values);

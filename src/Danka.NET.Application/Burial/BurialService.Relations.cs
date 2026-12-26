@@ -20,10 +20,7 @@ public sealed partial class BurialService
             CheckRevision(input.RecordId, 0, await repository.FindRightAsync(input.RecordId, token).ConfigureAwait(false));
             var value = input.Input;
             await RequireUsableSpaceAsync(repository, value.BurialSpaceId, token).ConfigureAwait(false);
-            if (value.HouseholdId is null && value.HolderPersonId is null) throw Invalid();
-            if (value.HouseholdId is { } household && (await operation.Transaction.Households.FindAsync(household, token).ConfigureAwait(false)) is not { IsDeleted: false }) throw Invalid();
-            foreach (var person in new[] { value.HolderPersonId, value.ContactPersonId }.OfType<Guid>())
-                if ((await operation.Transaction.People.FindPersonAsync(person, token).ConfigureAwait(false)) is not { IsDeleted: false }) throw Invalid();
+            await RequireHolderAsync(operation.Transaction, value, token).ConfigureAwait(false);
             BurialRight? prior = null;
             if (input.CorrectsRecordId is { } previousId)
             {
@@ -56,7 +53,7 @@ public sealed partial class BurialService
             var repository = operation.Transaction.Burials;
             CheckRevision(input.RecordId, 0, await repository.FindIntermentAsync(input.RecordId, token).ConfigureAwait(false));
             var value = input.Input;
-            await RequireUsableSpaceAsync(repository, value.BurialSpaceId, token).ConfigureAwait(false);
+            var space = await RequireUsableSpaceAsync(repository, value.BurialSpaceId, token).ConfigureAwait(false);
             if ((await operation.Transaction.People.FindDeceasedAsync(value.DeceasedRecordId, token).ConfigureAwait(false)) is not { IsDeleted: false }) throw Invalid();
             IntermentRecord? prior = null;
             if (input.CorrectsRecordId is { } previousId)
@@ -65,8 +62,12 @@ public sealed partial class BurialService
                 if (prior is null || prior.Id == input.RecordId || prior.Status != CurrentRecordStatus.Current || input.ExpectedCorrectedRevision < 1 || prior.Revision != input.ExpectedCorrectedRevision) throw Conflict();
             }
             else if (input.ExpectedCorrectedRevision != 0) throw Invalid();
-            if (await repository.HasCurrentIntermentAsync(value.DeceasedRecordId, prior?.Id, token).ConfigureAwait(false))
-                throw new UseCaseException("INTERMENT_ALREADY_EXISTS", "現在の納骨記録があります。誤記は既存記録の訂正で扱ってください。分骨・移動の登録は対象外です。");
+            if (prior is not null && prior.DeceasedRecordId != value.DeceasedRecordId &&
+                (prior.EntryKind != EntryKind.Baseline || (await repository.HistoryAsync(prior.DeceasedRecordId, token).ConfigureAwait(false)).Any(item => item.PredecessorId == prior.Id)))
+                throw Invalid();
+            if (await repository.HasCurrentIntermentAsync(value.DeceasedRecordId, prior?.Id, token,
+                prior?.DeceasedRecordId == value.DeceasedRecordId ? value.BurialSpaceId : null).ConfigureAwait(false))
+                throw new UseCaseException("INTERMENT_ALREADY_EXISTS", "現在の納骨記録があります。分骨・改葬は移動元の記録から登録してください。");
             if (prior is not null)
             {
                 operation.Audit(nameof(IntermentRecord), prior.Id, "VoidForCorrection", input.Reason, new { before = prior.Status, after = CurrentRecordStatus.Voided, replacementId = input.RecordId });
@@ -75,6 +76,7 @@ public sealed partial class BurialService
             var row = new IntermentRecord
             {
                 Id = input.RecordId, DeceasedRecordId = value.DeceasedRecordId, BurialSpaceId = value.BurialSpaceId,
+                IntermentKind = KindFor(space, prior),
                 IntermentDate = LedgerValidation.Date(value.IntermentDate, prior?.IntermentDate, operation), NoteRaw = value.NoteRaw,
                 EntryKind = prior is null ? EntryKind.Baseline : EntryKind.Correction, Status = CurrentRecordStatus.Current,
                 CorrectsRecordId = prior?.Id, CorrectionReason = prior is null ? null : input.Reason
@@ -110,11 +112,21 @@ public sealed partial class BurialService
         }, cancellationToken);
     }
 
-    private static async ValueTask RequireUsableSpaceAsync(IBurialRepository repository, Guid id, CancellationToken token)
+    private static async ValueTask RequireHolderAsync(IWorkspaceTransaction transaction, BurialRightInput value, CancellationToken token)
+    {
+        if (value.HouseholdId is null && value.HolderPersonId is null) throw Invalid();
+        if (value.HouseholdId is { } household && (await transaction.Households.FindAsync(household, token).ConfigureAwait(false)) is not { IsDeleted: false }) throw Invalid();
+        foreach (var person in new[] { value.HolderPersonId, value.ContactPersonId }.OfType<Guid>())
+            if ((await transaction.People.FindPersonAsync(person, token).ConfigureAwait(false)) is not { IsDeleted: false }) throw Invalid();
+    }
+
+    private static async ValueTask<BurialSpace> RequireUsableSpaceAsync(IBurialRepository repository, Guid id, CancellationToken token)
     {
         var space = await repository.FindSpaceAsync(id, token).ConfigureAwait(false);
         if (space is null || space.IsDeleted) throw Invalid();
+        if (space.UsageStatus == UsageStatus.UnderMaintenance) throw UnderMaintenance();
         if (space.UsageStatus == UsageStatus.Vacant)
             throw new UseCaseException("SPACE_VACANT", "空きと記録されている区画です。使用状況を確認して訂正してから登録してください。");
+        return space;
     }
 }

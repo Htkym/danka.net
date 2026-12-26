@@ -78,6 +78,8 @@ internal static class PortableTableCodec
         columns["PersonSearchAlias"].Add("IdentityKey");
         columns["BurialSpace"].Add("CodeSearchKey");
         columns["MaintenanceRun"].Add("VerificationJson");
+        WithDate(columns["BurialRight"], "EndedOn").Add("PredecessorId");
+        WithDate(columns["IntermentRecord"], "EndedOn").UnionWith(["PredecessorId", "IntermentKind"]);
         return columns;
     }
 

@@ -32,6 +32,14 @@ public sealed partial class WorkspaceRestoreTests
                 Assert.Equal(RestoreFixture.HouseholdName, db.Set<Household>().Single().DisplayNameRaw);
                 Assert.Contains(db.Set<Person>(), p => p.NoteRaw == RestoreFixture.PersonNote);
                 Assert.NotEmpty(db.Set<MapShape>());
+                var right = db.Set<BurialRight>().Single();
+                Assert.Null(right.EndedOn);
+                Assert.Null(right.PredecessorId);
+                var burial = db.Set<IntermentRecord>().Single();
+                Assert.Equal(IntermentKind.Main, burial.IntermentKind);
+                Assert.Null(burial.PredecessorId);
+                Assert.Null(burial.EndedOn);
+                Assert.Equal("納骨原文", burial.IntermentDate?.RawText);
             }
             var pointer = await File.ReadAllBytesAsync(Path.Combine(target, "workspace.json"));
             var bytes = await File.ReadAllBytesAsync(archive);

@@ -120,6 +120,28 @@ public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
         throw Expired();
     }
 
+    internal void CommitPasswordChange(SessionLease lease, UserAccess? actor, long newVersion, Action commit)
+    {
+        Commit(lease, Permission.Read, actor, () =>
+        {
+            if (newVersion != checked(lease.User.SecurityVersion + 1)) throw Expired();
+            var updated = lease.User with { SecurityVersion = newVersion };
+            commit();
+            user = updated;
+            return true;
+        });
+        NotifyChanged();
+    }
+
+    public TimeSpan? TimeUntilLock
+    {
+        get
+        {
+            ExpireIfIdle();
+            lock (gate) return user is null ? null : idleTimeout - clock.GetElapsedTime(lastActivity);
+        }
+    }
+
     public void RecordActivity()
     {
         ExpireIfIdle();

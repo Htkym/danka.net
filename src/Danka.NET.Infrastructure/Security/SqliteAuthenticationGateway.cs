@@ -45,8 +45,7 @@ public sealed class SqliteAuthenticationGateway : IAuthenticationGateway, IDispo
             cancellationToken.ThrowIfCancellationRequested();
             if (verified == PasswordVerificationResult.Failed)
             {
-                user.FailedAttemptCount = user.LockoutUntilUtc is not null ? 1 : checked(user.FailedAttemptCount + 1);
-                user.LockoutUntilUtc = user.FailedAttemptCount >= 5 ? now.AddMinutes(5) : null;
+                user.RecordFailedAttempt(now);
             }
             else
             {

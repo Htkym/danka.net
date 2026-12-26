@@ -64,7 +64,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
         return SplitView(content: content).IsEnabled(!working) with { IsPaneOpen = false };
     }
 
-    private SessionGuard UseProtectedQuery() => UseMemo(() => new SessionGuard(Runtime.Session, owner, lifetime.Token));
+    private SessionGuard UseProtectedQuery() => UseMemo(() => new SessionGuard(Runtime.Session, owner, lifetime.Token), owner);
     private PendingOperation UseIdempotentMutation()
     {
         var pending = UseRef<PendingOperation?>();

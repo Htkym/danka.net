@@ -6,7 +6,7 @@ using Danka.NET.Domain.Records;
 
 namespace Danka.NET.Application.Security;
 
-public sealed class AdminSecurityService(IWorkspaceTransactionFactory transactions, AuthenticationSession session,
+public sealed partial class AdminSecurityService(IWorkspaceTransactionFactory transactions, AuthenticationSession session,
     IPasswordCredentials passwords, TimeProvider? timeProvider = null)
 {
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
@@ -132,7 +132,7 @@ public sealed class AdminSecurityService(IWorkspaceTransactionFactory transactio
     }
 
     private static AppUserDetails Details(AppUser user) =>
-        new(user.Id, user.Revision, user.LoginName, user.DisplayNameRaw, user.Role, user.Status, user.SecurityVersion);
+        new(user.Id, user.Revision, user.LoginName, user.DisplayNameRaw, user.Role, user.Status, user.SecurityVersion, user.LockoutUntilUtc);
 
     private static UseCaseException InvalidReceipt() => new("DATASET_INVALID", "保存済みの操作結果を確認できません。");
 }

@@ -9,7 +9,7 @@ internal sealed class SqliteAdminRepository(DankaDbContext db) : IAdminRepositor
     public async ValueTask<IReadOnlyList<AppUserDetails>> ListUsersAsync(CancellationToken cancellationToken) =>
         await db.Set<AppUser>().AsNoTracking().OrderBy(value => value.NormalizedLoginName)
             .Select(value => new AppUserDetails(value.Id, value.Revision, value.LoginName, value.DisplayNameRaw,
-                value.Role, value.Status, value.SecurityVersion))
+                value.Role, value.Status, value.SecurityVersion, value.LockoutUntilUtc))
             .ToArrayAsync(cancellationToken).ConfigureAwait(false);
 
     public ValueTask<AppUser?> FindUserAsync(Guid id, CancellationToken cancellationToken) =>

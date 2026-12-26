@@ -130,6 +130,10 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
             case Member p when deleting:
                 await Send(Permission.DeleteOrRestore, (b, t) => b.SendAsync(new SetPersonDeleted(operation, p.Id, p.Revision, !p.Deleted, why!), t), ct);
                 break;
+            case Family { RegisterTogether: true } h:
+                var bundle = new RegisterHouseholdBundle(operation, h.Id, h.Value.Input, h.Initial[0], h.Initial.Skip(1).ToArray());
+                await Send(Permission.EditLedger, (b, t) => b.SendAsync(bundle, t), ct);
+                break;
             case Family h:
                 await Send(Permission.EditLedger, (b, t) => b.SendAsync(new SaveHousehold(operation, h.Id, h.Revision, h.Value.Input, why), t), ct);
                 break;

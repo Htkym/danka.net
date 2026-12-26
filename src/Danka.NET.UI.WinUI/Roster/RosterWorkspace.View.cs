@@ -20,7 +20,7 @@ internal sealed partial class RosterWorkspace
         var member = filter.People;
         var toolbar = Toolbar(
             Switcher("RosterView", ["世帯ツリー", "全人物"], member ? 1 : 0,
-                i => Navigate(async ct => { await ReadListAsync(new(People: i == 1), ct); Select(null); })),
+                i => Navigate(async ct => { await ReadListAsync(filter with { People = i == 1 }, ct); Select(null); })),
             Search("RosterSearch", filter.Text, text => FilterBy(filter with { Text = text }), member ? "氏名・読み・別名" : "世帯名・読み"),
             !member ? Lookup("DistrictFilter", "地区", LookupKind.District, filter.District,
                 id => FilterBy(filter with { District = id }), true).Width(132) : null,

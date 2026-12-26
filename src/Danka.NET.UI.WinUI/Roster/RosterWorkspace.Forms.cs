@@ -19,6 +19,7 @@ internal sealed partial class RosterWorkspace
         return VStack(12,
             Field("HouseholdName", "世帯名（必須）", input.DisplayNameRaw, x => Update(i => i with { DisplayNameRaw = x }), editable),
             Field("HouseholdReading", "読み", input.ReadingRaw, x => Update(i => i with { ReadingRaw = Optional(x) }), editable),
+            draft.Revision == 0 ? InitialFamily(draft, editable) : null,
             related is not null ? VStack(8, Label("家族と関連記録", 16, true),
                 members.Count > 0 ? Choice("Representative", "代表者", options, selected,
                     p => p?.NameRaw ?? "未指定", p => Update(i => i with { RepresentativePersonId = p?.Id }), editable) : null,
@@ -34,6 +35,34 @@ internal sealed partial class RosterWorkspace
             Field("HouseholdAddress", "住所", input.AddressRaw, x => Update(i => i with { AddressRaw = Optional(x) }), editable),
             Field("HouseholdNote", "備考", input.NoteRaw, x => Update(i => i with { NoteRaw = Optional(x) }), editable),
             draft.Value.DeleteReason is { } why ? Label($"削除理由　{why}") : null);
+    }
+
+    private Element InitialFamily(Family draft, bool editable)
+    {
+        Element Row(InitialFamilyMember member, int index)
+        {
+            var key = $"InitialMember{index}";
+            void Update(Func<InitialFamilyMember, InitialFamilyMember> change) =>
+                Edit(draft, family => family with { Initial = family.Initial.Select((row, i) => i == index ? change(row) : row).ToArray() });
+            return VStack(6,
+                Toolbar(Label(index == 0 ? "代表者" : $"家族 {index}", 15, true),
+                    index > 0 && editable ? Btn(key + "Remove", "行を削除", () => Edit(draft, family => family with
+                    {
+                        Initial = family.Initial.Where((_, i) => i != index).ToArray()
+                    })).SubtleButton() : null),
+                Field(key + "Name", index == 0 && draft.Initial.Count == 1 ? "氏名" : "氏名（必須）", member.Person.NameRaw,
+                    text => Update(row => row with { Person = row.Person with { NameRaw = text } }), editable),
+                Field(key + "Reading", "読み", member.Person.ReadingRaw,
+                    text => Update(row => row with { Person = row.Person with { ReadingRaw = Optional(text) } }), editable),
+                Field(key + "Relation", "続柄", member.RelationshipRaw,
+                    text => Update(row => row with { RelationshipRaw = Optional(text) }), editable)).WithKey(key);
+        }
+
+        return VStack(8, VStack(10, draft.Initial.Select(Row).ToArray()),
+            editable ? Btn("AddInitialMember", "家族の行を追加", () => Edit(draft, family => family with
+            {
+                Initial = (InitialFamilyMember[])[.. family.Initial, Family.Blank]
+            })) : null);
     }
 
     private Element PersonForm(Member draft, bool editable)
@@ -82,8 +111,29 @@ internal sealed partial class RosterWorkspace
         return VStack(4, Toolbar(
             Btn(key, names.GetValueOrDefault(link.HouseholdId, "登録済みの世帯"), () => Navigate(ct => FamilyByIdAsync(link.HouseholdId, ct))).SubtleButton(),
             canRemove ? Btn(key + "Remove", "関係を解除", () => Update(null)) : null),
+            editable ? Btn(key + "CopyContact", "世帯の住所・電話番号を転記",
+                () => Run(ct => CopyContactAsync(draft, link.HouseholdId, ct))) : null,
             Field(key + "Relationship", "続柄", link.RelationshipRaw, x => Update(item => item with { RelationshipRaw = Optional(x) }), editable),
             Field(key + "Note", "関係の備考", link.NoteRaw, x => Update(item => item with { NoteRaw = Optional(x) }), editable));
+    }
+
+    private async Task CopyContactAsync(Member draft, Guid id, CancellationToken ct)
+    {
+        var source = await Send(Permission.Read, (b, t) => b.SendAsync(new GetHousehold(id), t), ct) ?? throw Missing();
+        var input = draft.Value.Input;
+        var updated = input with
+        {
+            AddressRaw = source.Input.AddressRaw ?? input.AddressRaw,
+            PostalCodeRaw = source.Input.PostalCodeRaw ?? input.PostalCodeRaw,
+            PhoneRaw = source.Input.PhoneRaw ?? input.PhoneRaw
+        };
+        if (updated == input) { Status = "転記できる新しい連絡先はありません。"; return; }
+        if ((input.AddressRaw != null && input.AddressRaw != updated.AddressRaw ||
+             input.PostalCodeRaw != null && input.PostalCodeRaw != updated.PostalCodeRaw ||
+             input.PhoneRaw != null && input.PhoneRaw != updated.PhoneRaw) &&
+            !await Runtime.Interaction.ConfirmAsync("入力した連絡先を上書きしますか。", source.Input.DisplayNameRaw, ct)) return;
+        EnsureActive(ct);
+        if (current == draft) current = draft with { Value = draft.Value with { Input = updated } };
     }
 
     private Element AliasForm(Member draft, SearchAliasInput alias, bool editable)

@@ -4,7 +4,12 @@ namespace Danka.NET.UI.WinUI;
 
 internal abstract record RosterDraft(Guid Id, long Revision, bool Deleted)
 {
-    public sealed record Family(HouseholdDetails Value) : RosterDraft(Value.Id, Value.Revision, Value.IsDeleted);
+    public sealed record Family(HouseholdDetails Value) : RosterDraft(Value.Id, Value.Revision, Value.IsDeleted)
+    {
+        public static InitialFamilyMember Blank { get; } = new(new(""));
+        public IReadOnlyList<InitialFamilyMember> Initial { get; init; } = Value.Revision == 0 ? (InitialFamilyMember[])[Blank] : [];
+        public bool RegisterTogether => Initial.Count > 1 || Initial.Count == 1 && Initial[0] != Blank;
+    }
     public sealed record Member(PersonDetails Value, DateInput Birth) : RosterDraft(Value.Id, Value.Revision, Value.IsDeleted)
     {
         public Member(PersonDetails value) : this(value, DateInput.From(value.Input.BirthDate)) { }
@@ -18,7 +23,7 @@ internal abstract record RosterDraft(Guid Id, long Revision, bool Deleted)
     {
         (Member a, Member b) => a.Value.Input != b.Value.Input || a.Birth != b.Birth ||
             !a.Value.Aliases.SequenceEqual(b.Value.Aliases) || !a.Value.Households.SequenceEqual(b.Value.Households),
-        (Family a, Family b) => a.Value.Input != b.Value.Input,
+        (Family a, Family b) => a.Value.Input != b.Value.Input || !a.Initial.SequenceEqual(b.Initial),
         _ => true
     };
 }

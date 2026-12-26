@@ -10,6 +10,43 @@ public sealed class HouseholdServiceTests : IDisposable
     private readonly WorkspaceFixture fixture = new();
     private HouseholdService Service => new(fixture.Transactions, fixture.Session, fixture.Clock);
 
+    [Fact, Trait("Acceptance", "T-LED-01")]
+    public async Task OneSaveRegistersTheWholeFamilyOnceWithTheFirstMemberAsRepresentative()
+    {
+        await fixture.SignInAsync("editor");
+        var command = new RegisterHouseholdBundle(Guid.NewGuid(), Guid.NewGuid(), new("架空家"),
+            new(new("架空　花子", "かくうはなこ"), "本人"), [new(new("架空　太郎"), "子")]);
+        var result = await Service.RegisterAsync(command);
+        Assert.Equal(result, await Service.RegisterAsync(command));
+        using var db = fixture.Database.OpenContext();
+        var household = Assert.Single(db.Set<Household>());
+        Assert.Equal(command.HouseholdId, household.Id);
+        var members = db.Set<PersonHouseholdLink>().Join(db.Set<Person>(), l => l.PersonId, p => p.Id,
+            (l, p) => new { l.HouseholdId, l.RelationshipRaw, p.Id, p.NameRaw, p.ReadingRaw }).ToArray();
+        Assert.Equal(2, members.Length);
+        Assert.All(members, row => Assert.Equal(household.Id, row.HouseholdId));
+        var representative = Assert.Single(members, row => row.Id == household.RepresentativePersonId);
+        Assert.Equal(("架空　花子", "かくうはなこ", "本人"), (representative.NameRaw, representative.ReadingRaw, representative.RelationshipRaw));
+        Assert.Contains(members, row => row.NameRaw == "架空　太郎" && row.RelationshipRaw == "子");
+        Assert.Single(db.Set<OperationReceipt>());
+        Assert.Equal(5, db.Set<AuditEvent>().Count());
+        Assert.Equal(1, db.Set<DatasetMetadata>().Single().ContentChangeSequence);
+    }
+
+    [Fact]
+    public async Task InvalidFamilyMemberDoesNotLeaveAnEmptyHouseholdOrConsumeTheOperation()
+    {
+        await fixture.SignInAsync("editor");
+        var command = new RegisterHouseholdBundle(Guid.NewGuid(), Guid.NewGuid(), new("架空家"),
+            new(new("架空　甲")), [new(new("　"))]);
+        await Assert.ThrowsAsync<UseCaseException>(() => Service.RegisterAsync(command).AsTask());
+        using var db = fixture.Database.OpenContext();
+        Assert.Empty(db.Set<Household>());
+        Assert.Empty(db.Set<Person>());
+        Assert.Empty(db.Set<OperationReceipt>());
+        await Service.RegisterAsync(command with { Family = [] });
+    }
+
     [Fact, Trait("Acceptance", "T-LED-01"), Trait("Acceptance", "T-LED-03"), Trait("Acceptance", "T-ARC-03")]
     public async Task SaveSearchAndUpdatePreserveRawUnicodeAndRejectStaleRevisions()
     {

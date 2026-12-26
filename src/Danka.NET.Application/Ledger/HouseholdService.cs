@@ -22,6 +22,24 @@ public sealed class HouseholdService
         return executor.ExecuteAsync(request.OperationId, "Household.Save.v1", Permission.EditLedger, request, SaveCoreAsync, cancellationToken);
     }
 
+    public ValueTask<HouseholdSaveResult> RegisterAsync(RegisterHouseholdBundle request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Input is not { RepresentativePersonId: null } || request.Family is null)
+            throw new UseCaseException("VALIDATION_FAILED", "新規世帯と代表者を確認してください。");
+        ValidateInput(request.Input);
+        request = request with { Family = request.Family.ToArray() };
+        foreach (var member in request.Family.Prepend(request.Representative))
+        {
+            if (member?.Person is null) throw new UseCaseException("VALIDATION_FAILED", "家族の情報を確認してください。");
+            PersonService.ValidateInput(member.Person);
+            InputValidation.Text(member.RelationshipRaw, "続柄", 512);
+        }
+        return executor.ExecuteAsync(request.OperationId, "Household.RegisterBundle.v1", Permission.EditLedger, request,
+            (operation, bundle, token) => SaveCoreAsync(operation, new(bundle.OperationId, bundle.HouseholdId, 0, bundle.Input), token, bundle),
+            cancellationToken);
+    }
+
     public ValueTask<HouseholdSaveResult> SetDeletedAsync(SetHouseholdDeleted request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -55,7 +73,11 @@ public sealed class HouseholdService
             transaction.Households.SearchAsync(key, districtId, categoryId, deleted, skip, take, token), cancellationToken);
     }
 
-    private static async ValueTask<HouseholdSaveResult> SaveCoreAsync(WorkspaceOperation operation, SaveHousehold request, CancellationToken token)
+    private static ValueTask<HouseholdSaveResult> SaveCoreAsync(WorkspaceOperation operation, SaveHousehold request, CancellationToken token) =>
+        SaveCoreAsync(operation, request, token, null);
+
+    private static async ValueTask<HouseholdSaveResult> SaveCoreAsync(WorkspaceOperation operation, SaveHousehold request,
+        CancellationToken token, RegisterHouseholdBundle? bundle)
     {
         if (request.HouseholdId == Guid.Empty || request.ExpectedRevision < 0 || request.Input is null)
             throw new UseCaseException("VALIDATION_FAILED", "世帯の保存内容を確認してください。");
@@ -71,6 +93,20 @@ public sealed class HouseholdService
             throw new UseCaseException("SUCCESSOR_INVALID", "代表者には存命の人物を指定してください。");
         var entity = existing ?? new Household { Id = request.HouseholdId };
         var input = request.Input;
+        if (bundle is not null)
+        {
+            foreach (var member in bundle.Family.Prepend(bundle.Representative))
+            {
+                var person = PersonService.Store(operation, Guid.NewGuid(), member.Person);
+                var link = new PersonHouseholdLink
+                {
+                    Id = Guid.NewGuid(), HouseholdId = entity.Id, PersonId = person.Id, RelationshipRaw = member.RelationshipRaw
+                };
+                repository.AddPersonLink(link);
+                operation.Audit(nameof(PersonHouseholdLink), link.Id, "Create", null, new { link.PersonId, link.HouseholdId, link.RelationshipRaw });
+                input = input.RepresentativePersonId is null ? input with { RepresentativePersonId = person.Id } : input;
+            }
+        }
         entity.DisplayNameRaw = input.DisplayNameRaw; entity.ReadingRaw = input.ReadingRaw;
         entity.PostalCodeRaw = input.PostalCodeRaw; entity.AddressRaw = input.AddressRaw; entity.PhoneRaw = input.PhoneRaw;
         entity.DistrictId = input.DistrictId; entity.CategoryId = input.CategoryId;
@@ -78,7 +114,7 @@ public sealed class HouseholdService
         entity.SearchKey = SearchText.Normalize(input.DisplayNameRaw) + "\n" + SearchText.Normalize(input.ReadingRaw);
         if (existing is null) repository.Add(entity);
         else repository.Update(entity);
-        if (input.RepresentativePersonId is { } personId)
+        if (bundle is null && input.RepresentativePersonId is { } personId)
             await EnsureRepresentativeLinkAsync(operation, entity.Id, personId, request.Reason, token).ConfigureAwait(false);
         operation.Audit(nameof(Household), entity.Id, existing is null ? "Create" : "Update", request.Reason,
             new { before = before?.Input, after = input });

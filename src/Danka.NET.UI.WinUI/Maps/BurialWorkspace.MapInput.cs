@@ -29,14 +29,18 @@ internal sealed partial class BurialWorkspace
 
     private Element MapSurface()
     {
-        var redraw = (mapSource, mapContent, mapHistory.Current, mapSelection, mapCamera, mapLayer, mapGuide, mapTab == 3, MapEditable, ContrastScheme);
-        var canvas = Win2DCanvas(onDraw: DrawMap, onCreateResources: CreateMapResourcesAsync, redrawKey: redraw)
+        var animation = Win2DAnimatedCanvas(static (_, _) => { }, DrawMap) with { OnCreateResources = CreateMapResourcesAsync };
+        var canvas = animation.TargetFps(60)
             .WithKey($"map-{mapSource?.Version.Id:N}-{mapContent.InternalBackground?.AssetId:N}-{mapContent.VisitorBackground?.AssetId:N}")
-            .Set(control => _ = LoadMapLayerAsync(control))
+            .Set(control =>
+            {
+                _ = LoadMapLayerAsync(control);
+                InvalidateMap();
+            })
             .AutomationId("BurialMapWin2DCanvas")
             .AutomationName("区画図。F で全体表示。矢印キーで図形移動、Shift と矢印キーで大きさを変更")
             .IsTabStop()
-            .OnMount(control => MountMap((CanvasControl)control))
+            .OnMount(control => MountMap((CanvasAnimatedControl)control))
             .OnUnmount(control => { if (control == mapCanvas) UnmountMap(); })
             .OnSizeChanged((_, args) =>
             {
@@ -103,7 +107,7 @@ internal sealed partial class BurialWorkspace
 
     private void InvalidateCamera()
     {
-        mapCanvas?.Invalidate();
+        InvalidateMap();
         if (zoomReadout is not null) zoomReadout.Text = $"{mapCamera.Zoom:P0}";
     }
 
@@ -164,7 +168,7 @@ internal sealed partial class BurialWorkspace
     private void MapPressed(object sender, PointerRoutedEventArgs args)
     {
         if (Busy || mapDrag is not null || mapPending || mapAction != MapAction.Draft) return;
-        var canvas = (CanvasControl)sender;
+        var canvas = (CanvasAnimatedControl)sender;
         var pointer = args.GetCurrentPoint(canvas);
         if (!pointer.Properties.IsLeftButtonPressed) return;
         canvas.Focus(FocusState.Pointer);
@@ -189,7 +193,7 @@ internal sealed partial class BurialWorkspace
     private void MapMoved(object sender, PointerRoutedEventArgs args)
     {
         if (mapDrag is not { } drag || drag.PointerId != args.Pointer.PointerId || Busy) return;
-        var canvas = (CanvasControl)sender;
+        var canvas = (CanvasAnimatedControl)sender;
         var point = MapPosition(args.GetCurrentPoint(canvas));
         mapDrag = drag with { Point = point };
         if (drag.Tool == MapTool.Pan)
@@ -197,14 +201,14 @@ internal sealed partial class BurialWorkspace
             mapFit = false;
             mapCamera = drag.Camera with { Pan = drag.Camera.Pan + point - drag.Start };
         }
-        canvas.Invalidate();
+        InvalidateMap();
         args.Handled = true;
     }
 
     private void MapReleased(object sender, PointerRoutedEventArgs args)
     {
         if (mapDrag is not { } drag || drag.PointerId != args.Pointer.PointerId) return;
-        var canvas = (CanvasControl)sender;
+        var canvas = (CanvasAnimatedControl)sender;
         drag = drag with { Point = MapPosition(args.GetCurrentPoint(canvas)) };
         mapDrag = null;
         canvas.ReleasePointerCapture(args.Pointer);
@@ -239,14 +243,14 @@ internal sealed partial class BurialWorkspace
             Error = "";
         }
         Changed();
-        canvas.Invalidate();
+        InvalidateMap();
     }
 
     private void MapCancelled(object sender, PointerRoutedEventArgs args)
     {
         if (mapDrag?.PointerId != args.Pointer.PointerId) return;
         mapDrag = null;
-        ((CanvasControl)sender).Invalidate();
+        InvalidateMap();
         Changed();
     }
 

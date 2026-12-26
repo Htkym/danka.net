@@ -1,4 +1,5 @@
 using System.Numerics;
+using Danka.NET.Application.Maps;
 using Danka.NET.Domain.Maps;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Geometry;
@@ -32,7 +33,7 @@ internal sealed partial class BurialWorkspace
         private (ElementTheme Theme, string? Contrast, bool HighContrast)? paletteKey;
         private MapPalette palette;
 
-        public MapPalette Colors(CanvasControl canvas, string? contrast)
+        public MapPalette Colors(FrameworkElement canvas, string? contrast)
         {
             var key = (canvas.ActualTheme, contrast, accessibility.HighContrast);
             if (key == paletteKey) return palette;
@@ -46,12 +47,12 @@ internal sealed partial class BurialWorkspace
             return palette;
         }
 
-        public void DrawLabel(CanvasDrawingSession session, CanvasControl canvas, string mark, string? code, Rect rect, Color text)
+        public void DrawLabel(CanvasDrawingSession session, string mark, string? code, Rect rect, Color text)
         {
             if (!labels.TryGetValue((mark, code), out var layout))
             {
                 var label = code is null ? mark : $"{mark}  {code}";
-                layout = labels[(mark, code)] = new CanvasTextLayout(canvas, label, Text, 1024, 24);
+                layout = labels[(mark, code)] = new CanvasTextLayout(session, label, Text, 1024, 24);
             }
             var x = (float)(rect.X + rect.Width / 2) - 512;
             var y = (float)(rect.Y + rect.Height / 2) - 12;
@@ -72,12 +73,41 @@ internal sealed partial class BurialWorkspace
         }
     }
 
-    private MapBrushes? mapBrushes;
+    private sealed record MapFrame(
+        MapCamera Camera, Vector2 Size, MapSnapshot Source, Catalog Catalog, MapDraftInput Content,
+        MapShapeIndex Shapes, MapShapeDraft? Selected, MapPlacement? Preview, bool Editable, MapGuide? Guide,
+        MapBackgroundInput? Layer, CanvasBitmap? Bitmap, MapBrushes Brushes, MapPalette Colors, CancellationToken Session);
 
-    private void DrawMap(CanvasDrawingSession session, CanvasDrawEventArgs args)
+    private readonly Lock mapDrawGate = new();
+    private MapBrushes? mapBrushes;
+    private volatile MapFrame? mapFrame;
+
+    private void InvalidateMap()
     {
-        if (mapCanvas is not { } canvas || mapBrushes is not { } brushes || mapSource is null || Runtime.Session.Current is null) return;
-        var (surface, text, focus, verified, review, unlinked, highContrast) = brushes.Colors(canvas, ContrastScheme);
+        if (mapCanvas is not { } canvas || mapBrushes is not { } brushes || mapSource is null || SessionToken.IsCancellationRequested) return;
+        var editable = MapEditable;
+        var preview = mapDrag is { Tool: MapTool.Select, Shape: not null } drag && editable ? MapPlacementFor(drag) : (MapPlacement?)null;
+        var bitmap = MapLayer is { } layer ? mapBitmaps.GetValueOrDefault(layer.AssetId) : null;
+        mapFrame = new(mapCamera, mapSize, mapSource, catalog, mapContent, ShapeIndex, MapShape, preview, editable,
+            mapTab == 3 ? PreviewGuide() : null, MapLayer, bitmap, brushes, brushes.Colors(canvas, ContrastScheme), SessionToken);
+        canvas.Invalidate();
+    }
+
+    private void DrawMap(CanvasDrawingSession session, CanvasAnimatedDrawEventArgs args, object? state)
+    {
+        lock (mapDrawGate)
+        {
+            if (mapFrame is { Session.IsCancellationRequested: false } frame) DrawMapFrame(session, frame);
+        }
+    }
+
+    private static void DrawMapFrame(CanvasDrawingSession session, MapFrame frame)
+    {
+        var mapCamera = frame.Camera;
+        var mapSize = frame.Size;
+        var mapContent = frame.Content;
+        var brushes = frame.Brushes;
+        var (surface, text, focus, verified, review, unlinked, highContrast) = frame.Colors;
         var zoom = mapCamera.Zoom;
         var origin = mapCamera.Pan;
         var end = mapCamera.Screen(mapContent.CanvasWidth, mapContent.CanvasHeight);
@@ -85,13 +115,13 @@ internal sealed partial class BurialWorkspace
         session.Clear(surface);
         using (session.CreateLayer(1f, sheet))
         {
-            if (MapLayer is { } layer && mapBitmaps.TryGetValue(layer.AssetId, out var bitmap))
+            if (frame.Layer is { } layer && frame.Bitmap is { } bitmap)
             {
                 var offset = mapCamera.Screen(layer.OffsetX, layer.OffsetY);
                 var pixels = bitmap.SizeInPixels;
                 session.DrawImage(bitmap, new Rect(offset.X, offset.Y, pixels.Width * layer.Scale * zoom, pixels.Height * layer.Scale * zoom));
             }
-            if (MapEditable)
+            if (frame.Editable)
             {
                 var step = mapCamera.GridStep * zoom;
                 var line = MapAlpha(text, highContrast ? (byte)72 : (byte)24);
@@ -102,18 +132,18 @@ internal sealed partial class BurialWorkspace
             }
         }
         session.DrawRectangle(sheet, MapAlpha(text, 112));
-        var preview = mapDrag is { Tool: MapTool.Select, Shape: not null } drag && MapEditable ? MapPlacementFor(drag) : (MapPlacement?)null;
-        var selectedBounds = preview?.Bounds ?? MapShape?.Bounds;
-        foreach (var shape in ShapeIndex.InView(mapCamera, mapSize, mapDrag?.Shape?.ShapeId))
+        var preview = frame.Preview;
+        var selectedBounds = preview?.Bounds ?? frame.Selected?.Bounds;
+        foreach (var shape in frame.Shapes.InView(mapCamera, mapSize, preview.HasValue ? frame.Selected?.ShapeId : null))
         {
-            var selected = shape.ShapeId == mapSelection;
+            var selected = shape.ShapeId == frame.Selected?.ShapeId;
             var box = selected && preview.HasValue ? preview.Value.Bounds : shape.Bounds;
             var p = mapCamera.Screen(box.X, box.Y);
             var w = (float)(box.Width * zoom);
             var h = (float)(box.Height * zoom);
             if (p.X + w < 0 || p.Y + h < 0 || p.X > mapSize.X || p.Y > mapSize.Y) continue;
             var rect = new Rect(p.X, p.Y, w, h);
-            var confirmed = box == shape.Bounds && MapConfirmed(shape);
+            var confirmed = box == shape.Bounds && MapConfirmed(frame.Source, mapContent, shape);
             var color = shape.BurialSpaceId is null ? unlinked : confirmed ? verified : review;
             session.FillRectangle(rect, MapAlpha(surface, highContrast ? (byte)255 : (byte)212));
             session.FillRectangle(rect, MapAlpha(selected ? focus : color, selected ? (byte)48 : (byte)16));
@@ -121,8 +151,8 @@ internal sealed partial class BurialWorkspace
             else session.DrawRectangle(rect, color, 2, shape.BurialSpaceId.HasValue ? brushes.Dashed : brushes.Dotted);
             if (w < 16 || h < 16) continue;
             var mark = shape.BurialSpaceId is null ? "◇" : confirmed ? "✓" : "!";
-            var code = w >= 52 && h >= 20 ? MapCode(shape.BurialSpaceId) : null;
-            brushes.DrawLabel(session, canvas, mark, code, rect, text);
+            var code = w >= 52 && h >= 20 ? MapCode(frame.Source, frame.Catalog, shape.BurialSpaceId) : null;
+            brushes.DrawLabel(session, mark, code, rect, text);
         }
         if (preview?.GuideX is { } gx)
         {
@@ -138,7 +168,7 @@ internal sealed partial class BurialWorkspace
         {
             var p = mapCamera.Screen(selection.X, selection.Y);
             session.DrawRectangle(new Rect(p.X - 3, p.Y - 3, selection.Width * zoom + 6, selection.Height * zoom + 6), focus, 3);
-            if (MapEditable)
+            if (frame.Editable)
                 foreach (var handle in MapGeometry.Handles)
                 {
                     var point = MapGeometry.HandlePoint(mapCamera, selection, handle);
@@ -147,10 +177,10 @@ internal sealed partial class BurialWorkspace
                     session.DrawRectangle(rect, focus, 2);
                 }
         }
-        if (mapTab == 3) DrawMapGuide(session, brushes, focus, surface);
+        if (frame.Guide is { } guide) DrawMapGuide(session, brushes, focus, surface, mapCamera, guide);
     }
 
-    private void DrawMapGuide(CanvasDrawingSession session, MapBrushes brushes, Color focus, Color surface)
+    private MapGuide PreviewGuide()
     {
         var guide = mapGuide;
         if (mapDrag is { } drag)
@@ -158,6 +188,12 @@ internal sealed partial class BurialWorkspace
             if (drag.Tool == MapTool.Arrow) guide = guide with { Start = MapGuidePoint(drag, drag.Start), End = MapGuidePoint(drag, drag.Point) };
             if (drag.Tool == MapTool.Entrance) guide = guide with { Entrance = MapGuidePoint(drag, drag.Point) };
         }
+        return guide;
+    }
+
+    private static void DrawMapGuide(CanvasDrawingSession session, MapBrushes brushes, Color focus, Color surface,
+        MapCamera mapCamera, MapGuide guide)
+    {
         if (guide.Entrance is { } entrance)
         {
             var p = mapCamera.Screen(entrance.X, entrance.Y);

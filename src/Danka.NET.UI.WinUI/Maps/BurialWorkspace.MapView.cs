@@ -220,13 +220,17 @@ internal sealed partial class BurialWorkspace
             Changed();
         }, label).Width(132).AutomationId(id).AutomationName(label).IsEnabled(enabled ?? MapEditable).WithKey(id);
 
-    private string? MapCode(Guid? id) => id is not { } space ? null :
-        mapSource?.Codes.GetValueOrDefault(space) ?? Spaces.FirstOrDefault(s => s.Id == space)?.Input.CodeRaw ?? "区画を要確認";
+    private string? MapCode(Guid? id) => MapCode(mapSource, catalog, id);
 
-    private bool MapConfirmed(MapShapeDraft shape) => mapSource is { } source && shape.VerificationRecordId.HasValue &&
-        shape.BurialSpaceId.HasValue && source.Version.Content.CanvasWidth == mapContent.CanvasWidth &&
-        source.Version.Content.CanvasHeight == mapContent.CanvasHeight &&
-        source.Version.Content.InternalBackground == mapContent.InternalBackground &&
+    private static string? MapCode(MapSnapshot? source, Catalog catalog, Guid? id) => id is not { } space ? null :
+        source?.Codes.GetValueOrDefault(space) ?? catalog.Spaces.FirstOrDefault(s => s.Id == space)?.Input.CodeRaw ?? "区画を要確認";
+
+    private bool MapConfirmed(MapShapeDraft shape) => mapSource is { } source && MapConfirmed(source, mapContent, shape);
+
+    private static bool MapConfirmed(MapSnapshot source, MapDraftInput content, MapShapeDraft shape) =>
+        shape.VerificationRecordId.HasValue && shape.BurialSpaceId.HasValue &&
+        source.Version.Content.CanvasWidth == content.CanvasWidth && source.Version.Content.CanvasHeight == content.CanvasHeight &&
+        source.Version.Content.InternalBackground == content.InternalBackground &&
         !source.Unverified.Contains(shape.ShapeId);
 
     private string MapStatus(MapShapeDraft shape) => shape.BurialSpaceId is null ? "未紐付け" : MapConfirmed(shape) ? "確認済み" : "要確認";

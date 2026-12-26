@@ -278,7 +278,7 @@ internal sealed partial class BurialWorkspace
         {
             mapDrag = null;
             mapCanvas?.ReleasePointerCaptures();
-            mapCanvas?.Invalidate();
+            InvalidateMap();
             mapTool = MapTool.Select;
             Changed();
         }

@@ -30,6 +30,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
     private string inlineReading = "";
     protected WorkspaceRuntime Runtime { get; private set; } = null!;
     protected UserAccess User => owner.User;
+    protected CancellationToken SessionToken => owner.CancellationToken;
     public bool Busy { get; private set; }
     protected string Status { get; set; } = "";
     protected string Error { get; set; } = "";

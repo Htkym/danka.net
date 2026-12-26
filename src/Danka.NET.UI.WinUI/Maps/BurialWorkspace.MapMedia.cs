@@ -16,7 +16,7 @@ internal sealed partial class BurialWorkspace
 
     private int mapLayer;
     private MapGuide mapGuide = new();
-    private CanvasControl? mapCanvas;
+    private CanvasAnimatedControl? mapCanvas;
     private readonly Dictionary<Guid, CanvasBitmap> mapBitmaps = [];
     private CancellationTokenSource? mapDecode;
     private Guid? requestedAsset;
@@ -27,25 +27,30 @@ internal sealed partial class BurialWorkspace
         _ => null
     };
 
-    private void MountMap(CanvasControl canvas)
+    private void MountMap(CanvasAnimatedControl canvas)
     {
         if (mapCanvas == canvas) return;
         UnmountMap();
         mapCanvas = canvas;
+        canvas.Paused = true;
         canvas.ActualThemeChanged += MapThemeChanged;
     }
 
-    private static void MapThemeChanged(FrameworkElement sender, object args) => ((CanvasControl)sender).Invalidate();
+    private void MapThemeChanged(FrameworkElement sender, object args) => InvalidateMap();
 
     private void ReleaseMapBitmap()
     {
         mapDecode?.Cancel();
         mapDecode = null;
-        foreach (var bitmap in mapBitmaps.Values) bitmap.Dispose();
-        mapBitmaps.Clear();
-        requestedAsset = null;
-        mapBrushes?.Dispose();
-        mapBrushes = null;
+        lock (mapDrawGate)
+        {
+            mapFrame = null;
+            foreach (var bitmap in mapBitmaps.Values) bitmap.Dispose();
+            mapBitmaps.Clear();
+            requestedAsset = null;
+            mapBrushes?.Dispose();
+            mapBrushes = null;
+        }
     }
 
     private void UnmountMap()
@@ -58,15 +63,16 @@ internal sealed partial class BurialWorkspace
         ReleaseMapBitmap();
     }
 
-    private Task CreateMapResourcesAsync(CanvasControl canvas)
+    private Task CreateMapResourcesAsync(CanvasAnimatedControl canvas)
     {
         if (canvas != mapCanvas) return Task.CompletedTask;
         ReleaseMapBitmap();
         mapBrushes = new();
+        InvalidateMap();
         return LoadMapLayerAsync(canvas);
     }
 
-    private async Task LoadMapLayerAsync(CanvasControl canvas)
+    private async Task LoadMapLayerAsync(CanvasAnimatedControl canvas)
     {
         if (canvas != mapCanvas || mapBrushes is null || requestedAsset == MapLayer?.AssetId) return;
         mapDecode?.Cancel();
@@ -92,7 +98,7 @@ internal sealed partial class BurialWorkspace
             if (decoder != mapDecode || canvas != mapCanvas || MapLayer?.AssetId != id) return;
             mapBitmaps[id] = bitmap;
             bitmap = null;
-            canvas.Invalidate();
+            InvalidateMap();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested || Runtime.Session.Current is null) { }
         catch (Exception error)

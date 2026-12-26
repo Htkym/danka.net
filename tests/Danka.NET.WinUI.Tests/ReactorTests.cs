@@ -1,4 +1,6 @@
 using Danka.NET.UI.WinUI;
+using Microsoft.Graphics.Canvas.UI.Xaml;
+using Microsoft.UI.Reactor.Advanced.Win2D;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -154,28 +156,44 @@ public sealed class ReactorTests
     });
 
     [TestMethod]
-    public Task Win2DCanvasDrawsAfterCreationAndInvalidatesOnNewCamera() => RunAsync(async window =>
+    public Task AnimatedMapRedrawsPublishedCamerasOnDemand() => RunAsync(async window =>
     {
         var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Action<int>? zoom = null;
+        var queue = window.NativeWindow.DispatcherQueue;
+        var scale = 1;
         var ready = false;
-        window.Mount(ctx =>
+        CanvasAnimatedControl? canvas = null;
+        window.Mount(_ =>
         {
-            var (scale, setScale) = ctx.UseState(1);
-            zoom = setScale;
-            var camera = new MapCamera(scale, new(12, 16));
-            return Win2DCanvas((drawing, _) =>
+            var animation = Win2DAnimatedCanvas(static (_, _) => { }, (drawing, _, _) =>
             {
-                if (!ready) return;
+                if (!Volatile.Read(ref ready) || queue.HasThreadAccess) return;
+                var camera = new MapCamera(Volatile.Read(ref scale), new(12, 16));
                 var p = camera.Screen(20, 30);
                 drawing.DrawRectangle(p.X, p.Y, 60, 30, Microsoft.UI.Colors.Red);
                 if (p.X == 32) first.TrySetResult();
                 if (p.X == 52) second.TrySetResult();
-            }, redrawKey: camera, onCreateResources: _ => { ready = true; return Task.CompletedTask; });
+            }) with
+            {
+                OnCreateResources = control =>
+                {
+                    Assert.IsTrue(queue.HasThreadAccess);
+                    Assert.AreSame(control, canvas);
+                    Volatile.Write(ref ready, true);
+                    control.Invalidate();
+                    return Task.CompletedTask;
+                }
+            };
+            return animation.TargetFps(60).OnMount(item =>
+            {
+                canvas = (CanvasAnimatedControl)item;
+                canvas.Paused = true;
+            });
         });
         await first.Task.WaitAsync(TimeSpan.FromSeconds(8));
-        zoom!(2);
+        Volatile.Write(ref scale, 2);
+        canvas!.Invalidate();
         await second.Task.WaitAsync(TimeSpan.FromSeconds(8));
     });
 

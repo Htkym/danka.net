@@ -1,0 +1,122 @@
+const RETURN_AFTER_LOCK: Bool;
+
+struct State {
+    reading: Bool,
+    backup: Bool,
+    locked: Bool,
+    closing: Bool,
+    cached: Bool,
+    released: Bool,
+    disclosed: Bool,
+}
+
+impl State {
+    action start() -> State {
+        Self {
+            reading: false,
+            backup: false,
+            locked: false,
+            closing: false,
+            cached: false,
+            released: false,
+            disclosed: false,
+        }
+    }
+
+    action begin_read(self) -> State {
+        require !self.locked && !self.closing && !self.reading;
+        Self {
+            ..self,
+            reading: true,
+            cached: false,
+        }
+    }
+
+    action end_read(self) -> State {
+        require self.reading;
+        Self {
+            ..self,
+            reading: false,
+            cached: !self.locked && !self.closing,
+            disclosed: self.locked && RETURN_AFTER_LOCK,
+        }
+    }
+
+    action begin_backup(self) -> State {
+        require !self.closing && !self.backup;
+        Self {
+            ..self,
+            backup: true,
+        }
+    }
+
+    action end_backup(self) -> State {
+        require self.backup;
+        Self {
+            ..self,
+            backup: false,
+        }
+    }
+
+    action lock_session(self) -> State {
+        require !self.locked && !self.released;
+        Self {
+            ..self,
+            locked: true,
+            cached: false,
+        }
+    }
+
+    action close(self) -> State {
+        require !self.closing;
+        Self {
+            ..self,
+            closing: true,
+        }
+    }
+
+    action dispose(self) -> State {
+        require self.closing && !self.reading && !self.backup && !self.released;
+        Self {
+            ..self,
+            cached: false,
+            released: true,
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            self.begin_read(),
+            self.end_read(),
+            self.begin_backup(),
+            self.end_backup(),
+            self.lock_session(),
+            self.close(),
+            self.dispose(),
+        }
+    }
+
+    fn safe(self) -> Bool {
+        !self.disclosed
+        && !(self.locked && self.cached)
+        && !(self.released && (self.reading || self.backup || self.cached))
+    }
+
+    fn done(self) -> Bool {
+        self.released
+    }
+}
+
+model fixed {
+    const RETURN_AFTER_LOCK = false;
+    init = State::start;
+    next = State::next;
+    terminal = State::done;
+    invariants = [State::safe];
+}
+
+model bug_stale_read {
+    ..fixed;
+    const RETURN_AFTER_LOCK = true;
+    expect = invariant(State::safe);
+}

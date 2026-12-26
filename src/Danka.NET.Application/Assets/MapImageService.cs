@@ -45,14 +45,9 @@ public sealed class MapImageService
             if (decoded.OriginalMediaType is not ("image/png" or "image/jpeg") || !ValidDimensions(decoded.OriginalWidth, decoded.OriginalHeight)
                 || !ValidDimensions(decoded.Width, decoded.Height) || decoded.PngBytes.Length is 0 or > MaxFileBytes) throw InvalidImage();
             var metadata = new ImageImportMetadata(request.OriginalFileNameRaw, request.Kind, Convert.ToHexString(SHA256.HashData(original)), "pixels-srgb-png-v1");
-            return await executor.ExecuteAsync(request.OperationId, "MapImage.Import.v1", Permission.EditDraftMap, metadata, async (operation, input, ct) =>
+            StoredAsset originalStored = null!, imageStored = null!;
+            return await executor.ExecuteAsync(request.OperationId, "MapImage.Import.v1", Permission.EditDraftMap, metadata, (operation, input, ct) =>
             {
-                // IDs are assigned only after the receipt check. A committed retry performs no file writes.
-                // ponytail: a failed database commit can retain unreferenced encrypted files; reclaim only after a future reference-aware retention pass.
-                var originalStored = await assets.WriteAsync(Guid.NewGuid(), original, ct).ConfigureAwait(false);
-                var imageStored = await assets.WriteAsync(Guid.NewGuid(), decoded.PngBytes, ct).ConfigureAwait(false);
-                await VerifyStoredAsync(originalStored, ct).ConfigureAwait(false);
-                await VerifyStoredAsync(imageStored, ct).ConfigureAwait(false);
                 var source = Descriptor(originalStored, AssetKind.OriginalImage, decoded.OriginalMediaType, decoded.OriginalWidth, decoded.OriginalHeight);
                 source.OriginalFileNameRaw = input.OriginalFileNameRaw;
                 source.MetadataPolicy = MetadataPolicy.PreservedInternal;
@@ -63,8 +58,14 @@ public sealed class MapImageService
                 operation.Transaction.Maps.Add(image);
                 operation.Audit(nameof(AssetDescriptor), source.Id, "ImportOriginal", null, new { after = source });
                 operation.Audit(nameof(AssetDescriptor), image.Id, "CreateMapImage", null, new { after = image });
-                return new ImageImportResult(source.Id, image.Id, decoded.Width, decoded.Height, operation.ResultContentSequence);
-            }, token).ConfigureAwait(false);
+                return ValueTask.FromResult(new ImageImportResult(source.Id, image.Id, decoded.Width, decoded.Height, operation.ResultContentSequence));
+            }, token, prepare: async ct =>
+            {
+                originalStored = await assets.WriteAsync(Guid.NewGuid(), original, ct).ConfigureAwait(false);
+                imageStored = await assets.WriteAsync(Guid.NewGuid(), decoded.PngBytes, ct).ConfigureAwait(false);
+                await VerifyStoredAsync(originalStored, ct).ConfigureAwait(false);
+                await VerifyStoredAsync(imageStored, ct).ConfigureAwait(false);
+            }).ConfigureAwait(false);
         }
         finally
         {
@@ -78,15 +79,24 @@ public sealed class MapImageService
         byte[]? plaintext = null;
         try
         {
-            return await executor.ReadAsync(Permission.Read, async (transaction, token) =>
+            var lease = session.Capture(Permission.Read);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lease.CancellationToken);
+            var descriptor = await executor.ReadAsync(Permission.Read, async (transaction, token) =>
             {
                 var row = await transaction.Maps.FindAssetAsync(assetId, token).ConfigureAwait(false);
                 if (row is null || row.Kind is not (AssetKind.InternalMapImage or AssetKind.VisitorMapImage)
                     || row.MediaType != "image/png" || row.MetadataPolicy != MetadataPolicy.ReencodedWithoutMetadata
                     || !ValidDimensions(row.WidthPx ?? 0, row.HeightPx ?? 0)) throw InvalidImage();
-                plaintext = await assets.ReadAsync(Stored(row), token).ConfigureAwait(false);
-                return new MapImageData(row.Id, row.WidthPx!.Value, row.HeightPx!.Value, plaintext);
-            }, cancellationToken).ConfigureAwait(false);
+                return row;
+            }, linked.Token).ConfigureAwait(false);
+            plaintext = await assets.ReadAsync(Stored(descriptor), linked.Token).ConfigureAwait(false);
+            session.EnsureCurrent(lease);
+            return await executor.ReadAsync(Permission.Read, async (transaction, token) =>
+            {
+                var current = await transaction.Maps.FindAssetAsync(assetId, token).ConfigureAwait(false);
+                if (current?.Revision != descriptor.Revision || Stored(current) != Stored(descriptor)) throw InvalidImage();
+                return new MapImageData(descriptor.Id, descriptor.WidthPx!.Value, descriptor.HeightPx!.Value, plaintext);
+            }, linked.Token).ConfigureAwait(false);
         }
         catch
         {

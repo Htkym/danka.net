@@ -82,7 +82,7 @@ public sealed partial class WorkspaceBootstrap
             cancellationToken.ThrowIfCancellationRequested();
             File.Replace(pending, Path.Combine(root, "workspace.json"), Path.Combine(root, "workspace.previous-" + id.ToString("N") + ".json"));
             published = true;
-            var handle = new WorkspaceHandle(root, final, replacement, keys, ownership, clock);
+            var handle = new WorkspaceHandle(root, final, replacement, keys, ring, ownership, clock);
             keys = null; ownership = null;
             return handle;
         }

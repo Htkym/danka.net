@@ -105,6 +105,9 @@ public sealed class WorkspaceExecutorTests : IDisposable
         internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Continue { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        public ValueTask<IWorkspaceReadSnapshot> BeginReadAsync(Guid userId, CancellationToken cancellationToken) =>
+            inner.BeginReadAsync(userId, cancellationToken);
+
         public async ValueTask<IWorkspaceTransaction> BeginAsync(CancellationToken cancellationToken)
         {
             Entered.SetResult();

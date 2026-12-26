@@ -35,9 +35,9 @@ public sealed class MemorialCsvService(IWorkspaceTransactionFactory transactions
         {
             MemorialCandidateBatch batch;
             IReadOnlyList<MemorialInput> inputs;
-            await using (var read = await transactions.BeginAsync(token).ConfigureAwait(false))
+            await using (var read = await transactions.BeginReadAsync(lease.User.UserId, token).ConfigureAwait(false))
             {
-                var actor = await read.ReadUserAccessAsync(lease.User.UserId, token).ConfigureAwait(false);
+                var actor = read.Actor;
                 session.Commit(lease, Permission.ExportMemorialCsv, actor, static () => true);
                 if (read.ContentChangeSequence != request.ExpectedContentSequence) throw Changed();
                 var rule = await read.Memorials.FindAsync(request.RuleSetId, token).ConfigureAwait(false)

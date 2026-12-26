@@ -21,12 +21,14 @@ public sealed class VisitorGuideService(IWorkspaceTransactionFactory transaction
         byte[]? pdf = null;
         try
         {
-            await using (var read = await transactions.BeginAsync(token).ConfigureAwait(false))
+            await using (var read = await transactions.BeginReadAsync(lease.User.UserId, token).ConfigureAwait(false))
             {
-                var actor = await read.ReadUserAccessAsync(lease.User.UserId, token).ConfigureAwait(false);
+                var actor = read.Actor;
                 session.Commit(lease, Permission.ExportVisitorGuide, actor, static () => true);
                 snapshot = await SnapshotAsync(read, selection, true, token).ConfigureAwait(false);
             }
+            snapshot = await LoadBackgroundAsync(snapshot, token).ConfigureAwait(false);
+            session.EnsureCurrent(lease);
             pdf = await Task.Run(() => renderer.Render(snapshot.Guide!, token), token).ConfigureAwait(false);
             await using var final = await transactions.BeginAsync(token).ConfigureAwait(false);
             var current = await SnapshotAsync(final, selection, false, token).ConfigureAwait(false);
@@ -60,15 +62,17 @@ public sealed class VisitorGuideService(IWorkspaceTransactionFactory transaction
         byte[]? pdf = null;
         try
         {
-            await using (var read = await transactions.BeginAsync(token).ConfigureAwait(false))
+            await using (var read = await transactions.BeginReadAsync(lease.User.UserId, token).ConfigureAwait(false))
             {
-                var actor = await read.ReadUserAccessAsync(lease.User.UserId, token).ConfigureAwait(false);
+                var actor = read.Actor;
                 session.Commit(lease, Permission.ExportVisitorGuide, actor, static () => true);
                 snapshot = await SnapshotAsync(read, request, true, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 session.EnsureCurrent(lease);
             }
             // Rendering is outside the database writer and permission lock; the owning screen still tracks its lifetime.
+            snapshot = await LoadBackgroundAsync(snapshot, token).ConfigureAwait(false);
+            session.EnsureCurrent(lease);
             pdf = await Task.Run(() => renderer.Render(snapshot.Guide!, token), token).ConfigureAwait(false);
             await using var file = await output.StageAsync(request.Destination, pdf, token).ConfigureAwait(false);
             await using var final = await transactions.BeginAsync(token).ConfigureAwait(false);
@@ -89,7 +93,14 @@ public sealed class VisitorGuideService(IWorkspaceTransactionFactory transaction
         }
     }
 
-    private async ValueTask<GuideSnapshot> SnapshotAsync(IWorkspaceTransaction transaction, ExportVisitorGuide request, bool createGuide, CancellationToken token)
+    private async ValueTask<GuideSnapshot> LoadBackgroundAsync(GuideSnapshot snapshot, CancellationToken token)
+    {
+        if (snapshot.Identity.Image is not { } image) return snapshot;
+        var png = await assets.ReadAsync(image, token).ConfigureAwait(false);
+        return snapshot with { Guide = snapshot.Guide! with { Background = snapshot.Guide.Background! with { Png = png } } };
+    }
+
+    private static async ValueTask<GuideSnapshot> SnapshotAsync(IReadOnlyWorkspaceTransaction transaction, ExportVisitorGuide request, bool createGuide, CancellationToken token)
     {
         var repository = transaction.Maps;
         var revision = await repository.FindRevisionAsync(request.RevisionId, token).ConfigureAwait(false);
@@ -111,44 +122,38 @@ public sealed class VisitorGuideService(IWorkspaceTransactionFactory transaction
         var evidence = await repository.FindVerificationAsync(evidenceId, token).ConfigureAwait(false);
         if (evidence is not { Result: VerificationStatus.Confirmed } || evidence.MapDocumentId != document.Id || evidence.ShapeId != selected.ShapeId
             || evidence.BurialSpaceId != spaceId || evidence.ContentDigest != MapContentDigest.Evidence(content, content.Shapes.Single(value => value.ShapeId == selected.ShapeId), internalAsset)) throw Unverified();
-        byte[]? png = null;
-        try
+        StoredAsset? image = null;
+        long? approvalRevision = null;
+        if (request.IncludeApprovedBackground)
         {
-            long? approvalRevision = null;
-            if (request.IncludeApprovedBackground)
-            {
-                if (visitorAsset is null || revision.VisitorBackgroundApprovalId is not { } approvalId) throw new UseCaseException("GUIDE_BACKGROUND_UNAVAILABLE", "承認済みの来訪者用背景がありません。");
-                await MapService.ValidateVisitorApprovalAsync(repository, document, revision, token).ConfigureAwait(false);
-                approvalRevision = (await repository.FindApprovalAsync(approvalId, token).ConfigureAwait(false))!.Revision;
-                png = await assets.ReadAsync(new(visitorAsset.Id, visitorAsset.KeyId, visitorAsset.CryptoProfileId, visitorAsset.PlaintextLength,
-                    visitorAsset.StoredLength, visitorAsset.PlaintextSha256, visitorAsset.CiphertextSha256), token).ConfigureAwait(false);
-            }
-            var identity = new GuideIdentity(document.Id, document.Revision, revision.Id, revision.Revision, revision.ContentDigest,
-                space.Id, space.Revision, evidence.Id, evidence.Revision, request.IncludeApprovedBackground ? revision.VisitorBackgroundApprovalId : null, approvalRevision);
-            VisitorGuide? guide = null;
-            if (createGuide)
-            {
-                // Export-local IDs select rectangles; no persistent business ID is passed to the PDF renderer.
-                Guid selectedId = default;
-                var safeShapes = shapes.Select(shape =>
-                {
-                    var id = Guid.NewGuid();
-                    if (shape.ShapeId == selected.ShapeId) selectedId = id;
-                    return new VisitorGuideShape(id, new(shape.X, shape.Y, shape.Width, shape.Height));
-                }).ToArray();
-                guide = new(revision.CanvasWidth, revision.CanvasHeight, safeShapes, selectedId,
-                    png is null ? null : new(png, revision.VisitorBackgroundScale, new(revision.VisitorBackgroundOffsetX, revision.VisitorBackgroundOffsetY)),
-                    request.Entrance, request.ArrowStart, request.ArrowEnd);
-                png = null; // ownership moves into the private guide snapshot
-            }
-            return new(identity, guide);
+            if (visitorAsset is null || revision.VisitorBackgroundApprovalId is not { } approvalId) throw new UseCaseException("GUIDE_BACKGROUND_UNAVAILABLE", "承認済みの来訪者用背景がありません。");
+            await MapService.ValidateVisitorApprovalAsync(repository, document, revision, token).ConfigureAwait(false);
+            approvalRevision = (await repository.FindApprovalAsync(approvalId, token).ConfigureAwait(false))!.Revision;
+            image = new(visitorAsset.Id, visitorAsset.KeyId, visitorAsset.CryptoProfileId, visitorAsset.PlaintextLength,
+                visitorAsset.StoredLength, visitorAsset.PlaintextSha256, visitorAsset.CiphertextSha256);
         }
-        finally { if (png is not null) CryptographicOperations.ZeroMemory(png); }
+        var identity = new GuideIdentity(document.Id, document.Revision, revision.Id, revision.Revision, revision.ContentDigest,
+            space.Id, space.Revision, evidence.Id, evidence.Revision, request.IncludeApprovedBackground ? revision.VisitorBackgroundApprovalId : null, approvalRevision, image);
+        VisitorGuide? guide = null;
+        if (createGuide)
+        {
+            Guid selectedId = default;
+            var safeShapes = shapes.Select(shape =>
+            {
+                var id = Guid.NewGuid();
+                if (shape.ShapeId == selected.ShapeId) selectedId = id;
+                return new VisitorGuideShape(id, new(shape.X, shape.Y, shape.Width, shape.Height));
+            }).ToArray();
+            guide = new(revision.CanvasWidth, revision.CanvasHeight, safeShapes, selectedId,
+                image is null ? null : new([], revision.VisitorBackgroundScale, new(revision.VisitorBackgroundOffsetX, revision.VisitorBackgroundOffsetY)),
+                request.Entrance, request.ArrowStart, request.ArrowEnd);
+        }
+        return new(identity, guide);
     }
 
     private static UseCaseException Changed() => new("GUIDE_SOURCE_CHANGED", "公開地図が変更されています。対象を選び直してください。");
     private static UseCaseException Unverified() => new("GUIDE_UNVERIFIED", "区画と地図の照合が確認済みの対象だけを案内できます。");
     private sealed record GuideIdentity(Guid DocumentId, long DocumentRevision, Guid RevisionId, long Revision, string Digest,
-        Guid SpaceId, long SpaceRevision, Guid EvidenceId, long EvidenceRevision, Guid? ApprovalId, long? ApprovalRevision);
+        Guid SpaceId, long SpaceRevision, Guid EvidenceId, long EvidenceRevision, Guid? ApprovalId, long? ApprovalRevision, StoredAsset? Image);
     private sealed record GuideSnapshot(GuideIdentity Identity, VisitorGuide? Guide);
 }

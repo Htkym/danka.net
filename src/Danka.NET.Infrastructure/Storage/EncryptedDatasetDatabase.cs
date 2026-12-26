@@ -1,6 +1,7 @@
 using Danka.NET.Application.Common;
 using Danka.NET.Domain.Records;
 using Danka.NET.Infrastructure.Protection;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace Danka.NET.Infrastructure.Storage;
@@ -20,6 +21,55 @@ public sealed class EncryptedDatasetDatabase
         if (schemaVersion is < 1 or > DatasetMetadata.CurrentSchemaVersion) throw new ArgumentOutOfRangeException(nameof(schemaVersion));
     }
     public Guid DatasetId => keys.DatasetId;
+
+    private readonly Stack<SqliteConnection> idle = new();
+    private CancellationToken? session;
+
+    internal void SetSession(CancellationToken? value)
+    {
+        lock (idle)
+        {
+            session = value;
+            while (idle.TryPop(out var connection)) connection.Dispose();
+        }
+    }
+
+    internal (SqliteConnection Connection, CancellationToken? Session) Rent()
+    {
+        CancellationToken? owner;
+        lock (idle)
+        {
+            owner = session;
+            if (idle.TryPop(out var existing)) return (existing, owner);
+        }
+        var connection = EncryptedSqlite.Open(path, keys.DatabaseKey);
+        try
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA journal_mode=WAL";
+            if (!Equals(command.ExecuteScalar(), "wal")) throw new InvalidDataException("Encrypted WAL is unavailable.");
+            command.CommandText = "PRAGMA synchronous=NORMAL; PRAGMA cache_size=-32768";
+            command.ExecuteNonQuery();
+            return (connection, owner);
+        }
+        catch { connection.Dispose(); throw; }
+    }
+
+    internal void Return(SqliteConnection connection, CancellationToken? owner)
+    {
+        lock (idle)
+        {
+            if (owner is { IsCancellationRequested: false } && owner == session && idle.Count < 2 && connection.State == System.Data.ConnectionState.Open)
+            {
+                idle.Push(connection);
+                return;
+            }
+        }
+        connection.Dispose();
+    }
+
+    internal DankaDbContext CreateContext(SqliteConnection connection) =>
+        DankaDbContext.ForVersion(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options, SchemaVersion, clock);
 
     public DankaDbContext OpenContext()
     {

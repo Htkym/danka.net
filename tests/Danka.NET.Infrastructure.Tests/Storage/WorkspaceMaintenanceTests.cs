@@ -46,7 +46,7 @@ public sealed class WorkspaceMaintenanceTests
     {
         await using var fixture = await Fixture.CreateAsync();
         var initial = (await fixture.Service.GetOverviewAsync()).Configuration;
-        var service = new WorkspaceProtectionService(new FailSecondTransaction(fixture.Manager), fixture.Session,
+        var service = new WorkspaceProtectionService(new FailReadback(fixture.Manager), fixture.Session,
             fixture.Writer, fixture.Manager, fixture.Clock);
         await Assert.ThrowsAsync<IOException>(() => service.SaveConfigurationAsync(new(Guid.NewGuid(), initial.Revision, null,
             initial.BackupIntervalMinutes, initial.RetainedBackupCount, 1, "自動ロックの短縮")).AsTask());
@@ -55,12 +55,13 @@ public sealed class WorkspaceMaintenanceTests
         Assert.Null(fixture.Session.Current);
     }
 
-    private sealed class FailSecondTransaction(IWorkspaceTransactionFactory inner) : IWorkspaceTransactionFactory
+    private sealed class FailReadback(IWorkspaceTransactionFactory inner) : IWorkspaceTransactionFactory
     {
-        private int calls;
+        public ValueTask<IWorkspaceReadSnapshot> BeginReadAsync(Guid userId, CancellationToken cancellationToken) =>
+            ValueTask.FromException<IWorkspaceReadSnapshot>(new IOException("readback-failure"));
+
         public ValueTask<IWorkspaceTransaction> BeginAsync(CancellationToken cancellationToken) =>
-            ++calls == 2 ? ValueTask.FromException<IWorkspaceTransaction>(new IOException("readback-failure"))
-                : inner.BeginAsync(cancellationToken);
+            inner.BeginAsync(cancellationToken);
     }
 
     [Fact, Trait("Acceptance", "T-SAFE-06")]

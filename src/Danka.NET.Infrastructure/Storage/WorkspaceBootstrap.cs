@@ -81,7 +81,7 @@ public sealed partial class WorkspaceBootstrap(PasswordCredentials passwords, Ti
             await WriteNewJsonAsync(pending, pointer, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(pending, Path.Combine(root, "workspace.json"), overwrite: false);
-            var handle = new WorkspaceHandle(root, final, pointer, keys, ownership, clock);
+            var handle = new WorkspaceHandle(root, final, pointer, keys, created.KeyRing, ownership, clock);
             keys = null; ownership = null;
             return new(handle, created.RecoveryCode);
         }
@@ -106,7 +106,7 @@ public sealed partial class WorkspaceBootstrap(PasswordCredentials passwords, Ti
             await ValidateDatabaseAsync(new(Path.Combine(generation, "dataset.db"), keys, clock, manifest.SchemaVersion), keys.KeyId, cancellationToken).ConfigureAwait(false);
             if (manifest.SchemaVersion != DatasetMetadata.CurrentSchemaVersion)
                 throw Error("WORKSPACE_UPGRADE_REQUIRED", "以前の形式の保存先です。管理者として保存形式を更新してください。元のデータは保持されます。");
-            var handle = new WorkspaceHandle(root, generation, pointer, keys, ownership, clock);
+            var handle = new WorkspaceHandle(root, generation, pointer, keys, ring, ownership, clock);
             keys = null; ownership = null;
             return handle;
         }

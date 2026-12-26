@@ -114,7 +114,7 @@ public sealed partial class WorkspaceBootstrap
             ownedPending = pending;
             await WriteNewJsonAsync(pending, pointer, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            var handle = new WorkspaceHandle(root, final, pointer, keys, ownership, clock);
+            var handle = new WorkspaceHandle(root, final, pointer, keys, ring, ownership, clock);
             var result = new CreatedWorkspace(handle, recoveryCode, acknowledged);
             commit(handle, demo, () =>
             {

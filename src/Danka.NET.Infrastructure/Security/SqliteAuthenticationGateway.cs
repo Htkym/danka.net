@@ -15,15 +15,14 @@ public sealed class SqliteAuthenticationGateway : IAuthenticationGateway, IDispo
     private readonly PasswordCredentials passwords;
     private readonly TimeProvider clock;
     private readonly SemaphoreSlim attempts = new(1);
-    private readonly AppUser dummyUser;
+    private static readonly Lazy<string> DummyHash = new(() =>
+        new PasswordCredentials().Hash(new AppUser(), Convert.ToHexString(RandomNumberGenerator.GetBytes(32))));
 
     public SqliteAuthenticationGateway(EncryptedDatasetDatabase database, PasswordCredentials passwords, TimeProvider? timeProvider = null)
     {
         this.database = database;
         this.passwords = passwords;
         clock = timeProvider ?? TimeProvider.System;
-        dummyUser = new AppUser();
-        dummyUser.CredentialHash = passwords.Hash(dummyUser, Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
     }
 
     public async ValueTask<UserAccess?> AuthenticateAsync(string loginName, string password, CancellationToken cancellationToken)
@@ -37,7 +36,7 @@ public sealed class SqliteAuthenticationGateway : IAuthenticationGateway, IDispo
             var user = await db.Set<AppUser>().SingleOrDefaultAsync(value => value.NormalizedLoginName == normalized, cancellationToken).ConfigureAwait(false);
             if (user is null || user.Status != UserStatus.Active)
             {
-                _ = passwords.Verify(dummyUser, password);
+                _ = passwords.Verify(new AppUser { CredentialHash = DummyHash.Value }, password);
                 return null;
             }
             var now = clock.GetUtcNow();

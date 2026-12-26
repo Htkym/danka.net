@@ -23,7 +23,11 @@ public sealed partial class MapService
         ArgumentNullException.ThrowIfNull(request);
         if (request.RevisionId == Guid.Empty || request.ExpectedRevision < 1) throw Invalid();
         InputValidation.Text(request.Reason, "公開理由", 2048);
-        return executor.ExecuteAsync(request.OperationId, "MapRevision.Publish.v1", Permission.PublishMap, request, PublishCoreAsync, cancellationToken);
+        long verified = -1;
+        return executor.ExecuteAsync(request.OperationId, "MapRevision.Publish.v1", Permission.PublishMap, request,
+            (operation, input, ct) => operation.Transaction.ContentChangeSequence == verified
+                ? PublishCoreAsync(operation, input, ct) : throw Conflict(), cancellationToken,
+            prepare: async ct => verified = await VerifyBackgroundsAsync(request.RevisionId, request.ExpectedRevision, Permission.PublishMap, ct).ConfigureAwait(false));
     }
 
     public ValueTask<MapSaveResult> ApproveVisitorBackgroundAsync(ApproveVisitorBackground request, CancellationToken cancellationToken = default)
@@ -31,7 +35,11 @@ public sealed partial class MapService
         ArgumentNullException.ThrowIfNull(request);
         if (request.RevisionId == Guid.Empty || request.ExpectedRevision < 1) throw Invalid();
         InputValidation.Text(request.Reason, "背景承認理由", 2048, required: true);
-        return executor.ExecuteAsync(request.OperationId, "MapVisitorBackground.Approve.v1", Permission.ApproveVisitorBackground, request, ApproveCoreAsync, cancellationToken);
+        long verified = -1;
+        return executor.ExecuteAsync(request.OperationId, "MapVisitorBackground.Approve.v1", Permission.ApproveVisitorBackground, request,
+            (operation, input, ct) => operation.Transaction.ContentChangeSequence == verified
+                ? ApproveCoreAsync(operation, input, ct) : throw Conflict(), cancellationToken,
+            prepare: async ct => verified = await VerifyBackgroundsAsync(request.RevisionId, request.ExpectedRevision, Permission.ApproveVisitorBackground, ct).ConfigureAwait(false));
     }
 
     public ValueTask<LedgerSaveResult> RevokeVisitorBackgroundAsync(RevokeVisitorBackground request, CancellationToken cancellationToken = default)
@@ -75,14 +83,12 @@ public sealed partial class MapService
         CheckRevision(request.RevisionId, request.ExpectedRevision, revision);
         if (revision!.Status != MapRevisionStatus.Draft) throw new UseCaseException("MAP_REVISION_IMMUTABLE", "公開できるのは下書きだけです。");
         var document = await repository.FindDocumentAsync(revision.MapDocumentId, token).ConfigureAwait(false) ?? throw Invalid();
-        var revisions = await repository.RevisionsAsync(document.Id, token).ConfigureAwait(false);
         var content = ToContent(revision, await repository.ShapesAsync(revision.Id, token).ConfigureAwait(false));
         ValidateDraft(content);
         var internalAsset = await ResolveAssetAsync(repository, content.InternalBackground, AssetKind.InternalMapImage, null, token).ConfigureAwait(false);
         var visitorAsset = await ResolveAssetAsync(repository, content.VisitorBackground, AssetKind.VisitorMapImage, MetadataPolicy.ReencodedWithoutMetadata, token).ConfigureAwait(false);
         if (revision.ContentDigest != MapContentDigest.Revision(content, internalAsset, visitorAsset))
             throw new UseCaseException("MAP_DIGEST_INVALID", "地図の保存内容を確認できません。下書きを読み直してください。");
-        await VerifyRetainedAssetsAsync(repository, revisions, token).ConfigureAwait(false);
         await ValidateVisitorApprovalAsync(repository, document, revision, token).ConfigureAwait(false);
         var issues = await PublicationIssuesAsync(operation.Transaction, document, revision, token).ConfigureAwait(false);
         if (issues.Count != 0 && string.IsNullOrWhiteSpace(request.Reason)) throw new UseCaseException("MAP_PUBLICATION_REASON_REQUIRED", "未紐付け・未確認・要確認の区画を含む公開には理由が必要です。");
@@ -113,7 +119,6 @@ public sealed partial class MapService
         var asset = await repository.FindAssetAsync(assetId, token).ConfigureAwait(false);
         RequireAsset(asset, AssetKind.VisitorMapImage, MetadataPolicy.ReencodedWithoutMetadata);
         await ValidateVisitorOriginAsync(repository, asset!, token).ConfigureAwait(false);
-        await VerifyAssetAsync(asset!, token).ConfigureAwait(false);
         var background = new MapBackgroundInput(assetId, revision.VisitorBackgroundScale, revision.VisitorBackgroundOffsetX, revision.VisitorBackgroundOffsetY);
         var approval = new VisitorBackgroundApproval
         {
@@ -138,15 +143,34 @@ public sealed partial class MapService
         return new(approval.Id, checked(request.ExpectedRevision + 1), operation.ResultContentSequence);
     }
 
-    private async ValueTask VerifyRetainedAssetsAsync(IMapRepository repository, IReadOnlyList<MapRevision> revisions, CancellationToken token)
+    private async ValueTask<long> VerifyBackgroundsAsync(Guid revisionId, long expected, Permission permission, CancellationToken token)
     {
-        var ids = revisions.SelectMany(value => new[] { value.InternalBackgroundAssetId, value.VisitorBackgroundAssetId }).Where(value => value is not null).Select(value => value!.Value).Distinct();
-        foreach (var id in ids)
+        var snapshot = await executor.ReadAsync(permission, async (transaction, ct) =>
         {
-            var asset = await repository.FindAssetAsync(id, token).ConfigureAwait(false);
-            if (asset is null) throw AssetCorrupt();
-            await VerifyAssetAsync(asset, token).ConfigureAwait(false);
-        }
+            var repository = transaction.Maps;
+            var revision = await repository.FindRevisionAsync(revisionId, ct).ConfigureAwait(false);
+            CheckRevision(revisionId, expected, revision);
+            var descriptors = new List<AssetDescriptor>();
+            if (permission == Permission.ApproveVisitorBackground)
+            {
+                if (revision!.VisitorBackgroundAssetId is not { } id)
+                    throw new UseCaseException("MAP_VISITOR_BACKGROUND_INVALID", "下書きに来訪者用背景を指定してください。");
+                var asset = await repository.FindAssetAsync(id, ct).ConfigureAwait(false);
+                RequireAsset(asset, AssetKind.VisitorMapImage, MetadataPolicy.ReencodedWithoutMetadata);
+                await ValidateVisitorOriginAsync(repository, asset, ct).ConfigureAwait(false);
+                descriptors.Add(asset);
+            }
+            else
+            {
+                var revisions = await repository.RevisionsAsync(revision!.MapDocumentId, ct).ConfigureAwait(false);
+                var ids = revisions.SelectMany(value => new[] { value.InternalBackgroundAssetId, value.VisitorBackgroundAssetId }).OfType<Guid>().Distinct();
+                foreach (var id in ids)
+                    descriptors.Add(await repository.FindAssetAsync(id, ct).ConfigureAwait(false) ?? throw AssetCorrupt());
+            }
+            return (transaction.ContentChangeSequence, descriptors);
+        }, token).ConfigureAwait(false);
+        foreach (var descriptor in snapshot.descriptors) await VerifyAssetAsync(descriptor, token).ConfigureAwait(false);
+        return snapshot.ContentChangeSequence;
     }
 
     internal static async ValueTask ValidateVisitorApprovalAsync(IMapRepository repository, MapDocument document, MapRevision revision, CancellationToken token)
@@ -163,7 +187,7 @@ public sealed partial class MapService
             throw new UseCaseException("MAP_VISITOR_BACKGROUND_UNAPPROVED", "来訪者用背景の素材または配置を承認し直してください。");
     }
 
-    private static async ValueTask<List<MapDiagnostic>> PublicationIssuesAsync(IWorkspaceTransaction transaction, MapDocument document, MapRevision revision, CancellationToken token)
+    private static async ValueTask<List<MapDiagnostic>> PublicationIssuesAsync(IReadOnlyWorkspaceTransaction transaction, MapDocument document, MapRevision revision, CancellationToken token)
     {
         var issues = new List<MapDiagnostic>();
         var shapes = await transaction.Maps.ShapesAsync(revision.Id, token).ConfigureAwait(false);

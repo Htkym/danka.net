@@ -66,11 +66,14 @@ public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if (generation != attempt) throw Expired();
+            var lifetime = new CancellationTokenSource();
+            try { gateway.StartSession(lifetime.Token); }
+            catch { lifetime.Dispose(); throw; }
             user = authenticated;
             if (!fixedIdleTimeout) idleTimeout = TimeSpan.FromMinutes(authenticated.AutoLockMinutes);
             protectionSettingsRevision = authenticated.ProtectionSettingsRevision;
             sessionId = Guid.NewGuid();
-            cancellation = new CancellationTokenSource();
+            cancellation = lifetime;
             lastActivity = clock.GetTimestamp();
             timer.Change(this.idleTimeout, Timeout.InfiniteTimeSpan);
         }

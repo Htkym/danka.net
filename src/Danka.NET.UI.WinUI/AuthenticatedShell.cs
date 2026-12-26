@@ -70,9 +70,12 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
                 admin ? Label("共用PCでは使用禁止。次回から管理者として自動ログインします。", 12).MaxWidth(256) : null)))
                 .AutomationId("Account").AutomationName("利用者とログイン設定").WithKey($"Account-{preferenceFailures}");
         var title = TitleBar(temple.Length == 0 ? "Danka.NET" : $"Danka.NET　{temple}").AutoRefreshDragRegions()
-            .Content(HStack(16, Badge(runtime.Lifecycle.IsDemo ? "試用台帳" : "保存先").ToolTip(path).AutomationName(path),
-                width >= 1160 ? TextBlock(path).MaxWidth(172).TextTrimming(TextTrimming.CharacterEllipsis)
+            .Content(HStack(8, width >= 1200 ? Badge(runtime.Lifecycle.IsDemo ? "試用台帳" : "保存先").ToolTip(path).AutomationName(path) : null,
+                width >= 1530 ? TextBlock(path).MaxWidth(172).TextTrimming(TextTrimming.CharacterEllipsis)
                     .ToolTip(path).VAlign(VerticalAlignment.Center) : null,
+                EntityLookupPicker("GlobalSearch", "台帳を横断検索", LookupKindTarget.All,
+                    hit => _ = SwitchAsync(hit.Target, hit.Id)).Provide(WorkspaceRuntime.Lease, Props)
+                    .Width(Math.Clamp(width - 838, 160, 384)),
                 Badge(label, warning).AutomationId("BackupStatus").ToolTip(status.LastSuccessfulAtUtc is { } at
                     ? $"最終成功　{at.ToLocalTime():yyyy/MM/dd HH:mm}" : "バックアップ成功の記録がありません")))
             .RightHeader(HStack(8, user, Btn("Lock", "ロック", () => _ = LockAsync()).SubtleButton()));
@@ -108,9 +111,9 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
         refresh();
     }
 
-    private async Task SwitchAsync(Area target)
+    private async Task SwitchAsync(Area target, Guid? record = null)
     {
-        if (switching || area == target) return;
+        if (switching || area == target && record is null) return;
         switching = true;
         try
         {
@@ -126,7 +129,7 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
                 foreach (var stale in mounted.Keys.Where(page => page != area).ToArray()) mounted.Remove(stale);
                 contentSequence = settings.ContentChangeSequence;
             }
-            runtime.Open(target);
+            runtime.Open(target, record);
         }
         catch (OperationCanceledException) when (Props.CancellationToken.IsCancellationRequested) { }
         catch (Exception error)

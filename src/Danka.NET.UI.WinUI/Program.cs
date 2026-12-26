@@ -187,6 +187,7 @@ internal sealed class WorkspaceRoot : Component
                 if (args.Key == VirtualKey.Escape) runtime.Guard.Current?.Escape();
                 else if (ctrl && args.Key == VirtualKey.S) runtime.Guard.Current?.Save();
                 else if (ctrl && args.Key == VirtualKey.F) FocusSearch(root);
+                else if (ctrl && args.Key == VirtualKey.K) FocusSearch(root, global: true);
                 else return;
                 args.Handled = true;
             }
@@ -226,16 +227,19 @@ internal sealed class WorkspaceRoot : Component
         return session;
     }
 
-    private static bool FocusSearch(DependencyObject node)
+    private static bool FocusSearch(DependencyObject node, bool global = false)
     {
         if (node is UIElement { Visibility: Visibility.Collapsed }) return false;
-        if (node is Microsoft.UI.Xaml.Controls.TextBox input && IsSearchField(input) && input.Focus(FocusState.Keyboard))
+        if (global && node is Microsoft.UI.Xaml.Controls.AutoSuggestBox suggest &&
+            Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(suggest) == "GlobalSearch")
+            return suggest.Focus(FocusState.Keyboard);
+        if (!global && node is Microsoft.UI.Xaml.Controls.TextBox input && IsSearchField(input) && input.Focus(FocusState.Keyboard))
         {
             input.SelectAll();
             return true;
         }
         for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node); i++)
-            if (FocusSearch(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(node, i))) return true;
+            if (FocusSearch(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(node, i), global)) return true;
         return false;
     }
 

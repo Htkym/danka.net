@@ -18,6 +18,10 @@ internal static partial class DankaUI
     {
         private sealed record Matches(string Query, LookupKindTarget Target, LookupHit[] Hits);
         private const string Create = "＋ 新しい人物として登録して紐付ける";
+        private Action<Native.AutoSuggestBox, Native.AutoSuggestBoxQuerySubmittedEventArgs>? submit;
+
+        private void Submit(Native.AutoSuggestBox sender, Native.AutoSuggestBoxQuerySubmittedEventArgs e) => submit?.Invoke(sender, e);
+
         public override Element Render()
         {
             var runtime = UseContext(WorkspaceRuntime.Context);
@@ -62,25 +66,44 @@ internal static partial class DankaUI
                 }
                 return suggestions.ToArray();
             }, current, canCreate);
-            var picker = AutoSuggestBox(text, setText).Header(Props.Label).AutomationName(Props.Label)
+            var global = Props.Target == LookupKindTarget.All;
+            submit = (box, args) =>
+            {
+                if (lease.CancellationToken.IsCancellationRequested || current is null || current.Query != box.Text ||
+                    box.ItemsSource is not Native.ListViewItem[] visible || !ReferenceEquals(visible, items)) return;
+                var item = args.ChosenSuggestion as Native.ListViewItem;
+                if (item is null && global && visible.Length == 1) item = visible[0];
+                if (item is null || !visible.Contains(item)) return;
+                if (item.Tag is LookupHit hit) Props.Selected(hit);
+                else Props.Create?.Invoke(box.Text);
+                setText("");
+            };
+            var picker = AutoSuggestBox(text, setText).AutomationName(Props.Label)
                 .AutomationId(Props.Id).OnMount(element =>
                 {
                     var box = (Native.AutoSuggestBox)element;
                     box.UpdateTextOnSelect = false;
-                    box.QuerySubmitted += (_, args) =>
-                    {
-                        if (args.ChosenSuggestion is not Native.ListViewItem item || lease.CancellationToken.IsCancellationRequested ||
-                            box.ItemsSource is not Native.ListViewItem[] visible || !visible.Contains(item)) return;
-                        if (item.Tag is LookupHit hit) Props.Selected(hit);
-                        else Props.Create?.Invoke(box.Text);
-                        setText("");
-                    };
+                    box.QuerySubmitted += Submit;
+                }).OnUnmount(element =>
+                {
+                    var box = (Native.AutoSuggestBox)element;
+                    box.QuerySubmitted -= Submit;
+                    box.IsSuggestionListOpen = false;
+                    box.ItemsSource = null;
+                    submit = null;
+                }).Set(box =>
+                {
+                    box.Header = global ? null : Props.Label;
+                    box.PlaceholderText = global ? "横断検索　Ctrl+K" : "";
+                    box.MaxSuggestionListHeight = 420;
                 }).Set(box =>
                 {
                     if (ReferenceEquals(box.ItemsSource, items)) return;
                     box.ItemsSource = items;
                     box.IsSuggestionListOpen = items.Length > 0;
                 });
+            if (global)
+                return picker.ToolTip(message.Length > 0 ? message : "世帯・氏名・旧姓・電話番号・法名・区画番号で検索");
             return VStack(4, picker, message.Length > 0 ? Label(message, 12) : null);
         }
 
@@ -111,6 +134,14 @@ internal static partial class DankaUI
     {
         switch (target)
         {
+            case LookupKindTarget.All:
+                var matches = await bus.SendAsync(new SearchDirectory(text), token);
+                return [
+                    .. matches.Households.Select(h => new LookupHit(h.Id, "世帯　" + h.DisplayNameRaw, $"{h.HouseholdCode}　{h.AddressRaw}", Area.Roster)),
+                    .. matches.People.Select(p => new LookupHit(p.Id, "人物　" + p.NameRaw, $"{p.ReadingRaw}　{p.Households}", Area.Roster)),
+                    .. matches.Deceased.Select(d => new LookupHit(d.Id, "過去帳　" + d.SecularNameRaw, $"{d.DharmaNameRaw}　{d.DeathDateRaw}", Area.Memorial)),
+                    .. matches.Spaces.Select(b => new LookupHit(b.Id, "墓所　" + b.Input.CodeRaw, b.CurrentHolders, Area.Burial))
+                ];
             case LookupKindTarget.Person:
                 var people = await bus.SendAsync(new GetPersonList(text, Take: 12), token);
                 return people.Select(p => new LookupHit(p.Id, p.NameRaw, $"{p.ReadingRaw}　{p.Households}")).ToArray();
@@ -127,5 +158,5 @@ internal static partial class DankaUI
     }
 }
 
-internal enum LookupKindTarget { Person, Household, Deceased, Space }
-internal sealed record LookupHit(Guid Id, string Name, string Detail);
+internal enum LookupKindTarget { Person, Household, Deceased, Space, All }
+internal sealed record LookupHit(Guid Id, string Name, string Detail, Area Target = Area.Roster);

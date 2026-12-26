@@ -34,6 +34,24 @@ public sealed class HouseholdServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GlobalSearchUsesCurrentPermissionsAndReturnsBoundedLinkedCandidatesWithOriginalGlyphs()
+    {
+        await fixture.SignInAsync("editor");
+        var id = Guid.NewGuid();
+        await Service.RegisterAsync(new(Guid.NewGuid(), id, new("架空家", PhoneRaw: "０３－１２３４－５６７８"),
+            new(new("髙橋　花子")), [new(new("髙橋　太郎"))]));
+        var search = new SearchDirectoryHandler(fixture.Transactions, fixture.Session);
+        await fixture.SignInAsync("viewer");
+        var found = await search.HandleAsync(new("高橋 花子"), default);
+        Assert.Equal("髙橋　花子", Assert.Single(found.People).NameRaw);
+        Assert.Equal(id, Assert.Single(found.Households).Id);
+        Assert.Equal(id, Assert.Single((await search.HandleAsync(new("0312345678"), default)).Households).Id);
+        Assert.Empty((await search.HandleAsync(new(" － -"), default)).People);
+        fixture.Session.Lock();
+        await Assert.ThrowsAsync<UseCaseException>(() => search.HandleAsync(new("高橋"), default).AsTask());
+    }
+
+    [Fact]
     public async Task InvalidFamilyMemberDoesNotLeaveAnEmptyHouseholdOrConsumeTheOperation()
     {
         await fixture.SignInAsync("editor");

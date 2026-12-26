@@ -33,7 +33,7 @@ internal static class SearchIndex
             """;
         query += target switch
         {
-            "Household" => "SELECT EntityId AS Id FROM hits WHERE Kind='Household'",
+            "Household" => "SELECT EntityId AS Id FROM hits WHERE Kind='Household' UNION ALL SELECT Id FROM homes",
             "Person" => """
                 SELECT EntityId AS Id FROM hits WHERE Kind='Person'
                 UNION ALL SELECT PersonId FROM PersonSearchAlias WHERE NOT IsDeleted AND Id IN (SELECT EntityId FROM hits WHERE Kind='PersonSearchAlias')

@@ -433,7 +433,7 @@ public sealed partial class WorkspaceRestoreTests
                 await using var db = workspace.Database.OpenContext();
                 var administrator = await db.Set<AppUser>().SingleAsync(token);
                 var metadata = await db.Set<DatasetMetadata>().SingleAsync(token);
-                var template = await db.Set<GuideTemplateSettings>().SingleAsync(token);
+                var template = await db.Set<GuideTemplateSettings>().SingleAsync(value => value.TemplateId == "visitor-guide", token);
                 var district = new BasicLookup { Id = Guid.NewGuid(), Kind = LookupKind.District, Code = "north", LabelRaw = "北地区" };
                 var category = new BasicLookup { Id = Guid.NewGuid(), Kind = LookupKind.HouseholdCategory, Code = "member", LabelRaw = "檀家" };
                 var household = new Household { Id = HouseholdId, DisplayNameRaw = HouseholdName, SearchKey = HouseholdName, DistrictId = district.Id, CategoryId = category.Id, NoteRaw = "原文世帯備考" };

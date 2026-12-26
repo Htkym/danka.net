@@ -4,6 +4,41 @@ namespace Danka.NET.Domain.Maps;
 
 public readonly record struct MapRectangle(double X, double Y, double Width, double Height)
 {
+    private static readonly MapPoint[] Corners = [new(0, 0), new(1, 0), new(1, 1), new(0, 1)];
+
+    public MapPoint Rotate(MapPoint point, double degrees)
+    {
+        if (degrees == 0) return point;
+        var x = X + Width / 2;
+        var y = Y + Height / 2;
+        var (sin, cos) = double.SinCosPi(degrees / 180);
+        return new(x + (point.X - x) * cos - (point.Y - y) * sin, y + (point.X - x) * sin + (point.Y - y) * cos);
+    }
+
+    public MapPoint[] Outline(double degrees, MapPolygon? polygon)
+    {
+        var points = polygon?.Vertices ?? Corners;
+        var outline = new MapPoint[points.Count];
+        for (var i = 0; i < points.Count; i++)
+            outline[i] = Rotate(new(X + points[i].X * Width, Y + points[i].Y * Height), degrees);
+        return outline;
+    }
+
+    public bool Contains(MapPoint point) => point.X >= X && point.X <= X + Width && point.Y >= Y && point.Y <= Y + Height;
+
+    public MapRectangle VisualBounds(double degrees, MapPolygon? polygon)
+    {
+        if (degrees == 0 && polygon is null) return this;
+        var points = Outline(degrees, polygon);
+        var left = points.Min(p => p.X);
+        var top = points.Min(p => p.Y);
+        return new(left, top, points.Max(p => p.X) - left, points.Max(p => p.Y) - top);
+    }
+
+    public bool Fits(double width, double height, double degrees, MapPolygon? polygon) =>
+        double.IsFinite(degrees) && degrees is >= 0 and < 360 && Validate(width, height).Count == 0 &&
+        (degrees == 0 || VisualBounds(degrees, polygon).Validate(width, height).Count == 0);
+
     public IReadOnlyList<DomainIssue> Validate(double canvasWidth, double canvasHeight)
     {
         var issues = new List<DomainIssue>();

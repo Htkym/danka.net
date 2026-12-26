@@ -25,7 +25,8 @@ internal sealed class SqliteMapRepository(DankaDbContext db) : IMapRepository
         await db.Set<MapDocument>().Where(value => value.Status == MapDocumentStatus.Active && (siteId == null || value.BurialSiteId == siteId))
             .OrderBy(value => value.InternalNameRaw).ThenBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
     public async ValueTask<MapDocument?> FindDocumentAsync(Guid id, CancellationToken token) => await db.Set<MapDocument>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
-    public async ValueTask<MapRevision?> FindRevisionAsync(Guid id, CancellationToken token) => await db.Set<MapRevision>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
+    public async ValueTask<MapRevision?> FindRevisionAsync(Guid id, CancellationToken token) =>
+        await db.Set<MapRevision>().Include(value => value.Facilities).SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
     public async ValueTask<IReadOnlyList<MapRevision>> RevisionsAsync(Guid documentId, CancellationToken token) =>
         await db.Set<MapRevision>().Where(value => value.MapDocumentId == documentId).OrderByDescending(value => value.Version).ToArrayAsync(token).ConfigureAwait(false);
     public async ValueTask<IReadOnlyList<MapShape>> ShapesAsync(Guid revisionId, CancellationToken token) =>
@@ -54,6 +55,7 @@ internal sealed class SqliteMapRepository(DankaDbContext db) : IMapRepository
     public void Update(MapDocument value) => db.Entry(value).Property(row => row.Revision).IsModified = true;
     public void Update(MapRevision value) => db.Entry(value).Property(row => row.Revision).IsModified = true;
     public void Remove(MapShape value) => db.Remove(value);
+    public void Remove(MapFacility value) => db.Remove(value);
     public async ValueTask SupersedeAsync(MapRevision value, CancellationToken token)
     {
         if (value.Status != MapRevisionStatus.Published) throw new InvalidOperationException("Only the current published revision may be superseded.");

@@ -24,6 +24,7 @@ public interface IMapRepository
     void Update(MapDocument value);
     void Update(MapRevision value);
     void Remove(MapShape value);
+    void Remove(MapFacility value);
     // Release the partial unique Published index inside the same transaction before publishing its successor.
     ValueTask SupersedeAsync(MapRevision value, CancellationToken token);
 }

@@ -74,6 +74,7 @@ internal static class DatasetSchema
                         nameof(EntryKind) => ["Baseline", "Correction"],
                         nameof(CurrentRecordStatus) => ["Current", "Voided"],
                         nameof(UsageStatus) => ["Unknown", "Vacant", "InUse"],
+                        nameof(ShapeKind) => ["Rectangle"],
                         _ => Enum.GetNames(type)
                     };
                     var allowed = string.Join(",", names.Select(name => "'" + name + "'"));

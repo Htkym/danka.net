@@ -141,7 +141,7 @@ public sealed partial class WorkspaceArchiveWriter(LocalWorkspaceManager workspa
         string[] omissions = header.Kind == ArchiveKind.Backup ? ["LocalProtectedPayload", "RecoveryCodePlaintext"] :
             ["AppUser.CredentialHash", "AppUser.CredentialProfileVersion", "AppUser.CredentialUpdatedAtUtc", "AppUser.FailedAttemptCount", "AppUser.LockoutUntilUtc", "AppUser.SecurityVersion",
              "AuditEvent.BeforeAfterJson.AuthenticationState", "DatasetKeys", "LocalProtectedPayload", "RecoveryCodePlaintext"];
-        return new(1, header.Kind, header.ArchiveId, header.DatasetId, clock.GetUtcNow(), "0.1-dev", DatasetMetadata.CurrentSchemaVersion, "1",
+        return new(1, header.Kind, header.ArchiveId, header.DatasetId, clock.GetUtcNow(), "0.1-dev", DatasetMetadata.CurrentSchemaVersion, MapRevision.CurrentSchemaVersion,
             EncryptedSqlite.CryptoProfile, snapshot.ContentSequence, snapshot.AuditSequence, tables, revisions, templates, files, omissions, "Complete");
     }
 

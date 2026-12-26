@@ -31,7 +31,7 @@ internal static class PortableTableCodec
         "DatasetMetadata", "BasicLookup", "AppUser", "ProtectionSettings", "GuideTemplateSettings", "GuideTemplateResource", "AuditEvent", "OperationReceipt", "MaintenanceRun"
     ];
 
-    internal static IReadOnlyList<string> Tables { get; } = LegacyTables;
+    internal static IReadOnlyList<string> Tables { get; } = [.. LegacyTables, "MapFacility"];
     internal static IReadOnlyList<string> TablesFor(int version) => version < 3 ? LegacyTables : Tables;
 
     private static readonly IReadOnlyDictionary<string, HashSet<string>> LegacyColumns = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)
@@ -80,6 +80,8 @@ internal static class PortableTableCodec
         columns["MaintenanceRun"].Add("VerificationJson");
         WithDate(columns["BurialRight"], "EndedOn").Add("PredecessorId");
         WithDate(columns["IntermentRecord"], "EndedOn").UnionWith(["PredecessorId", "IntermentKind"]);
+        columns["MapShape"].Add("VerticesJson");
+        columns["MapFacility"] = Names("MapRevisionId", "MarkerId", "Kind", "X", "Y");
         return columns;
     }
 

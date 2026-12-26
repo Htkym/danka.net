@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Danka.NET.Application.Storage;
+using Danka.NET.Domain.Maps;
 using Danka.NET.Domain.Records;
 using Danka.NET.Infrastructure.Protection;
 using Microsoft.Data.Sqlite;
@@ -37,6 +38,7 @@ public sealed partial class WorkspaceBootstrap
         if (!templates.OrderBy(pair => pair.Key, StringComparer.Ordinal).SequenceEqual(manifest.TemplateVersions.OrderBy(pair => pair.Key, StringComparer.Ordinal)))
             throw new InvalidDataException("Restored template version mismatch.");
         await ValidateArchiveRelationsAsync(connection, token).ConfigureAwait(false);
+        if (database.SchemaVersion >= 3) await ValidateGeometryAsync(db, token).ConfigureAwait(false);
         var descriptors = await db.Set<AssetDescriptor>().AsNoTracking().ToArrayAsync(token).ConfigureAwait(false);
         var expectedAssets = manifest.Files.Where(file => file.AssetId is not null).ToDictionary(file => file.AssetId!.Value);
         if (descriptors.Length != expectedAssets.Count) throw new InvalidDataException("Restored asset inventory mismatch.");
@@ -52,6 +54,28 @@ public sealed partial class WorkspaceBootstrap
                 asset.StoredLength, asset.PlaintextSha256, asset.CiphertextSha256), token).ConfigureAwait(false);
             CryptographicOperations.ZeroMemory(bytes);
         }
+    }
+
+    private static async Task ValidateGeometryAsync(DankaDbContext db, CancellationToken token)
+    {
+        var shapes = from shape in db.Set<MapShape>().AsNoTracking()
+                     join map in db.Set<MapRevision>() on shape.MapRevisionId equals map.Id
+                     where shape.ShapeKind == ShapeKind.Polygon || shape.RotationDegrees != 0
+                     select new { shape, map.CanvasWidth, map.CanvasHeight, map.SchemaVersion };
+        await foreach (var row in shapes.AsAsyncEnumerable().WithCancellation(token).ConfigureAwait(false))
+        {
+            var shape = row.shape;
+            var bounds = new MapRectangle(shape.X, shape.Y, shape.Width, shape.Height);
+            if (row.SchemaVersion != MapRevision.CurrentSchemaVersion || !bounds.Fits(row.CanvasWidth, row.CanvasHeight, shape.RotationDegrees, shape.Polygon))
+                throw new InvalidDataException("Invalid map outline.");
+        }
+        var invalid = from marker in db.Set<MapFacility>()
+                      join map in db.Set<MapRevision>() on marker.MapRevisionId equals map.Id
+                      where map.SchemaVersion != MapRevision.CurrentSchemaVersion || marker.X > map.CanvasWidth || marker.Y > map.CanvasHeight
+                      select marker;
+        if (await invalid.AnyAsync(token).ConfigureAwait(false) ||
+            await db.Set<MapFacility>().GroupBy(marker => marker.MapRevisionId).AnyAsync(group => group.Count() > 1000, token).ConfigureAwait(false))
+            throw new InvalidDataException("Invalid map facilities.");
     }
 
     private static async Task ValidateArchiveRelationsAsync(SqliteConnection connection, CancellationToken token)

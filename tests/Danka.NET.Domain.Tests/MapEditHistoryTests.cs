@@ -122,6 +122,47 @@ public sealed class MapEditHistoryTests
         Assert.Equal(120, Assert.Single(history.Current).Bounds.X);
     }
 
+    [Fact]
+    public void PolygonAndRotationUseTheirVisibleContoursAndNeverReuseOldEvidence()
+    {
+        var vertices = new MapPoint[] { new(0, 0), new(1, 0), new(1, 0.4), new(0.4, 0.4), new(0.4, 1), new(0, 1) };
+        var polygon = new MapPolygon(vertices);
+        vertices[0] = new(0.8, 0.8);
+        var shape = Shape(20, Guid.NewGuid(), Guid.NewGuid()) with { Polygon = polygon };
+        Assert.True(shape.Contains(new(21, 18)));
+        Assert.False(shape.Contains(new(28, 18)));
+        var history = new MapEditHistory(100, 100, [shape]);
+        history.Apply([shape with { RotationDegrees = 90 }]);
+        var rotated = history.Current.Single();
+        Assert.Null(rotated.VerificationRecordId);
+        Assert.False(rotated.Contains(new(21, 18)));
+        Assert.True(rotated.Contains(new(28, 18)));
+        history.Duplicate(shape.ShapeId, Guid.NewGuid(), new(20, 0));
+        Assert.Equal(polygon, history.Current[1].Polygon);
+        Assert.Equal(90, history.Current[1].RotationDegrees);
+        var marker = new MapMarkerDraft(Guid.NewGuid(), FacilityKind.Water, new(10, 20));
+        history.ApplyMarkers([marker]);
+        Assert.Throws<DomainValidationException>(() => history.ApplyMarkers([marker, marker]));
+        Assert.True(history.Undo());
+        Assert.Empty(history.Markers);
+        Assert.Equal(2, history.Current.Count);
+        Assert.True(history.Redo());
+        Assert.Equal(marker, history.Markers.Single());
+    }
+
+    [Fact]
+    public void RejectsDegenerateOrSelfIntersectingPolygonsAndRotatedCornersOutsideCanvas()
+    {
+        Assert.Throws<DomainValidationException>(() => new MapPolygon([new(0, 0), new(0, 1), new(0, 0)]));
+        Assert.Throws<DomainValidationException>(() => new MapPolygon([new(0, 0), new(1, 1), new(0, 1), new(0.6, 0)]));
+        Assert.Throws<DomainValidationException>(() => new MapPolygon([new(0, 0), new(0, 1), new(double.NaN, 0)]));
+        var shape = Shape(0);
+        var history = new MapEditHistory(100, 100, [shape]);
+        Assert.Throws<DomainValidationException>(() => history.Apply([shape with { RotationDegrees = 45 }]));
+        Assert.Equal(shape, history.Current.Single());
+        Assert.False(history.CanUndo);
+    }
+
     private static MapShapeDraft Shape(double x, Guid? burialSpaceId = null, Guid? verificationRecordId = null) =>
         new(Guid.NewGuid(), new(x, 10, 10, 10), burialSpaceId, verificationRecordId, 0);
 }

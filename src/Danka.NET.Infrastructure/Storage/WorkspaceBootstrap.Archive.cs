@@ -107,7 +107,8 @@ public sealed partial class WorkspaceBootstrap
     {
         var tables = PortableTableCodec.TablesFor(manifest.DatabaseSchemaVersion);
         if (manifest.FormatVersion != 1 || manifest.Kind != header.Kind || manifest.ArchiveId != header.ArchiveId || manifest.DatasetId != header.DatasetId ||
-            manifest.DatabaseSchemaVersion is < 1 or > DatasetMetadata.CurrentSchemaVersion || manifest.MapSchemaVersion != "1" || manifest.DatabaseProfile != EncryptedSqlite.CryptoProfile ||
+            manifest.DatabaseSchemaVersion is < 1 or > DatasetMetadata.CurrentSchemaVersion ||
+            manifest.MapSchemaVersion != (manifest.DatabaseSchemaVersion < 3 ? "1" : MapRevision.CurrentSchemaVersion) || manifest.DatabaseProfile != EncryptedSqlite.CryptoProfile ||
             manifest.CompletenessStatus != "Complete" || manifest.CreatedAtUtc.Offset != TimeSpan.Zero || manifest.SnapshotContentSequence < 0 || manifest.SnapshotAuditSequence < 0 ||
             manifest.Entities is null || manifest.Files is null || manifest.RetainedRevisions is null || manifest.TemplateVersions is null || manifest.OmittedSecrets is null ||
             manifest.Entities.Count != tables.Count || manifest.Entities.Select(row => row.Table).Distinct(StringComparer.Ordinal).Count() != tables.Count ||

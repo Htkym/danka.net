@@ -40,6 +40,13 @@ public sealed partial class WorkspaceRestoreTests
                 Assert.Null(burial.PredecessorId);
                 Assert.Null(burial.EndedOn);
                 Assert.Equal("納骨原文", burial.IntermentDate?.RawText);
+                Assert.All(db.Set<MapShape>(), shape =>
+                {
+                    Assert.Equal(ShapeKind.Rectangle, shape.ShapeKind);
+                    Assert.Null(shape.Polygon);
+                    Assert.Equal(0, shape.RotationDegrees);
+                });
+                Assert.Empty(db.Set<MapFacility>());
             }
             var pointer = await File.ReadAllBytesAsync(Path.Combine(target, "workspace.json"));
             var bytes = await File.ReadAllBytesAsync(archive);

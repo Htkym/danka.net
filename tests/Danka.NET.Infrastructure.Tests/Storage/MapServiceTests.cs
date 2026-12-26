@@ -15,6 +15,57 @@ public sealed class MapServiceTests : IDisposable
     private readonly WorkspaceFixture fixture = new();
     private MapService Service => new(fixture.Transactions, fixture.Session, new UnusedAssetStore(), fixture.Clock);
 
+    [Fact]
+    public async Task MapRevisionsPreserveFacilitiesAndInvalidateEvidenceForChangedContoursOnly()
+    {
+        await fixture.SignInAsync();
+        var (site, space) = await AddSiteAndSpaceAsync();
+        var shape = new MapShapeDraft(Guid.NewGuid(), new(20, 20, 40, 30), space, null, 0, 15,
+            new([new(0, 0), new(1, 0), new(1, 0.4), new(0.5, 0.4), new(0.5, 1), new(0, 1)]));
+        var markers = Enum.GetValues<FacilityKind>().Select((kind, i) => new MapMarkerDraft(Guid.NewGuid(), kind, new(10 + i * 15, 80))).ToArray();
+        var initial = new SaveMapDraft(Guid.NewGuid(), Guid.NewGuid(), 0, Guid.NewGuid(), 0, site, "架空図面", new(100, 100, [shape], Markers: markers));
+        var saved = await Service.SaveDraftAsync(initial);
+        Assert.Equal(saved, await Service.SaveDraftAsync(initial));
+        var read = (await Service.RevisionAsync(initial.RevisionId))!;
+        Assert.Equal(shape, read.Content.Shapes.Single());
+        Assert.Equal(markers.OrderBy(value => value.Id), read.Content.Markers!);
+        var verified = await Service.VerifyShapeAsync(new(Guid.NewGuid(), read.Id, read.Revision, shape.ShapeId,
+            Danka.NET.Domain.Dates.VerificationStatus.Confirmed, "現地で確認"));
+        var published = await Service.PublishAsync(new(Guid.NewGuid(), read.Id, verified.Revision, "区画は確認中"));
+        var source = (await Service.RevisionAsync(read.Id))!;
+        var copy = initial with
+        {
+            OperationId = Guid.NewGuid(), RevisionId = Guid.NewGuid(), BaseRevisionId = read.Id,
+            ExpectedDocumentRevision = published.DocumentRevision, Content = source.Content
+        };
+        var copied = await Service.SaveDraftAsync(copy);
+        var moved = markers[0] with { Position = new(40, 90) };
+        var edit = copy with
+        {
+            OperationId = Guid.NewGuid(), ExpectedRevision = copied.Revision, ExpectedDocumentRevision = copied.DocumentRevision,
+            Reason = "入口の位置を変更", Content = source.Content with { Markers = [moved] }
+        };
+        var adjusted = await Service.SaveDraftAsync(edit);
+        var draft = (await Service.RevisionAsync(copy.RevisionId))!;
+        Assert.NotEqual(source.ContentDigest, draft.ContentDigest);
+        Assert.Equal(moved, draft.Content.Markers!.Single());
+        var verifiedShape = draft.Content.Shapes.Single();
+        Assert.NotNull(verifiedShape.VerificationRecordId);
+        var rotated = edit with
+        {
+            OperationId = Guid.NewGuid(), ExpectedRevision = adjusted.Revision, ExpectedDocumentRevision = adjusted.DocumentRevision,
+            Reason = "向きを変更", Content = draft.Content with { Shapes = [verifiedShape with { RotationDegrees = 45 }] }
+        };
+        await Service.SaveDraftAsync(rotated);
+        var result = (await Service.RevisionAsync(copy.RevisionId))!;
+        Assert.Null(result.Content.Shapes.Single().VerificationRecordId);
+        Assert.NotEqual(draft.ContentDigest, result.ContentDigest);
+        var unchanged = (await Service.RevisionAsync(read.Id))!;
+        Assert.Equal(source.ContentDigest, unchanged.ContentDigest);
+        Assert.Equal(markers.Length, unchanged.Content.Markers!.Count);
+        Assert.Equal(source.Content.Shapes, unchanged.Content.Shapes);
+    }
+
     [Fact, Trait("Acceptance", "T-MAP-08")]
     public async Task DiagnosticsDistinguishUnconfirmedLocationFromMissingShape()
     {

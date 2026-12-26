@@ -30,7 +30,7 @@ public sealed partial class WorkspaceRestoreTests
         var sourceInventory = await fixture.InventoryAsync();
         var sourceKeys = await fixture.RowKeysAsync();
         var sourceRevisions = await fixture.EntityRevisionsAsync();
-        Assert.Equal(30, sourceInventory.Length);
+        Assert.Equal(31, sourceInventory.Length);
         Assert.All(sourceInventory, table => Assert.True(table.Rows > 0, table.Table));
         var archive = await fixture.CreateArchiveAsync(portable);
         var target = Path.Combine(fixture.Root, portable ? "portable-target" : "backup-target");
@@ -216,6 +216,11 @@ public sealed partial class WorkspaceRestoreTests
                 value => Assert.Equal((fixture.DraftRevisionId, MapRevisionStatus.Draft), (value.Id, value.Status)));
             var shape = await db.Set<MapShape>().SingleAsync(value => value.MapRevisionId == fixture.PublishedRevisionId && value.ShapeId == fixture.PublishedShapeId, token);
             Assert.Equal(fixture.VerificationId, shape.VerificationRecordId);
+            var draft = await db.Set<MapShape>().SingleAsync(value => value.MapRevisionId == fixture.DraftRevisionId, token);
+            Assert.Equal(30, draft.RotationDegrees);
+            Assert.Equal(new MapPoint(0.5, 0.5), draft.Polygon!.Vertices[2]);
+            var marker = await db.Set<MapFacility>().SingleAsync(token);
+            Assert.Equal((fixture.DraftRevisionId, FacilityKind.Stairs, 63d, 27d), (marker.MapRevisionId, marker.Kind, marker.X, marker.Y));
             var verification = await db.Set<MapVerificationRecord>().SingleAsync(value => value.Id == fixture.VerificationId, token);
             Assert.Equal((fixture.MapDocumentId, fixture.PublishedRevisionId, fixture.SpaceId), (verification.MapDocumentId, verification.SourceRevisionId, verification.BurialSpaceId));
             var approval = await db.Set<VisitorBackgroundApproval>().SingleAsync(value => value.Id == fixture.ApprovalId, token);
@@ -464,6 +469,13 @@ public sealed partial class WorkspaceRestoreTests
                 var firstContent = Content(supersededShape, null);
                 var publishedContent = Content(PublishedShapeId, null);
                 var draftContent = Content(draftShape, null);
+                var polygon = new MapPolygon([new(0, 0), new(1, 0), new(0.5, 0.5), new(0, 1)]);
+                var marker = new MapMarkerDraft(Guid.NewGuid(), FacilityKind.Stairs, new(63, 27));
+                draftContent = draftContent with
+                {
+                    Shapes = [draftContent.Shapes[0] with { RotationDegrees = 30, Polygon = polygon }],
+                    Markers = [marker]
+                };
                 var document = new MapDocument { Id = MapDocumentId, BurialSiteId = site.Id, InternalNameRaw = "復旧対象図", Status = MapDocumentStatus.Active };
                 var superseded = Revision(SupersededRevisionId, MapDocumentId, 1, MapRevisionStatus.Draft, null, firstContent, internalMap, visitorMap);
                 var published = Revision(PublishedRevisionId, MapDocumentId, 2, MapRevisionStatus.Draft, SupersededRevisionId, publishedContent, internalMap, visitorMap);
@@ -516,8 +528,11 @@ public sealed partial class WorkspaceRestoreTests
                 document.PublishedRevisionId = PublishedRevisionId;
                 await db.SaveChangesAsync(token);
                 draft.VisitorBackgroundApprovalId = ApprovalId;
+                draft.SchemaVersion = MapRevision.CurrentSchemaVersion;
                 db.AddRange(draft,
-                    new MapShape { MapRevisionId = DraftRevisionId, ShapeId = draftShape, ShapeKind = ShapeKind.Rectangle, X = 20, Y = 20, Width = 20, Height = 20, BurialSpaceId = SpaceId });
+                    new MapFacility { MapRevisionId = DraftRevisionId, MarkerId = marker.Id, Kind = marker.Kind, X = marker.Position.X, Y = marker.Position.Y },
+                    new MapShape { MapRevisionId = DraftRevisionId, ShapeId = draftShape, ShapeKind = ShapeKind.Polygon, Polygon = polygon,
+                        RotationDegrees = 30, X = 20, Y = 20, Width = 20, Height = 20, BurialSpaceId = SpaceId });
                 await db.SaveChangesAsync(token);
                 return true;
             }, default);

@@ -42,14 +42,16 @@ public class DankaDbContext(DbContextOptions<DankaDbContext> options, TimeProvid
     {
         ChangeTracker.DetectChanges();
         var parents = ChangeTracker.Entries<Entity>().ToDictionary(entry => (entry.Metadata.ClrType, entry.Entity.Id));
-        foreach (var shape in ChangeTracker.Entries<MapShape>().Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).ToArray())
+        foreach (var child in ChangeTracker.Entries().Where(entry => entry.Entity is MapShape or MapFacility &&
+            entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).ToArray())
         {
-            if (!parents.TryGetValue((typeof(MapRevision), shape.Entity.MapRevisionId), out var parent) || parent.State == EntityState.Deleted)
-                throw new InvalidOperationException("Shape changes require their draft aggregate and its expected revision to be tracked.");
+            var revisionId = child.Entity is MapShape shape ? shape.MapRevisionId : ((MapFacility)child.Entity).MapRevisionId;
+            if (!parents.TryGetValue((typeof(MapRevision), revisionId), out var parent) || parent.State == EntityState.Deleted)
+                throw new InvalidOperationException("Map changes require the draft and its expected revision to be tracked.");
             var revision = (MapRevision)parent.Entity;
             if (revision.Status != MapRevisionStatus.Draft ||
                 (parent.State != EntityState.Added && (MapRevisionStatus)parent.Property(nameof(MapRevision.Status)).OriginalValue! != MapRevisionStatus.Draft))
-                throw new InvalidOperationException("Only draft map shapes can be changed.");
+                throw new InvalidOperationException("Only the contents of a draft map can be changed.");
             if (parent.State == EntityState.Unchanged) parent.Property(value => value.Revision).IsModified = true;
         }
         foreach (var resource in ChangeTracker.Entries<GuideTemplateResource>().Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).ToArray())

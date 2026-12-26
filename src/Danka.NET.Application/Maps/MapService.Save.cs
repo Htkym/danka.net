@@ -69,6 +69,7 @@ public sealed partial class MapService
         await ValidateShapeSpacesAsync(operation.Transaction, request.BurialSiteId, request.Content.Shapes, token).ConfigureAwait(false);
         var before = request.ExpectedRevision == 0 ? null : ToContent(revision, oldShapes);
         var approvalId = await MatchingApprovalAsync(repository, document.Id, request.Content, visitorAsset, token).ConfigureAwait(false);
+        ApplyMarkers(repository, revision, request.Content.Markers ?? []);
         ApplyContent(revision, request.Content, internalAsset, visitorAsset);
         revision.VisitorBackgroundApprovalId = approvalId;
         var oldById = oldShapes.ToDictionary(value => value.ShapeId);
@@ -79,8 +80,12 @@ public sealed partial class MapService
             var verificationId = shape.VerificationRecordId is { } id && evidence.TryGetValue(id, out var record)
                 && record.MapDocumentId == document.Id && record.ShapeId == shape.ShapeId && record.BurialSpaceId == shape.BurialSpaceId
                 && record.ContentDigest == MapContentDigest.Evidence(request.Content, shape, internalAsset) ? (Guid?)id : null;
-            if (oldById.Remove(shape.ShapeId, out var row)) ApplyShape(row, shape, verificationId);
-            else { row = ToEntity(revision.Id, shape, verificationId); repository.Add(row); }
+            if (!oldById.Remove(shape.ShapeId, out var row))
+            {
+                row = new MapShape { MapRevisionId = revision.Id, ShapeId = shape.ShapeId };
+                repository.Add(row);
+            }
+            ApplyShape(row, shape, verificationId);
             savedShapes.Add(row);
         }
         foreach (var removed in oldById.Values) repository.Remove(removed);
@@ -134,22 +139,38 @@ public sealed partial class MapService
 
     private static void ApplyContent(MapRevision row, MapDraftInput content, AssetDescriptor? internalAsset, AssetDescriptor? visitorAsset)
     {
-        row.SchemaVersion = "1"; row.CoordinateUnit = CoordinateUnit.LocalUnit; row.CanvasWidth = content.CanvasWidth; row.CanvasHeight = content.CanvasHeight;
+        row.SchemaVersion = MapRevision.CurrentSchemaVersion;
+        row.CoordinateUnit = CoordinateUnit.LocalUnit; row.CanvasWidth = content.CanvasWidth; row.CanvasHeight = content.CanvasHeight;
         row.InternalBackgroundAssetId = internalAsset?.Id; row.InternalBackgroundScale = content.InternalBackground?.Scale ?? 1; row.InternalBackgroundOffsetX = content.InternalBackground?.OffsetX ?? 0; row.InternalBackgroundOffsetY = content.InternalBackground?.OffsetY ?? 0;
         row.VisitorBackgroundAssetId = visitorAsset?.Id; row.VisitorBackgroundScale = content.VisitorBackground?.Scale ?? 1; row.VisitorBackgroundOffsetX = content.VisitorBackground?.OffsetX ?? 0; row.VisitorBackgroundOffsetY = content.VisitorBackground?.OffsetY ?? 0;
         row.VisitorBackgroundApprovalId = null;
         row.ContentDigest = MapContentDigest.Revision(content, internalAsset, visitorAsset);
     }
 
-    private static MapShape ToEntity(Guid revisionId, MapShapeDraft input, Guid? verificationId) => new()
+    private static void ApplyMarkers(IMapRepository repository, MapRevision revision, IReadOnlyList<MapMarkerDraft> markers)
     {
-        MapRevisionId = revisionId, ShapeId = input.ShapeId, ShapeKind = ShapeKind.Rectangle, X = input.Bounds.X, Y = input.Bounds.Y,
-        Width = input.Bounds.Width, Height = input.Bounds.Height, RotationDegrees = 0, BurialSpaceId = input.BurialSpaceId, VerificationRecordId = verificationId, DisplayOrder = input.ZIndex
-    };
+        var remaining = revision.Facilities.ToDictionary(value => value.MarkerId);
+        foreach (var marker in markers)
+        {
+            if (!remaining.Remove(marker.Id, out var row))
+            {
+                row = new MapFacility { MapRevisionId = revision.Id, MarkerId = marker.Id };
+                revision.Facilities.Add(row);
+            }
+            row.Kind = marker.Kind; row.X = marker.Position.X; row.Y = marker.Position.Y;
+        }
+        foreach (var removed in remaining.Values)
+        {
+            repository.Remove(removed);
+            revision.Facilities.Remove(removed);
+        }
+    }
 
     private static void ApplyShape(MapShape row, MapShapeDraft input, Guid? verificationId)
     {
-        row.ShapeKind = ShapeKind.Rectangle; row.X = input.Bounds.X; row.Y = input.Bounds.Y; row.Width = input.Bounds.Width; row.Height = input.Bounds.Height;
-        row.RotationDegrees = 0; row.BurialSpaceId = input.BurialSpaceId; row.VerificationRecordId = verificationId; row.DisplayOrder = input.ZIndex;
+        row.ShapeKind = input.Polygon is null ? ShapeKind.Rectangle : ShapeKind.Polygon;
+        row.Polygon = input.Polygon; row.RotationDegrees = input.RotationDegrees;
+        row.X = input.Bounds.X; row.Y = input.Bounds.Y; row.Width = input.Bounds.Width; row.Height = input.Bounds.Height;
+        row.BurialSpaceId = input.BurialSpaceId; row.VerificationRecordId = verificationId; row.DisplayOrder = input.ZIndex;
     }
 }

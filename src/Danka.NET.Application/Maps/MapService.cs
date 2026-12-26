@@ -27,7 +27,7 @@ public sealed partial class MapService
     private static void ValidateDraft(MapDraftInput? content)
     {
         if (content?.Shapes is null || content.Shapes.Count > 1000) throw Invalid();
-        try { _ = new MapEditHistory(content.CanvasWidth, content.CanvasHeight, content.Shapes); }
+        try { _ = new MapEditHistory(content.CanvasWidth, content.CanvasHeight, content.Shapes, content.Markers); }
         catch (DomainValidationException) { throw Invalid(); }
         ValidateBackground(content.InternalBackground);
         ValidateBackground(content.VisitorBackground);
@@ -42,10 +42,12 @@ public sealed partial class MapService
 
     internal static MapDraftInput ToContent(MapRevision revision, IReadOnlyList<MapShape> shapes) => new(
         revision.CanvasWidth, revision.CanvasHeight,
-        shapes.Select(value => new MapShapeDraft(value.ShapeId, new(value.X, value.Y, value.Width, value.Height), value.BurialSpaceId, value.VerificationRecordId, value.DisplayOrder)).ToArray(),
+        shapes.Select(value => new MapShapeDraft(value.ShapeId, new(value.X, value.Y, value.Width, value.Height), value.BurialSpaceId,
+            value.VerificationRecordId, value.DisplayOrder, value.RotationDegrees, value.Polygon)).ToArray(),
         revision.InternalBackgroundAssetId is { } internalId ? new(internalId, revision.InternalBackgroundScale, revision.InternalBackgroundOffsetX, revision.InternalBackgroundOffsetY) : null,
         revision.VisitorBackgroundAssetId is { } visitorId ? new(visitorId, revision.VisitorBackgroundScale, revision.VisitorBackgroundOffsetX, revision.VisitorBackgroundOffsetY) : null,
-        revision.VisitorBackgroundApprovalId);
+        revision.VisitorBackgroundApprovalId, revision.Facilities.Count == 0 ? null : revision.Facilities.OrderBy(value => value.MarkerId)
+            .Select(value => new MapMarkerDraft(value.MarkerId, value.Kind, new(value.X, value.Y))).ToArray());
 
     private static void CheckRevision(Guid id, long expected, Entity? value)
     {

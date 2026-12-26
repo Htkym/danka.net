@@ -25,6 +25,24 @@ internal sealed class SqliteMemorialRepository(DankaDbContext db) : IMemorialRep
         var homes = links.ToLookup(value => value.DeceasedRecordId, value => new RelatedHousehold(value.Id, value.DisplayNameRaw));
         return records.Select(row => new MemorialInput(row.Id, row.SecularNameRaw, names.GetValueOrDefault(row.PersonId), row.DeathDate, homes[row.Id].ToArray())).ToArray();
     }
+    public async ValueTask<IReadOnlyDictionary<Guid, MemorialAddress>> ReadAddressesAsync(IReadOnlyCollection<Guid> householdIds, CancellationToken cancellationToken)
+    {
+        var representatives = db.Set<Person>().Where(person => !person.IsDeleted &&
+            !db.Set<DeceasedRecord>().Any(record => !record.IsDeleted && record.PersonId == person.Id));
+        var addresses = from home in db.Set<Household>()
+                        where !home.IsDeleted && householdIds.Contains(home.Id)
+                        join person in representatives on home.RepresentativePersonId equals person.Id into people
+                        from person in people.DefaultIfEmpty()
+                        join district in db.Set<BasicLookup>() on home.DistrictId equals district.Id into districts
+                        from district in districts.DefaultIfEmpty()
+                        join category in db.Set<BasicLookup>() on home.CategoryId equals category.Id into categories
+                        from category in categories.DefaultIfEmpty()
+                        select new MemorialAddress(home.Id, home.DisplayNameRaw, person == null ? null : person.NameRaw,
+                            home.PostalCodeRaw, home.AddressRaw, home.PhoneRaw, home.DistrictId,
+                            district == null ? null : district.LabelRaw, category == null ? null : category.LabelRaw);
+        return await addresses.ToDictionaryAsync(value => value.HouseholdId, cancellationToken).ConfigureAwait(false);
+    }
+
     public void Add(MemorialRuleSet value) => db.Add(value);
     public void Add(MemorialRuleItem value) => db.Add(value);
     public void Remove(MemorialRuleItem value) => db.Remove(value);

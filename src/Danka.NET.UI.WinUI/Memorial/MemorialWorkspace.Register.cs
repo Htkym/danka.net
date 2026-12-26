@@ -80,6 +80,7 @@ internal sealed partial class MemorialWorkspace
     private async Task OpenDeceasedAsync(Guid id, CancellationToken ct, bool deleted = false)
     {
         var selection = current;
+        await ReadDayRuleAsync(ct);
         var details = await Send(deleted ? Permission.DeleteOrRestore : Permission.Read, (bus, token) => bus.SendAsync(new GetDeceased(id, deleted), token), ct)
             ?? throw new UseCaseException("RECORD_NOT_FOUND", "該当する故人が見つかりません。");
         var names = new Dictionary<Guid, string>();
@@ -125,6 +126,7 @@ internal sealed partial class MemorialWorkspace
             Pair(Field("AgeLabel", "年齢の種別", input.RecordedAgeLabel, x => Input(i => i with { RecordedAgeLabel = OptionalText(x) }), editable),
                  Field("AgeRaw", "年齢の原記載", input.RecordedAgeText, x => Input(i => i with { RecordedAgeText = OptionalText(x) }), editable)),
             Label(draft.Death.ReferenceAge(details.BirthDate, draft.Revision == 0 ? null : input.DeathDate)),
+            draft.Revision > 0 && !details.IsDeleted ? DaySchedule(draft) : null,
             Field("DeceasedNote", "備考", input.NoteRaw, x => Input(i => i with { NoteRaw = OptionalText(x) }), editable),
             Label("世帯", 16, true),
             editable ? EntityLookupPicker("DeceasedHousehold", "世帯を追加", LookupKindTarget.Household, hit => AddHousehold(draft.Id, hit)) : null,

@@ -30,7 +30,7 @@ public sealed partial class WorkspaceRestoreTests
         var sourceInventory = await fixture.InventoryAsync();
         var sourceKeys = await fixture.RowKeysAsync();
         var sourceRevisions = await fixture.EntityRevisionsAsync();
-        Assert.Equal(32, sourceInventory.Length);
+        Assert.Equal(33, sourceInventory.Length);
         Assert.All(sourceInventory, table => Assert.True(table.Rows > 0, table.Table));
         var archive = await fixture.CreateArchiveAsync(portable);
         var target = Path.Combine(fixture.Root, portable ? "portable-target" : "backup-target");
@@ -191,6 +191,8 @@ public sealed partial class WorkspaceRestoreTests
                 if (source.Key is not (nameof(AppUser) or nameof(ProtectionSettings) or nameof(MaintenanceRun)))
                     Assert.Equal(source.Value, entityRevisions[source.Key]);
 
+            var schedule = await db.Set<DayScheduleRule>().SingleAsync(token);
+            Assert.Equal((true, 8, 13, true), (schedule.IncludeDeathDay, schedule.ObonMonth, schedule.ObonDay, schedule.ObonAfterFortyNine));
             var batch = await db.Set<CsvImportBatch>().SingleAsync(token);
             var imported = await db.Set<Household>().SingleAsync(h => h.Id == fixture.HouseholdId, token);
             Assert.Equal(batch.Id, imported.ImportBatchId);
@@ -451,6 +453,9 @@ public sealed partial class WorkspaceRestoreTests
                 var template = await db.Set<GuideTemplateSettings>().SingleAsync(value => value.TemplateId == "visitor-guide", token);
                 var district = new BasicLookup { Id = Guid.NewGuid(), Kind = LookupKind.District, Code = "north", LabelRaw = "北地区" };
                 var category = new BasicLookup { Id = Guid.NewGuid(), Kind = LookupKind.HouseholdCategory, Code = "member", LabelRaw = "檀家" };
+                db.Add(new DayScheduleRule { Id = Guid.NewGuid(), Version = 1, IncludeDeathDay = true, ObonMonth = 8, ObonDay = 13,
+                    ObonAfterFortyNine = true, ConfirmedByUserId = administrator.Id, ConfirmedAtUtc = DateTimeOffset.UtcNow,
+                    ConfirmationNoteRaw = "寺院の算定日を確認" });
                 var import = new CsvImportBatch { Id = Guid.NewGuid(), ApprovedByUserId = administrator.Id,
                     Kind = CsvImportKind.Household, EncodingName = "UTF-8", RowCount = 1, RecordCount = 1 };
                 var household = new Household { Id = HouseholdId, ImportBatchId = import.Id, HouseholdCode = "Ａ-001", DisplayNameRaw = HouseholdName, SearchKey = HouseholdName, DistrictId = district.Id, CategoryId = category.Id, NoteRaw = "原文世帯備考" };

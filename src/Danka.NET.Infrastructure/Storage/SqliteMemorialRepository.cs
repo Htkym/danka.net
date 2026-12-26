@@ -8,6 +8,10 @@ namespace Danka.NET.Infrastructure.Storage;
 
 internal sealed class SqliteMemorialRepository(DankaDbContext db) : IMemorialRepository
 {
+    public async ValueTask<DayScheduleRule?> LatestDayRuleAsync(CancellationToken token) =>
+        await db.Set<DayScheduleRule>().AsNoTracking().OrderByDescending(r => r.Version).FirstOrDefaultAsync(token).ConfigureAwait(false);
+    public void Add(DayScheduleRule rule) => db.Add(rule);
+
     public async ValueTask<MemorialRuleSet?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         await db.Set<MemorialRuleSet>().SingleOrDefaultAsync(value => value.Id == id, cancellationToken).ConfigureAwait(false);
     public async ValueTask<IReadOnlyList<MemorialRuleSet>> ListAsync(CancellationToken cancellationToken) =>

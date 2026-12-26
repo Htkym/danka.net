@@ -5,6 +5,7 @@ namespace Danka.NET.Application.Export;
 
 public abstract record ReportSelection
 {
+    public sealed record DaySchedule(Guid DeceasedId, long Revision, Guid RuleId) : ReportSelection;
     public sealed record Register(bool Vertical, IReadOnlyList<(Guid Id, long Revision)> Rows) : ReportSelection;
     public sealed record Memorial(Guid RuleId, int TargetYear, long ContentSequence, IReadOnlyList<(Guid Id, Guid? Item)> Rows,
         bool AddressLabels) : ReportSelection;

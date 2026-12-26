@@ -20,6 +20,12 @@ internal static class LedgerSchema
             households.HasIndex(value => value.HouseholdCodeKey).IsUnique();
             DatasetSchema.Check(households, "Code", "(HouseholdCode IS NULL AND HouseholdCodeKey IS NULL) OR " +
                 "(HouseholdCode IS NOT NULL AND HouseholdCodeKey IS NOT NULL AND length(trim(HouseholdCodeKey)) > 0)");
+            var schedule = DatasetSchema.Row<DayScheduleRule>(model);
+            schedule.HasIndex(value => value.Version).IsUnique();
+            schedule.HasOne<AppUser>().WithMany().HasForeignKey(value => value.ConfirmedByUserId);
+            DatasetSchema.Check(schedule, "Confirmation", "Version > 0 AND length(trim(ConfirmationNoteRaw)) > 0");
+            DatasetSchema.Check(schedule, "Obon", "ObonMonth BETWEEN 1 AND 12 AND ObonDay BETWEEN 1 AND " +
+                "CASE WHEN ObonMonth IN (4,6,9,11) THEN 30 WHEN ObonMonth = 2 THEN 28 ELSE 31 END");
             var batches = DatasetSchema.Row<CsvImportBatch>(model);
             batches.HasOne<AppUser>().WithMany().HasForeignKey(b => b.ApprovedByUserId);
             batches.HasOne<AppUser>().WithMany().HasForeignKey(b => b.CancelledByUserId);

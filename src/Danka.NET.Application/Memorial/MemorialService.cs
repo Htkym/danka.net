@@ -8,7 +8,7 @@ using Danka.NET.Domain.Records;
 
 namespace Danka.NET.Application.Memorial;
 
-public sealed class MemorialService
+public sealed partial class MemorialService
 {
     private readonly WorkspaceExecutor executor;
     private readonly TimeProvider clock;

@@ -5,6 +5,8 @@ namespace Danka.NET.Application.Memorial;
 
 public interface IMemorialRepository
 {
+    ValueTask<DayScheduleRule?> LatestDayRuleAsync(CancellationToken token);
+    void Add(DayScheduleRule rule);
     ValueTask<MemorialRuleSet?> FindAsync(Guid id, CancellationToken cancellationToken);
     ValueTask<IReadOnlyList<MemorialRuleSet>> ListAsync(CancellationToken cancellationToken);
     ValueTask<IReadOnlyList<MemorialRuleItem>> ItemsAsync(Guid ruleSetId, CancellationToken cancellationToken);

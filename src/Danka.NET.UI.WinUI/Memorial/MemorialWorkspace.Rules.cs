@@ -25,6 +25,8 @@ internal sealed partial class MemorialWorkspace
     {
         var canManage = Allowed(Permission.ConfirmMemorialRules);
         var toolbar = Toolbar(Label($"{rules.Count} 版"),
+            canManage ? Btn("EditDayRule", "忌日・初盆の設定…", () => Close(() => SetDraft(DayDraft.From(dayRule)))) : null,
+            dayRule is { } rule ? Label(Describe(rule.Policy), 12) : Badge("忌日未設定", true),
             canManage ? Btn("NewMemorialRule", "新規規則", () => Close(() => SetDraft(new RuleDraft(
                 Guid.NewGuid(), 0, "", "1", "", "", "", LeapDayPolicy.NeedsReview, RuleSetStatus.Draft, null, []))), primary: true) : null);
         if (rules.Count == 0)

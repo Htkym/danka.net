@@ -31,7 +31,7 @@ internal static class PortableTableCodec
         "DatasetMetadata", "BasicLookup", "AppUser", "ProtectionSettings", "GuideTemplateSettings", "GuideTemplateResource", "AuditEvent", "OperationReceipt", "MaintenanceRun"
     ];
 
-    internal static IReadOnlyList<string> Tables { get; } = [.. LegacyTables, "MapFacility", "CsvImportBatch"];
+    internal static IReadOnlyList<string> Tables { get; } = [.. LegacyTables, "MapFacility", "CsvImportBatch", "DayScheduleRule"];
     internal static IReadOnlyList<string> TablesFor(int version) => version < 3 ? LegacyTables : Tables;
 
     private static readonly IReadOnlyDictionary<string, HashSet<string>> LegacyColumns = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)
@@ -75,6 +75,8 @@ internal static class PortableTableCodec
         var columns = LegacyColumns.ToDictionary(item => item.Key, item => new HashSet<string>(item.Value, StringComparer.Ordinal));
         columns["Person"].Add("PhoneKey");
         columns["Household"].UnionWith(["PhoneKey", "HouseholdCode", "HouseholdCodeKey"]);
+        columns["DayScheduleRule"] = Entity("Version", "IncludeDeathDay", "ObonMonth", "ObonDay", "ObonAfterFortyNine",
+            "ConfirmedByUserId", "ConfirmedAtUtc", "ConfirmationNoteRaw");
         columns["CsvImportBatch"] = Entity("Kind", "ApprovedByUserId", "EncodingName", "RowCount", "RecordCount",
             "CancelledAtUtc", "CancelledByUserId", "CancelReason");
         foreach (var table in new[] { "Household", "Person", "PersonHouseholdLink", "DeceasedRecord", "DeceasedHouseholdLink",

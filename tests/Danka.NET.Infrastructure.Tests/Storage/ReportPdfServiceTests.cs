@@ -22,6 +22,48 @@ public sealed class ReportPdfServiceTests : IDisposable
     private readonly WorkspaceFixture workspace = new();
     private readonly string directory = Directory.CreateDirectory(Path.Combine(GuidePdfRendererTests.CreateArtifactDirectory(), Guid.NewGuid().ToString("N"))).FullName;
 
+    [Fact, Trait("Acceptance", "T-MEM-10")]
+    public async Task ConfirmedDayRulesBindOnePageToBothTheDeathAndTheActiveTempleVersion()
+    {
+        var (register, _) = await CreateDataAsync();
+        await workspace.SignInAsync();
+        var service = new MemorialService(workspace.Transactions, workspace.Session, workspace.Clock);
+        Assert.Null(await service.GetDayRuleAsync());
+        var command = new ConfirmDayRule(Guid.NewGuid(), 0, new(true, 8, 13, true), "寺院の暦を確認");
+        var rule = await service.ConfirmDayRuleAsync(command);
+        Assert.Equal(rule, await service.ConfirmDayRuleAsync(command));
+        Assert.Equal(rule, await service.GetDayRuleAsync());
+        var (id, revision) = register.Rows[0];
+        var selection = new ReportSelection.DaySchedule(id, revision, rule.Id);
+        var path = Path.Combine(directory, "schedule.pdf");
+        var export = new ExportReportPdf(selection, path, true);
+        var reports = new ReportPdfService(workspace.Transactions, workspace.Session, new ReportPdfRenderer(), new OutputFileStore(), workspace.Clock);
+        await workspace.SignInAsync("viewer");
+        await Assert.ThrowsAsync<UseCaseException>(() => reports.ExportAsync(export).AsTask());
+        await workspace.SignInAsync("editor");
+        await Assert.ThrowsAsync<UseCaseException>(() => service.ConfirmDayRuleAsync(command).AsTask());
+        await Assert.ThrowsAsync<UseCaseException>(() => reports.ExportAsync(export with
+            { Selection = selection with { Revision = revision + 1 } }).AsTask());
+        Assert.False(File.Exists(path));
+        var saved = await reports.ExportAsync(export);
+        Assert.Equal(9, saved.RowCount);
+        using var book = PdfDocument.Open(path);
+        Assert.Equal(1, book.NumberOfPages);
+        var text = book.GetPage(1).Text;
+        Assert.Contains("2024年10月18日", text);
+        Assert.Contains("2024年11月29日", text);
+        Assert.Contains("2025年1月19日", text);
+        Assert.Contains("2025年8月13日", text);
+        Assert.DoesNotContain("秘密の備考", text);
+        await workspace.SignInAsync();
+        await service.ConfirmDayRuleAsync(new(Guid.NewGuid(), 1, new(false, 7, 13, false), "起算日を変更"));
+        var stale = export with { Destination = Path.Combine(directory, "stale.pdf") };
+        var error = await Assert.ThrowsAsync<UseCaseException>(() => reports.ExportAsync(stale).AsTask());
+        Assert.Equal("REPORT_SOURCE_CHANGED", error.Code);
+        Assert.False(File.Exists(stale.Destination));
+        await Assert.ThrowsAsync<UseCaseException>(() => service.ConfirmDayRuleAsync(command with { OperationId = Guid.NewGuid() }).AsTask());
+    }
+
     [Fact]
     public async Task TypedRoutePrintsOnlySelectedRecordsAndAuditsEverySuccessfulExportWithoutInvalidatingTheBatch()
     {

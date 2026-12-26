@@ -24,11 +24,13 @@ public sealed partial class ReportPdfService(IWorkspaceTransactionFactory transa
             ReportSelection.Register { Rows.Count: > 0 } register => register with { Rows = register.Rows.ToArray() },
             ReportSelection.Memorial { Rows.Count: > 0 } memorial => memorial with { Rows = memorial.Rows.ToArray() },
             ReportSelection.InternalMap map => map,
+            ReportSelection.DaySchedule schedule => schedule,
             _ => throw new UseCaseException("REPORT_EMPTY", "出力する記録を選んでください。")
         };
         return ExportAsync(request.Destination, request.PersonalDataExportConfirmed, selection.Permission,
             (read, token) => selection switch
             {
+                ReportSelection.DaySchedule schedule => DayScheduleAsync(read, schedule, token),
                 ReportSelection.Register register => RegisterAsync(read, register, token),
                 ReportSelection.Memorial memorial => MemorialAsync(read, memorial, token),
                 ReportSelection.InternalMap map => MapAsync(read, map, token),
@@ -91,6 +93,19 @@ public sealed partial class ReportPdfService(IWorkspaceTransactionFactory transa
             return await Task.Run(() => renderer.Render(report, token), token).ConfigureAwait(false);
         }
         finally { if (png is not null) CryptographicOperations.ZeroMemory(png); }
+    }
+
+    private static async ValueTask<ReportPdf> DayScheduleAsync(IReadOnlyWorkspaceTransaction read,
+        ReportSelection.DaySchedule selection, CancellationToken token)
+    {
+        var deceased = await read.People.FindDeceasedAsync(selection.DeceasedId, token).ConfigureAwait(false);
+        var rule = await read.Memorials.LatestDayRuleAsync(token).ConfigureAwait(false);
+        if (deceased is null || deceased.IsDeleted || deceased.Revision != selection.Revision || rule?.Id != selection.RuleId)
+            throw Changed();
+        var days = DayRuleDetails.From(rule).Policy.Calculate(deceased.DeathDate);
+        if (days is null || deceased.DeathDate.GetDateOrNull() is not { } death)
+            throw new UseCaseException("DATE_INVALID", "忌日表には確認済みの没年月日が必要です。");
+        return new DaySchedulePdf(deceased.SecularNameRaw, death, days);
     }
 
     private static async ValueTask<ReportPdf> RegisterAsync(IReadOnlyWorkspaceTransaction transaction, ReportSelection.Register selection, CancellationToken token)

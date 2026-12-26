@@ -48,6 +48,7 @@ public sealed partial class WorkspaceRestoreTests
                 });
                 Assert.Empty(db.Set<MapFacility>());
                 Assert.Empty(db.Set<CsvImportBatch>());
+                Assert.Empty(db.Set<DayScheduleRule>());
             }
             var pointer = await File.ReadAllBytesAsync(Path.Combine(target, "workspace.json"));
             var bytes = await File.ReadAllBytesAsync(archive);

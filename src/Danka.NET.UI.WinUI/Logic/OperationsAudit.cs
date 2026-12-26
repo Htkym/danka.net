@@ -93,6 +93,9 @@ internal sealed record AuditRow(AuditEventDetails Event, string Actor)
         "UsageStatus" => "使用状況", "RestrictionStatus" => "制限", "Kind" => "種別", "IsActive" => "有効",
         "IsDeleted" => "削除済み", "IsEnabled" => "使用する", "BurialSpaceId" => "区画", "BurialSiteId" => "施設",
         "IntermentDate" => "納骨日", "KnownSince" => "使用開始日", "TempleNameRaw" => "寺院名",
+        "IncludeDeathDay" => "命日を算入", "ObonMonth" => "初盆の月", "ObonDay" => "初盆の日",
+        "ObonAfterFortyNine" => "四十九日後の初盆", "Policy" => "忌日設定", "Version" => "版",
+        "ConfirmedAtUtc" => "確定日時", "Confirmation" => "確認根拠",
         "AutoLockMinutes" => "自動ロックまでの分数", "RetainedBackupCount" => "保持世代数",
         "BackupIntervalMinutes" => "バックアップ間隔（分）", "BackupDirectory" => "バックアップ先", _ => name
     };

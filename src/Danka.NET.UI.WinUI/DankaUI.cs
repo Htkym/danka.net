@@ -1,3 +1,4 @@
+using System.Reflection;
 using Danka.NET.Application.Common;
 using Microsoft.UI.Reactor.Layout;
 using Microsoft.UI.Xaml;
@@ -7,6 +8,14 @@ namespace Danka.NET.UI.WinUI;
 
 internal static partial class DankaUI
 {
+    private static readonly string Version = typeof(DankaUI).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+
+    public static Element Guide() =>
+        HyperlinkButton($"ガイド　v{Version}", new Uri("https://htkym.github.io/danka.net/"))
+            .AutomationId("UserGuide").AutomationName($"利用者ガイド　バージョン {Version}")
+            .ToolTip("利用者ガイドをブラウザーで開く");
+
     public static TextBlockElement Label(string text, double size = 14, bool bold = false)
     {
         var label = TextBlock(text).FontFamily("Segoe UI Variable, Yu Gothic UI").FontSize(size).TextWrapping();

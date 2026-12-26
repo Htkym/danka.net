@@ -63,12 +63,12 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
             AutomaticBackupState.WorkspaceClosed => ("バックアップ確認中", false),
             _ => ("自動バックアップ有効", false)
         };
-        var user = admin ? DropDownButton(Props.User.DisplayName, ContentFlyout(VStack(8,
-                Label("管理者", 16, true),
-                Check("SkipSignIn", "ログインを省略する", runtime.Preferences.SkipSignIn, ToggleSkip),
-                Label("共用PCでは使用禁止。次回から管理者として自動ログインします。", 12).MaxWidth(256))))
-                .AutomationId("Account").AutomationName("利用者とログイン設定").WithKey($"Account-{preferenceFailures}")
-            : (Element)Label($"{Props.User.DisplayName} ・ {DisplayText.Of(Props.User.Role)}").VAlign(VerticalAlignment.Center);
+        var user = DropDownButton(Props.User.DisplayName, ContentFlyout(VStack(8,
+                Label(DisplayText.Of(Props.User.Role), 16, true),
+                Guide(),
+                admin ? Check("SkipSignIn", "ログインを省略する", runtime.Preferences.SkipSignIn, ToggleSkip) : null,
+                admin ? Label("共用PCでは使用禁止。次回から管理者として自動ログインします。", 12).MaxWidth(256) : null)))
+                .AutomationId("Account").AutomationName("利用者とログイン設定").WithKey($"Account-{preferenceFailures}");
         var title = TitleBar(temple.Length == 0 ? "Danka.NET" : $"Danka.NET　{temple}").AutoRefreshDragRegions()
             .Content(HStack(16, Badge(runtime.Lifecycle.IsDemo ? "試用台帳" : "保存先").ToolTip(path).AutomationName(path),
                 width >= 1160 ? TextBlock(path).MaxWidth(172).TextTrimming(TextTrimming.CharacterEllipsis)

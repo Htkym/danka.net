@@ -1,5 +1,8 @@
 #requires -Version 7.4
-param([string]$Compiler = 'ISCC.exe')
+param(
+    [string]$Compiler = 'ISCC.exe',
+    [string]$SignTool
+)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -42,9 +45,17 @@ try {
 
     $name = "Danka.NET-$version-win-x64-setup"
     $numeric = "$($version.Major).$($version.Minor).$($version.Patch).0"
-    & $Compiler --quiet "--define=AppSemVer=$version" "--define=NumericVersion=$numeric" "--define=Payload=$payload" `
+    Get-ChildItem -LiteralPath $payload -Filter '*.dll' -File | ForEach-Object {
+        "$($_.Name)=$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+    } | Set-Content -LiteralPath "$payload/Danka.NET.binaries" -Encoding utf8BOM
+
+    $signing = if ($SignTool) { '--define=SignRelease', "--signtool=danka=$SignTool" } else { @() }
+    & $Compiler --quiet @signing "--define=AppSemVer=$version" "--define=NumericVersion=$numeric" "--define=Payload=$payload" `
         "--output-dir=$output" "--output-filename=$name" "$PSScriptRoot/windows/Danka.iss"
     $file = Get-Item -LiteralPath "$output/$name.exe"
+    if ($SignTool -and (Get-AuthenticodeSignature -LiteralPath $file.FullName).Status -ne 'Valid') {
+        throw 'The installer signature is invalid.'
+    }
     $hash = Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256
     "$($hash.Hash.ToLowerInvariant())  $($file.Name)" | Set-Content -Encoding ascii -LiteralPath "$output/SHA256SUMS.txt"
     $file.FullName

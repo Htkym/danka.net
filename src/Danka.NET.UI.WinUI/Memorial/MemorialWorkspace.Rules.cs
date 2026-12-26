@@ -61,6 +61,7 @@ internal sealed partial class MemorialWorkspace
     private void ReplaceRules(IReadOnlyList<MemorialRuleDetails> updated)
     {
         rules = updated;
+        if (selectedRuleId == Guid.Empty) selectedRuleId = Runtime.Preferences.MemorialRuleId;
         if (!rules.Any(r => r.Id == selectedRuleId && r.Snapshot.Status == RuleSetStatus.Confirmed))
             selectedRuleId = Guid.Empty;
         ClearResults();

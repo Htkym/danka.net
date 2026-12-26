@@ -102,8 +102,10 @@ public sealed class ReactorTests
         var sort = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-Sort-区画");
         var sortProvider = (IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(sort).GetPattern(PatternInterface.Invoke);
         sortProvider.Invoke();
-        await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-Sort-区画", control => AutomationProperties.GetName(control).EndsWith('↑'));
+        var ascending = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-Sort-区画", control => AutomationProperties.GetName(control).EndsWith('↑'));
+        Assert.AreSame(sort, ascending, "Sorting replaced the active column header.");
         sortProvider.Invoke();
+        await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-Sort-区画", control => AutomationProperties.GetName(control).EndsWith('↓'));
         var cell = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-499");
         var toggle = await FindAsync<Microsoft.UI.Xaml.Controls.TextBlock>(window, "Sites-499-Expand");
         Assert.IsTrue(AutomationProperties.GetName(toggle).StartsWith("499", StringComparison.Ordinal));
@@ -116,6 +118,39 @@ public sealed class ReactorTests
         await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-8");
         Assert.IsNull(Find(window.NativeWindow.Content, "Sites-4"));
         Assert.AreEqual("4 件", (await FindAsync<Microsoft.UI.Xaml.Controls.TextBlock>(window, "Sites-Count")).Text);
+    });
+
+    [TestMethod]
+    public Task GridRestoresSavedColumnWidthAndSortOrderAcrossMounts() => RunAsync(async window =>
+    {
+        var folder = Directory.CreateTempSubdirectory("danka-native-layout-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "preferences.json");
+            var preferences = new LocalAppPreferences(path);
+            Assert.IsTrue(preferences.RememberColumn("Reopened", "区画", 224));
+            var rows = Enumerable.Range(1, 500).ToArray();
+            void Mount(LocalAppPreferences state) => window.Mount(_ => DankaUI.Table("Reopened", rows,
+                n => n.ToString(), _ => { }, ("区画", 100, n => n), ("状態", 120, n => new DankaUI.StatusCell(n.ToString())))
+                .Width(300).Provide(DankaUI.TablePreferences, state));
+
+            Mount(preferences);
+            var header = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-Sort-区画", b => b.ActualWidth > 180);
+            var sort = (IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(header).GetPattern(PatternInterface.Invoke);
+            sort.Invoke();
+            var ascending = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-Sort-区画", b => AutomationProperties.GetName(b).EndsWith('↑'));
+            ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(ascending).GetPattern(PatternInterface.Invoke)).Invoke();
+            await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-Sort-区画", b => AutomationProperties.GetName(b).EndsWith('↓'));
+            await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-500");
+            window.Mount(_ => TextBlock("別の画面").AutomationId("OtherView"));
+            await FindAsync<Microsoft.UI.Xaml.Controls.TextBlock>(window, "OtherView");
+            Mount(new LocalAppPreferences(path));
+            await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-500");
+            var restored = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-Sort-区画");
+            Assert.IsTrue(AutomationProperties.GetName(restored).EndsWith('↓'));
+            Assert.IsGreaterThan(180d, restored.ActualWidth);
+        }
+        finally { folder.Delete(true); }
     });
 
     [TestMethod]

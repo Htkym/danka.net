@@ -47,6 +47,7 @@
     <Compile Include="../../src/Danka.NET.UI.WinUI/DankaUI.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/DisplayText.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/RecordTable.cs" Link="UI/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Danka.NET.UI.WinUI/Logic/LocalAppPreferences.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/Logic/MapGeometry.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/Logic/DateInput.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/Memorial/HistoricalDateInput.cs" Link="UI/%(Filename)%(Extension)" />

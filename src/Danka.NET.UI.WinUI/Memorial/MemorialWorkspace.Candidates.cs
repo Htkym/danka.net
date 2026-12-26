@@ -33,7 +33,14 @@ internal sealed partial class MemorialWorkspace
         var conditions = Toolbar(
             Choice<Guid>("CandidateRule", "確定規則版", (Guid[])[Guid.Empty, .. confirmed.Keys], selectedRuleId,
                 id => id == Guid.Empty ? "版を選択" : $"{confirmed[id].NameRaw}　第{confirmed[id].Snapshot.Version}版（{confirmed[id].RuleSetCode}）",
-                id => { selectedRuleId = id; ClearResults(); Changed(); }, !Dirty).Width(232),
+                id =>
+                {
+                    selectedRuleId = id;
+                    if (!Runtime.Preferences.RememberRule(id) && Error.Length == 0)
+                        Error = "選択した規則版を保存できませんでした。";
+                    ClearResults();
+                    Changed();
+                }, !Dirty).Width(232),
             Field("CandidateYear", "対象年", year, x => { year = x; ClearResults(); Changed(); }, !Dirty).Width(100),
             Btn("CalculateCandidates", "候補を算定", () => Run(CalculateAsync), !Dirty && selectedRuleId != Guid.Empty, primary: true),
             Allowed(Permission.ExportMemorialCsv) ? Btn("ExportMemorialCsv", "全件をCSVに保存", () => Run(ExportAsync),

@@ -11,6 +11,8 @@ namespace Danka.NET.UI.WinUI;
 
 internal static partial class DankaUI
 {
+    public static readonly Context<LocalAppPreferences?> TablePreferences = new(null);
+
     internal readonly record struct StatusCell(string Text, bool Warning = false, string? Id = null, string? Name = null, string? Tip = null)
     {
         public Element Display() => Badge(Text, Warning);
@@ -29,9 +31,17 @@ internal static partial class DankaUI
 
     private sealed class TableView<T> : Component<TableProps<T>>
     {
+        private (string Header, double Origin, double Width)? resizing;
+        private readonly Dictionary<string, double> widths = [];
+
         public override Element Render()
         {
-            var source = UseMemo(() => new TableSource<T>(Props), Props.Rows);
+            var preferences = UseContext(TablePreferences);
+            var id = Props.Id.StartsWith("Group", StringComparison.Ordinal) ? "HouseholdsGrid" : Props.Id;
+            var layout = preferences?.Table(id) ?? new TableLayout();
+            var source = UseMemo(() => new TableSource<T>(Props, layout), Props.Rows);
+            double Width(string title) => widths.GetValueOrDefault(title,
+                layout.Width(title, Props.Columns.First(c => c.Header == title).Width));
             var (view, mounted) = UseState<Native.ScrollViewer?>(null);
             UseEffect(() =>
             {
@@ -55,7 +65,7 @@ internal static partial class DankaUI
                 return () => view.LayoutUpdated -= UpdateCount;
             }, view, source);
             var columns = UseMemo(() => Props.Columns.Select(c =>
-                Advanced.Column<T>(c.Header, c.Value, width: c.Width).Build()).ToArray(), source);
+                Advanced.Column<T>(c.Header, c.Value, width: Width(c.Header)).Build()).ToArray(), source);
             var table = Advanced.DataGrid(source, columns, selectionMode: SelectionMode.Single,
                 onSelectionChanged: keys =>
                 {
@@ -64,15 +74,52 @@ internal static partial class DankaUI
                 headerTemplate: header =>
                 {
                     var title = header.Column.Name;
-                    var arrow = header.CurrentSort switch
+                    var arrow = source.Column != title ? "" : source.Descending ? " ↓" : " ↑";
+                    void Sort()
                     {
-                        SortDirection.Ascending => " ↑",
-                        SortDirection.Descending => " ↓",
-                        _ => ""
-                    };
-                    return Btn(Props.Id + "-Sort-" + title, title + arrow, header.ToggleSort)
+                        source.ToggleSort(title);
+                        header.ToggleSort();
+                        preferences?.RememberSort(id, source.Column, source.Descending);
+                    }
+                    void Resize(double value, bool save)
+                    {
+                        var width = Math.Clamp(value, 64, 2048);
+                        widths[title] = width;
+                        header.Resize(width);
+                        if (save) preferences?.RememberColumn(id, title, width);
+                    }
+                    var button = Btn(Props.Id + "-Sort-" + title, title + arrow, Sort)
                         .AutomationName(title + "を並べ替え" + arrow).SubtleButton().Padding(8, 4)
+                        .ToolTip("並べ替え。Ctrl＋左右キーで列幅を調整")
+                        .OnKeyDown((_, e) =>
+                        {
+                            if (e.Key is not (VirtualKey.Left or VirtualKey.Right) || !ControlHeld()) return;
+                            e.Handled = true;
+                            Resize(Width(title) + (e.Key == VirtualKey.Right ? 8 : -8), true);
+                        })
                         .HorizontalContentAlignment(HorizontalAlignment.Left).HAlign(HorizontalAlignment.Stretch);
+                    var grip = Border(Border(null).Width(1).Background(Theme.DividerStroke))
+                        .Background(Theme.SubtleFill).Width(8).ToolTip("ドラッグで列幅を調整")
+                        .AutomationId(Props.Id + "-Resize-" + title).AutomationName(title + "の列幅を調整")
+                        .OnPointerPressed((sender, e) =>
+                        {
+                            if (sender is not UIElement element || !element.CapturePointer(e.Pointer)) return;
+                            resizing = (title, e.GetCurrentPoint(null).Position.X, Width(title));
+                            e.Handled = true;
+                        })
+                        .OnPointerMoved((_, e) =>
+                        {
+                            if (resizing is not { } drag || drag.Header != title || !e.Pointer.IsInContact) return;
+                            Resize(drag.Width + e.GetCurrentPoint(null).Position.X - drag.Origin, false);
+                            e.Handled = true;
+                        })
+                        .OnPointerCaptureLost((_, _) =>
+                        {
+                            if (resizing?.Header != title) return;
+                            resizing = null;
+                            preferences?.RememberColumn(id, title, Width(title));
+                        });
+                    return Grid([GridSize.Star(), GridSize.Px(8)], [GridSize.Star()], button, grip.Grid(column: 1));
                 },
                 rowHeight: 40, cellTemplate: cell =>
                 {
@@ -102,6 +149,7 @@ internal static partial class DankaUI
                 },
                 emptyTemplate: Empty("該当する記録がありません。"),
                 rowDetailTemplate: Props.Expanded is null ? null : (row, _) => Props.Expanded(row));
+            table = table with { Props = table.Props with { AllowColumnResize = false } };
             var reduceMotion = UseReducedMotion();
             if (!reduceMotion) table = table.Transition(Transition.Enter(Transition.Fade), Curve.Ease(160, Easing.EaseOut));
             return ScrollViewer(table).Background(Theme.CardBackground).AutomationId(Props.Id)
@@ -131,10 +179,12 @@ internal static partial class DankaUI
 
     private static void StopRowSelection(object sender, PointerRoutedEventArgs args) => args.Handled = true;
 
+    private static bool ControlHeld() => Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+        .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+
     private static void ToggleOnEnter(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key != VirtualKey.Enter || !Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
-            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
+        if (args.Key != VirtualKey.Enter || !ControlHeld()) return;
         if (sender is FrameworkElement { Parent: Native.Grid row } && row.Children.FirstOrDefault() is Native.TextBlock toggle &&
             Reconciler.GetElementTag(toggle)?.Modifiers?.OnTapped is { } expand)
         {
@@ -143,35 +193,39 @@ internal static partial class DankaUI
         }
     }
 
-    private sealed class TableSource<T>(TableProps<T> props) : IDataSource<T>
+    private sealed class TableSource<T>(TableProps<T> props, TableLayout layout) : IDataSource<T>
     {
-        private SortDescriptor[] previousSort = [];
-        private IReadOnlyList<T> sorted = props.Rows;
+        private IReadOnlyList<T>? sorted;
+        public string? Column { get; private set; } = layout.Sort;
+        public bool Descending { get; private set; } = layout.Descending;
         public Dictionary<string, T> ByKey { get; } = props.Rows.ToDictionary(props.Key);
         public DataSourceCapabilities Capabilities => DataSourceCapabilities.ServerSort | DataSourceCapabilities.ServerCount;
         public RowKey GetRowKey(T item) => props.Key(item);
+
+        public void ToggleSort(string title)
+        {
+            var active = Column == title;
+            Column = active && Descending ? null : title;
+            Descending = active && !Descending;
+            sorted = null;
+        }
+
+        private IReadOnlyList<T> Sort()
+        {
+            if (Column is null || props.Columns.FirstOrDefault(c => c.Header == Column).Value is not { } read) return props.Rows;
+            object? Key(T row) => read(row) switch
+            {
+                StatusCell status => status.Text,
+                var value => value
+            };
+            return (Descending ? props.Rows.OrderByDescending(Key) : props.Rows.OrderBy(Key)).ToArray();
+        }
 
         public Task<DataPage<T>> GetPageAsync(DataRequest request, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var start = int.TryParse(request.ContinuationToken, out var offset) ? offset : 0;
-            if (!(request.Sort ?? Array.Empty<SortDescriptor>()).SequenceEqual(previousSort))
-            {
-                previousSort = request.Sort?.ToArray() ?? [];
-                IEnumerable<T> rows = props.Rows;
-                foreach (var sort in previousSort.Reverse())
-                {
-                    var column = props.Columns.First(c => c.Header == sort.Field);
-                    object? Key(T row) => column.Value(row) switch
-                    {
-                        StatusCell status => status.Text,
-                        var value => value
-                    };
-                    rows = sort.Direction == SortDirection.Ascending ? rows.OrderBy(Key) : rows.OrderByDescending(Key);
-                }
-                sorted = previousSort.Length == 0 ? props.Rows : rows.ToArray();
-            }
-            var page = sorted.Skip(start).Take(request.PageSize).ToArray();
+            var page = (sorted ??= Sort()).Skip(start).Take(request.PageSize).ToArray();
             var end = start + page.Length;
             return Task.FromResult(new DataPage<T>(page, end < props.Rows.Count ? end.ToString() : null, props.Rows.Count));
         }

@@ -88,8 +88,9 @@ internal sealed partial class BurialWorkspace
         Changed();
     }
 
-    private static Element MapComparison(Element? leftTable, Element right) => leftTable is null ? right :
-        Grid([Star(2), Star(3)], [Star()], leftTable.Margin(0, 0, 8, 0), right.Grid(column: 1));
+    private Element MapComparison(Element? leftTable, Element right) => leftTable is null ? right :
+        Stacked ? Grid([Star()], [Star(2), Star(3)], leftTable.Margin(bottom: 8), right.Grid(row: 1)) :
+            Grid([Star(2), Star(3)], [Star()], leftTable.Margin(0, 0, 8, 0), right.Grid(column: 1));
 
     private static string MapVersionName(MapRevisionSummary version) =>
         $"第{version.Version}版・" + (version.Status switch

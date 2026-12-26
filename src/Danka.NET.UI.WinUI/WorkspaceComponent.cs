@@ -14,7 +14,11 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
     private PendingOperation operation = null!;
     private Action changed = null!;
     private Action? detailChanged;
-    private double width, paneWidth = 468;
+    private double width;
+    private double? draggedWidth;
+    private double MaxPaneWidth => Math.Max(440, width / 2);
+    private double PaneWidth => Math.Clamp(draggedWidth ?? Runtime.Preferences.PaneWidth, 440, MaxPaneWidth);
+    protected bool CompactComparison => width <= 1200 || Runtime.Window.Content.XamlRoot?.RasterizationScale >= 1.5;
     private bool reducedMotion, visible;
     protected string? ContrastScheme { get; private set; }
     protected bool Narrow => width < 1024;
@@ -211,7 +215,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
         {
             IsPaneOpen = showingPane,
             DisplayMode = Narrow ? Microsoft.UI.Xaml.Controls.SplitViewDisplayMode.Overlay : Microsoft.UI.Xaml.Controls.SplitViewDisplayMode.Inline,
-            OpenPaneLength = Math.Min(paneWidth, Math.Max(240, width - 88))
+            OpenPaneLength = Math.Min(PaneWidth, Math.Max(240, width - 88))
         };
     }
 
@@ -245,35 +249,59 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
     private Element Grip() => Button(Border(null).Width(1).Background(Theme.DividerStroke), () =>
         {
             if (dragged) { dragged = false; return; }
-            paneWidth = paneWidth >= 500 ? 440 : 540;
-            Changed();
+            SetPaneWidth(PaneWidth >= 500 ? 440 : MaxPaneWidth);
         }).SubtleButton().Padding(0).Width(8).VAlign(VerticalAlignment.Stretch)
         .AutomationId("DetailSplitter").AutomationName("詳細の幅を調整").ToolTip("ドラッグまたは左右キーで幅を調整")
         .OnMount(element =>
         {
-            element.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
-            {
-                dragged = false;
-                resizing = (e.GetCurrentPoint(null).Position.X, paneWidth);
-            }), true);
-            element.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, e) =>
-            {
-                if (resizing is not { } start || !e.Pointer.IsInContact) return;
-                var delta = start.X - e.GetCurrentPoint(null).Position.X;
-                if (Math.Abs(delta) < 2 && !dragged) return;
-                dragged = true;
-                paneWidth = Math.Clamp(start.Width + delta, 440, 540);
-                Changed();
-            }), true);
-            element.PointerCaptureLost += (_, _) => resizing = null;
+            element.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(StartResize), true);
+            element.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(Resize), true);
+            element.PointerCaptureLost += EndResize;
+        })
+        .OnUnmount(element =>
+        {
+            element.RemoveHandler(UIElement.PointerPressedEvent, new PointerEventHandler(StartResize));
+            element.RemoveHandler(UIElement.PointerMovedEvent, new PointerEventHandler(Resize));
+            element.PointerCaptureLost -= EndResize;
+            resizing = null;
+            draggedWidth = null;
         })
         .OnKeyDown((_, e) =>
         {
             if (e.Key is not (VirtualKey.Left or VirtualKey.Right)) return;
             e.Handled = true;
-            paneWidth = Math.Clamp(paneWidth + (e.Key == VirtualKey.Left ? 8 : -8), 440, 540);
-            Changed();
+            SetPaneWidth(PaneWidth + (e.Key == VirtualKey.Left ? 8 : -8));
         });
+
+    private void StartResize(object sender, PointerRoutedEventArgs e)
+    {
+        dragged = false;
+        resizing = (e.GetCurrentPoint(null).Position.X, PaneWidth);
+    }
+
+    private void Resize(object sender, PointerRoutedEventArgs e)
+    {
+        if (resizing is not { } start || !e.Pointer.IsInContact) return;
+        var delta = start.X - e.GetCurrentPoint(null).Position.X;
+        if (Math.Abs(delta) < 2 && !dragged) return;
+        dragged = true;
+        draggedWidth = Math.Clamp(start.Width + delta, 440, MaxPaneWidth);
+        Changed();
+    }
+
+    private void EndResize(object sender, PointerRoutedEventArgs e)
+    {
+        resizing = null;
+        if (draggedWidth is { } value) SetPaneWidth(value);
+    }
+
+    private void SetPaneWidth(double value)
+    {
+        draggedWidth = null;
+        if (!Runtime.Preferences.RememberPane(Math.Clamp(value, 440, MaxPaneWidth)) && Error.Length == 0)
+            Error = "詳細の幅を保存できませんでした。";
+        Changed();
+    }
 
     protected bool HasNewPersonChanges => inlineName is not null || inlineReading.Length != 0;
     protected void CancelNewPerson() { inlineName = null; inlineReading = ""; inlineId = default; }

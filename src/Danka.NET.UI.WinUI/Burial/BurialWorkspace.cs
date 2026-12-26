@@ -19,7 +19,8 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     private Catalog catalog = new([], null, new([]), [], [], "", Filter.Active, null);
     private Surface surface;
     private bool ready;
-    private bool? showTree;
+    private bool? showTree, stacked;
+    private bool Stacked => stacked ?? CompactComparison;
     private bool TreeVisible => showTree ?? (surface != Surface.Compare &&
         (InMap ? !mapInspector : draft is null));
     private Guid? SiteId => catalog.Site?.Id;
@@ -151,6 +152,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     {
         var next = (Surface)index;
         if (next == surface) return;
+        if (next == Surface.Compare && CompactComparison) showTree = null;
         if (InMap && next != Surface.Table)
         {
             surface = next;
@@ -232,6 +234,11 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
         var empty = catalog.Site is null;
         var toolbar = Toolbar(
             empty ? null : Switcher("BurialSurface", ["台帳", "区画図", "分割照合"], (int)surface, SwitchSurface),
+            !empty && surface == Surface.Compare ? Btn("ComparisonLayout", Stacked ? "左右に分割" : "上下に分割", () =>
+            {
+                stacked = !Stacked;
+                Changed();
+            }) : null,
             empty ? null : Choice("BurialSite", "施設", catalog.Sites, catalog.Site!, s => s.Input.NameRaw, ChangeSite)
                 .Header("").Width(148).ToolTip("施設"),
             empty ? null : Btn("BurialTreeToggle", TreeVisible ? "階層を隠す" : "階層を表示", () => { showTree = !TreeVisible; Changed(); })

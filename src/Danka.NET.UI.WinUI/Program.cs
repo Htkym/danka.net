@@ -11,6 +11,7 @@ using Danka.NET.Application.Assets;
 using Danka.NET.Application.Storage;
 using Danka.NET.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Reactor.Hosting.Persistence;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using Windows.System;
@@ -19,20 +20,33 @@ namespace Danka.NET.UI.WinUI;
 
 internal static class Program
 {
+    private sealed class PlacementStore : IWindowPersistenceStore
+    {
+        private readonly LocalAppPreferences preferences = new();
+
+        public bool TryRead(string id, out byte[] data)
+        {
+            data = preferences.Placement ?? [];
+            return data.Length != 0;
+        }
+
+        public void Write(string id, byte[] data) => preferences.RememberPlacement(data);
+    }
+
     [STAThread]
     public static void Main()
     {
+        ReactorApp.WindowPersistenceStore = new PlacementStore();
         var area = ReactorDisplay.Primary.WorkAreaDip;
         ReactorApp.Run<WorkspaceRoot>(new WindowSpec
         {
             Title = "Danka.NET",
             Width = Math.Min(1360, area.Width), Height = Math.Min(880, area.Height),
             MinWidth = Math.Min(960, area.Width), MinHeight = Math.Min(600, area.Height),
-            StartPosition = WindowStartPosition.CenterOnPrimary,
             Backdrop = BackdropChoice.Of(BackdropKind.Mica),
             Icon = WindowIcon.FromPath(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico")),
             ExtendsContentIntoTitleBar = true
-        }, host => host.Reconciler.Pool.Enabled = true);
+        }.WithPersistence("main", WindowStartPosition.CenterOnPrimary), host => host.Reconciler.Pool.Enabled = true);
     }
 }
 
@@ -189,6 +203,7 @@ internal sealed class WorkspaceRoot : Component
         return Grid([GridSize.Star()], [GridSize.Star()],
             session is null ? Component<AuthenticationHub>() :
                 Component<AuthenticatedShell, SessionLease>(session).WithKey(session.SessionId.ToString()))
+            .Provide(TablePreferences, runtime.Preferences)
             .Provide(WorkspaceRuntime.Context, runtime);
     }
 

@@ -32,6 +32,44 @@ public sealed class LocalAppPreferencesTests
     }
 
     [Fact]
+    public void DifferentWindowsMergeLayoutUpdatesWithoutRestoringRevokedLoginOrOverwritingOtherTables()
+    {
+        var folder = Directory.CreateTempSubdirectory("danka-layout-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "preferences.json");
+            File.WriteAllText(path, """{"SkipSignIn":true,"LastWorkspaceDirectory":"架空寺"}""");
+            var first = new LocalAppPreferences(path);
+            var second = new LocalAppPreferences(path);
+            Assert.True(first.TrySetSkipSignIn(false));
+            Assert.True(second.RememberPlacement([1, 2, 3]));
+            Assert.True(first.RememberPane(620));
+            Assert.True(second.RememberSort("people", "読み", true));
+            Assert.True(first.RememberColumn("people", "氏名", 224));
+            Assert.False(first.RememberColumn("people", "氏名", double.NaN));
+            Assert.True(second.RememberColumn("people", "電話", 168));
+            Assert.True(first.RememberSort("sites", "区画", false));
+            var rule = Guid.NewGuid();
+            Assert.True(second.RememberRule(rule));
+
+            var reopened = new LocalAppPreferences(path);
+            Assert.False(reopened.SkipSignIn);
+            Assert.Equal("架空寺", reopened.LastWorkspaceDirectory);
+            Assert.Equal(new byte[] { 1, 2, 3 }, reopened.Placement);
+            Assert.Equal(620, reopened.PaneWidth);
+            Assert.Equal(rule, reopened.MemorialRuleId);
+            var people = reopened.Table("people");
+            Assert.Equal("読み", people.Sort);
+            Assert.True(people.Descending);
+            Assert.Equal(224, people.Width("氏名", 120));
+            Assert.Equal(168, people.Width("電話", 100));
+            Assert.Equal(100, reopened.Table("sites").Width("氏名", 100));
+            Assert.Equal("区画", reopened.Table("sites").Sort);
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [Fact]
     public void FailedWriteCannotClaimAutomaticSignInWasDisabled()
     {
         var folder = Directory.CreateTempSubdirectory("danka-preferences-");

@@ -62,7 +62,8 @@ function Find-Control([string]$Pattern) {
 }
 
 function Start-Demo {
-    if (Get-Process -Name Danka.NET.UI.WinUI -ErrorAction SilentlyContinue) { throw 'Close Danka.NET before starting the demo.' }
+    $running = @(Get-Process -Name Danka.NET.UI.WinUI -ErrorAction SilentlyContinue | Where-Object { !$_.HasExited })
+    if ($running) { throw "Close Danka.NET before starting the demo (PID $($running.Id -join ', '))." }
     $options = @(if ($script:owned) { '--no-build' })
     $instance = & winapp run $project --arch x64 --detach --devtools off --json @options | ConvertFrom-Json
     if ($LASTEXITCODE -or !$instance.ProcessId) { throw "The packaged application did not start ($LASTEXITCODE) $($instance | ConvertTo-Json -Compress)" }
@@ -110,6 +111,12 @@ function Save-OutputFile([string]$Path) {
     throw 'The file picker did not open.'
 }
 
+function Get-ControlWidth([string]$Id) {
+    $width = (Get-UiControls | Where-Object automationId -eq $Id | Select-Object -First 1).width
+    if (!$width) { throw "No visible width for $Id" }
+    $width
+}
+
 function Restore-Demo([string]$Archive,[string]$Name) {
     $target = Join-Path $run $Name
     if (Test-Path -LiteralPath $target) { throw 'Restore destination already exists.' }
@@ -130,11 +137,14 @@ function Restore-Demo([string]$Archive,[string]$Name) {
     if (!$restoredCode -or (($restoredCode -ceq $recovery) -ne ($Name -eq 'backup'))) { throw 'Unexpected recovery code rotation.' }
     Invoke-Control PrimaryButton
     Open-Demo
+    Wait-Control 'HouseholdsGrid-Sort-世帯名'
+    if ((Get-ControlWidth 'HouseholdsGrid-Sort-世帯名') -ne $columnWidth) { throw "Column width was lost in $Name" }
     $row = Find-Control '^HouseholdsGrid-[0-9a-f]{32}$'
     Invoke-Control $row
     Wait-Control HouseholdName
     if ((Get-Field HouseholdName) -cne '架空山田家') { throw "Missing restored household in $Name" }
     Test-UiPage $Name @('HouseholdName','AddFamily')
+    if ((Get-ControlWidth 'HouseholdName') -ne $detailWidth) { throw "Pane width was lost in $Name" }
     Close-Demo
 }
 
@@ -231,10 +241,20 @@ function Test-Roster {
     Set-Field ChangeReason '代表者を指定'
     Send-Keys 'ctrl+s'
     Wait-Closed ChangeReason
+    $before = Get-ControlWidth 'HouseholdName'
+    Invoke-Control DetailSplitter
+    $script:detailWidth = Get-ControlWidth 'HouseholdName'
+    if ($detailWidth -eq $before) { throw 'The detail pane did not resize.' }
     Invoke-DankaUI focus HouseholdName | Out-Null
     Send-Keys 'esc'
     Wait-Closed HouseholdName
     Invoke-DankaUI wait-for HouseholdsGrid-Count -p Name --value '1 件' -t 3000 | Out-Null
+    $header = 'HouseholdsGrid-Sort-世帯名'
+    $before = Get-ControlWidth $header
+    Invoke-DankaUI focus $header | Out-Null
+    Send-Keys 'ctrl+right'
+    $script:columnWidth = Get-ControlWidth $header
+    if ($columnWidth -le $before) { throw 'The household column did not expand.' }
     $row = Find-Control '^HouseholdsGrid-[0-9a-f]{32}$'
     Invoke-DankaUI focus $row | Out-Null
     Send-Keys 'ctrl+enter'
@@ -246,6 +266,12 @@ function Test-Roster {
     Invoke-Control RosterView1
     Wait-Control 'PeopleGrid-Sort-氏名'
     Test-UiPage 'people' @('RosterSearch','NewPerson')
+    Invoke-Control NavMemorial
+    Wait-Enabled NewDeceased
+    Invoke-Control NavRoster
+    Wait-Control 'PeopleGrid-Sort-氏名'
+    Send-Keys 'ctrl+f'
+    Invoke-DankaUI wait-for RosterSearch -p HasKeyboardFocus --value True -t 3000 | Out-Null
 }
 
 function Test-Memorial {
@@ -502,7 +528,10 @@ function Test-Burial {
     Wait-Enabled MapCopyDraft
     Invoke-Control BurialSurface2
     Wait-Control 'BurialSpacesGrid-Sort-区画番号'
-    Test-UiPage 'comparison' @($shape,'MapFit','BurialSearch','MapSections3')
+    Test-UiPage 'comparison' @($shape,'MapFit','BurialSearch','MapSections3','ComparisonLayout')
+    Invoke-Control ComparisonLayout
+    Test-UiPage 'comparison-alternate' @('BurialSpacesGrid-Sort-区画番号','MapFit','MapSections3','ComparisonLayout')
+    Invoke-Control ComparisonLayout
     Invoke-Control MapSections3
     Wait-Enabled MapPreviewGuide
     Test-UiPage 'guide' @('MapPlaceEntrance','MapPlaceArrow','MapPreviewGuide')
@@ -636,6 +665,10 @@ try {
     Test-UiPage 'history' @('CreateBackup',(Find-Control '^MaintenanceRunsGrid-[0-9a-f]'))
     Test-Admin
     Close-Demo
+    $saved = Get-Content -LiteralPath $prefs -Raw | ConvertFrom-Json
+    if ($saved.LastWorkspaceDirectory -ne $workspace -or !$saved.Placement -or [guid]$saved.MemorialRuleId -eq [guid]::Empty) {
+        throw 'The demo did not persist its window placement and confirmed rule.'
+    }
     Restore-Demo $backup 'backup'
     Restore-Demo $portable 'portable'
 } finally {

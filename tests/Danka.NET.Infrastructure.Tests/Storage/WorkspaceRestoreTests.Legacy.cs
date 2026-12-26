@@ -1,0 +1,52 @@
+using CsCheck;
+using Danka.NET.Application.Common;
+using Danka.NET.Application.Storage;
+using Danka.NET.Domain.Records;
+using Danka.NET.Infrastructure.Security;
+using Danka.NET.Infrastructure.Storage;
+using Microsoft.EntityFrameworkCore;
+
+namespace Danka.NET.Infrastructure.Tests.Storage;
+
+public sealed partial class WorkspaceRestoreTests
+{
+    [Theory]
+    [InlineData("dankabackup")]
+    [InlineData("dankaexport")]
+    public async Task Beta1ArchivesPreserveOriginalTextAndRejectDamagedCopies(string extension)
+    {
+        var samples = Path.Combine(AppContext.BaseDirectory, "Storage", "Fixtures");
+        var archive = Path.Combine(samples, "beta1." + extension);
+        var code = await File.ReadAllTextAsync(Path.Combine(samples, "fictional.txt"));
+        var bootstrap = new WorkspaceBootstrap(new PasswordCredentials());
+        var root = Directory.CreateTempSubdirectory("Danka.Legacy.");
+        try
+        {
+            var target = root.CreateSubdirectory("workspace").FullName;
+            var setup = new WorkspaceRestoreSetup(archive, code, "admin", ReplacementPassword, "旧版復元");
+            using (var restored = (await bootstrap.RestoreAsync(target, setup, confirmRecoveryCode: ConfirmRecoveryCode)).Workspace)
+            using (var db = restored.Database.OpenContext())
+            {
+                Assert.Equal(DatasetMetadata.CurrentSchemaVersion, db.Set<DatasetMetadata>().Single().SchemaVersion);
+                Assert.Equal(RestoreFixture.HouseholdName, db.Set<Household>().Single().DisplayNameRaw);
+                Assert.Contains(db.Set<Person>(), p => p.NoteRaw == RestoreFixture.PersonNote);
+                Assert.NotEmpty(db.Set<MapShape>());
+            }
+            var pointer = await File.ReadAllBytesAsync(Path.Combine(target, "workspace.json"));
+            var bytes = await File.ReadAllBytesAsync(archive);
+            var damaged = Path.Combine(root.FullName, "damaged." + extension);
+            var replace = setup with { ArchivePath = damaged, ReplaceExisting = true, ExistingAdministratorLogin = "admin", ExistingAdministratorPassword = ReplacementPassword };
+            await Gen.Int[0, bytes.Length - 1].SampleAsync(async position =>
+            {
+                bytes[position] ^= 1;
+                await File.WriteAllBytesAsync(damaged, bytes);
+                bytes[position] ^= 1;
+                await Assert.ThrowsAnyAsync<UseCaseException>(() => bootstrap.RestoreAsync(target, replace, confirmRecoveryCode: ConfirmRecoveryCode).AsTask());
+                Assert.Equal(pointer, await File.ReadAllBytesAsync(Path.Combine(target, "workspace.json")));
+                Assert.Single(Directory.GetDirectories(Path.Combine(target, "generations")));
+            }, iter: 8, threads: 1);
+            using var reopened = await bootstrap.OpenAsync(target);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+}

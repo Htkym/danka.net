@@ -3,6 +3,8 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.6.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="CsCheck" Version="5.0.2" />
+    <None Update="Storage/Fixtures/*" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="PdfPig" Version="0.1.16" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.1.0" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />

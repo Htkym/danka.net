@@ -9,17 +9,20 @@ namespace Danka.NET.Infrastructure.Storage;
 /// <summary>Compare with a fresh, empty schema created only from this application's trusted model.</summary>
 internal static class DatasetSchemaValidator
 {
-    private static readonly Lazy<string[]> Expected = new(() => CreateExpected(DatasetMetadata.CurrentSchemaVersion));
-    private static readonly Lazy<string[]> Version1 = new(() => CreateExpected(1));
+    private static readonly Lazy<string[]>[] Schemas = Enumerable.Range(1, DatasetMetadata.CurrentSchemaVersion)
+        .Select(version => new Lazy<string[]>(() => CreateExpected(version))).ToArray();
 
-    internal static void Validate(DankaDbContext database, int version = DatasetMetadata.CurrentSchemaVersion)
+    private static string[] Expected(int version) => version is >= 1 and <= DatasetMetadata.CurrentSchemaVersion
+        ? Schemas[version - 1].Value : throw new ArgumentOutOfRangeException(nameof(version));
+
+    internal static void Validate(DankaDbContext database, int version = DatasetMetadata.CurrentSchemaVersion, DbTransaction? transaction = null)
     {
-        var expected = version switch { 1 => Version1.Value, DatasetMetadata.CurrentSchemaVersion => Expected.Value, _ => throw new ArgumentOutOfRangeException(nameof(version)) };
-        if (!ReadSchema(database.Database.GetDbConnection()).SequenceEqual(expected, StringComparer.Ordinal))
+        var expected = Expected(version);
+        if (!ReadSchema(database.Database.GetDbConnection(), transaction).SequenceEqual(expected, StringComparer.Ordinal))
             throw new UseCaseException("SCHEMA_UNSUPPORTED", "保存データの構造が対応形式と一致しません。元のデータは変更していません。");
     }
 
-    internal static IReadOnlyList<string> TableStatements(string tableName) => Expected.Value.Select(row => row.Split('\0'))
+    internal static IReadOnlyList<string> TableStatements(string tableName, int version = DatasetMetadata.CurrentSchemaVersion) => Expected(version).Select(row => row.Split('\0'))
         .Where(row => row[2] == tableName).OrderByDescending(row => row[0] == "table").Select(row => row[3]).ToArray();
 
     private static string[] CreateExpected(int version)
@@ -28,14 +31,15 @@ internal static class DatasetSchemaValidator
         using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
         var options = new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options;
-        using DankaDbContext db = version == 1 ? new Version1DatasetContext(options) : new DankaDbContext(options);
+        using DankaDbContext db = DankaDbContext.ForVersion(options, version);
         db.Database.EnsureCreated();
         return ReadSchema(connection);
     }
 
-    private static string[] ReadSchema(DbConnection connection)
+    private static string[] ReadSchema(DbConnection connection, DbTransaction? transaction = null)
     {
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type, name";
         using var reader = command.ExecuteReader();
         var rows = new List<string>();

@@ -80,8 +80,15 @@ public sealed partial class WorkspaceBootstrap
             Directory.CreateDirectory(Path.Combine(staging, "assets"));
             RestoreCheckpoint?.Invoke("Preparing");
             var manifest = await ReadArchiveGenerationAsync(input, header, archiveKey, staging, keys, cancellationToken).ConfigureAwait(false);
-            var database = new EncryptedDatasetDatabase(Path.Combine(staging, "dataset.db"), keys, clock);
+            var databasePath = Path.Combine(staging, "dataset.db");
+            var database = new EncryptedDatasetDatabase(databasePath, keys, clock, manifest.DatabaseSchemaVersion);
             await ValidateRestoredGenerationAsync(database, staging, keys, header, manifest, cancellationToken).ConfigureAwait(false);
+            if (manifest.DatabaseSchemaVersion != DatasetMetadata.CurrentSchemaVersion)
+            {
+                using var connection = EncryptedSqlite.Open(databasePath, keys.DatabaseKey);
+                DatasetSchemaUpgrade.Apply(connection, manifest.DatabaseSchemaVersion, cancellationToken);
+                database = new EncryptedDatasetDatabase(databasePath, keys, clock);
+            }
             await ResetRecoveryAdministratorAsync(database, keys.KeyId, login, passwordHash, setup.Reason, header, manifest, restoreStartedAt, cancellationToken).ConfigureAwait(false);
             await ValidateDatabaseAsync(database, keys.KeyId, cancellationToken).ConfigureAwait(false);
             bool demo;
@@ -193,7 +200,7 @@ public sealed partial class WorkspaceBootstrap
         {
             Id = Guid.NewGuid(), OperationId = recoveryRun.Id, ActorKind = ActorKind.Recovery, OccurredAtUtc = clock.GetUtcNow(),
             EntityType = nameof(DatasetMetadata), EntityId = header.DatasetId, Action = header.Kind == ArchiveKind.Backup ? "RestoreBackup" : "ImportPortable",
-            Reason = reason, BeforeAfterJson = JsonSerializer.Serialize(new { formatVersion = 1, header.ArchiveId, manifest.SnapshotContentSequence, maintenanceRunId = recoveryRun.Id, administratorId = administrator.Id, authenticationReset = true })
+            Reason = reason, BeforeAfterJson = JsonSerializer.Serialize(new { formatVersion = 1, manifest.DatabaseSchemaVersion, header.ArchiveId, manifest.SnapshotContentSequence, maintenanceRunId = recoveryRun.Id, administratorId = administrator.Id, authenticationReset = true })
         });
         await db.SaveChangesAsync(token).ConfigureAwait(false);
         await transaction.CommitAsync(token).ConfigureAwait(false);

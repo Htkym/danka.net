@@ -130,7 +130,7 @@ public sealed partial class WorkspaceBootstrap(PasswordCredentials passwords, Ti
         var generation = Path.Combine(generations, pointer.GenerationId.ToString("N"));
         CheckNotLink(generation); CheckNotLink(Path.Combine(generation, "assets")); CheckNotLink(Path.Combine(generation, "dataset.db"));
         var manifest = await ReadJsonAsync<GenerationManifest>(Path.Combine(generation, "generation.json"), token).ConfigureAwait(false);
-        if (manifest.FormatVersion != 1 || manifest.SchemaVersion is not (1 or DatasetMetadata.CurrentSchemaVersion) || manifest.DatabaseProfile != EncryptedSqlite.CryptoProfile ||
+        if (manifest.FormatVersion != 1 || manifest.SchemaVersion is < 1 or > DatasetMetadata.CurrentSchemaVersion || manifest.DatabaseProfile != EncryptedSqlite.CryptoProfile ||
             manifest.DatasetId != pointer.DatasetId || manifest.GenerationId != pointer.GenerationId || manifest.KeyId == Guid.Empty) throw InvalidWorkspace();
         var ring = await ReadJsonAsync<WrappedKeyRing>(Path.Combine(generation, "keyring.json"), token).ConfigureAwait(false);
         if (ring.DatasetId != pointer.DatasetId || ring.KeyId != manifest.KeyId) throw InvalidWorkspace();

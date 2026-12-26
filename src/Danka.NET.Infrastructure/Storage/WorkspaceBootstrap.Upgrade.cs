@@ -22,9 +22,9 @@ public sealed partial class WorkspaceBootstrap
         try
         {
             var (pointer, manifest, ring, generation) = await ReadGenerationAsync(root, cancellationToken).ConfigureAwait(false);
-            if (manifest.SchemaVersion != 1) throw Error("WORKSPACE_UPGRADE_NOT_REQUIRED", "この保存先は現在の形式です。通常の「開く」を使ってください。");
+            if (manifest.SchemaVersion == DatasetMetadata.CurrentSchemaVersion) throw Error("WORKSPACE_UPGRADE_NOT_REQUIRED", "この保存先は現在の形式です。通常の「開く」を使ってください。");
             keys = KeyProtection.UnlockLocal(ring);
-            var original = new EncryptedDatasetDatabase(Path.Combine(generation, "dataset.db"), keys, clock, 1);
+            var original = new EncryptedDatasetDatabase(Path.Combine(generation, "dataset.db"), keys, clock, manifest.SchemaVersion);
             await ValidateDatabaseAsync(original, keys.KeyId, cancellationToken).ConfigureAwait(false);
             // Use the real gateway against the old dataset so failed attempts cannot bypass lockout by discarding a copy.
             using var gateway = new SqliteAuthenticationGateway(original, passwords, clock);
@@ -44,7 +44,7 @@ public sealed partial class WorkspaceBootstrap
                 ((Microsoft.Data.Sqlite.SqliteConnection)source.Database.GetDbConnection()).BackupDatabase(target);
             await CopyAssetsAsync(Path.Combine(generation, "assets"), assetDirectory, cancellationToken).ConfigureAwait(false);
             await WriteNewJsonAsync(Path.Combine(staging, "keyring.json"), ring, cancellationToken).ConfigureAwait(false);
-            using (var connection = EncryptedSqlite.Open(path, keys.DatabaseKey)) DatasetSchemaUpgrade.UpgradeVersion1(connection, cancellationToken);
+            using (var connection = EncryptedSqlite.Open(path, keys.DatabaseKey)) DatasetSchemaUpgrade.Apply(connection, manifest.SchemaVersion, cancellationToken);
             var upgraded = new EncryptedDatasetDatabase(path, keys, clock);
             await using (var db = upgraded.OpenContext())
             {
@@ -54,7 +54,7 @@ public sealed partial class WorkspaceBootstrap
                 {
                     Id = Guid.NewGuid(), OperationId = Guid.NewGuid(), ActorKind = ActorKind.User, ActorUserId = actor.UserId,
                     OccurredAtUtc = clock.GetUtcNow(), EntityType = nameof(DatasetMetadata), EntityId = keys.DatasetId, Action = "UpgradeSchema",
-                    BeforeAfterJson = JsonSerializer.Serialize(new { formatVersion = 1, before = 1, after = DatasetMetadata.CurrentSchemaVersion, previousGenerationId = pointer.GenerationId })
+                    BeforeAfterJson = JsonSerializer.Serialize(new { formatVersion = 1, before = manifest.SchemaVersion, after = DatasetMetadata.CurrentSchemaVersion, previousGenerationId = pointer.GenerationId })
                 });
                 await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                 var assets = await db.Set<AssetDescriptor>().AsNoTracking().ToArrayAsync(cancellationToken).ConfigureAwait(false);

@@ -13,7 +13,7 @@ public sealed partial class WorkspaceBootstrap
         ArchiveDatasetManifest manifest, CancellationToken token)
     {
         await using var db = database.OpenContext();
-        DatasetSchemaValidator.Validate(db);
+        DatasetSchemaValidator.Validate(db, database.SchemaVersion);
         var protection = await db.Set<ProtectionSettings>().AsNoTracking().SingleAsync(token).ConfigureAwait(false);
         if (header.Kind == ArchiveKind.Backup && protection.RecoveryKeyId != header.KeyId) throw InvalidWorkspace();
         await ValidateDatabaseAsync(database, protection.RecoveryKeyId, token).ConfigureAwait(false);

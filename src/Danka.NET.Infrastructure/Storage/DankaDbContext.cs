@@ -7,6 +7,14 @@ namespace Danka.NET.Infrastructure.Storage;
 public class DankaDbContext(DbContextOptions<DankaDbContext> options, TimeProvider? timeProvider = null) : DbContext(options)
 {
     protected virtual int ModelVersion => DatasetMetadata.CurrentSchemaVersion;
+    internal static DankaDbContext ForVersion(DbContextOptions<DankaDbContext> options, int version, TimeProvider? clock = null) =>
+        version switch
+        {
+            1 => new Version1DatasetContext(options),
+            DatasetMetadata.CurrentSchemaVersion => new DankaDbContext(options, clock),
+            _ => throw new ArgumentOutOfRangeException(nameof(version))
+        };
+
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)

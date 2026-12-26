@@ -4,38 +4,55 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Danka.NET.Infrastructure.Storage;
 
-/// <summary>Rebuilds only the two changed tables, inside an unpublished generation copied from a verified version1.</summary>
 internal static class DatasetSchemaUpgrade
 {
-    internal static void UpgradeVersion1(SqliteConnection connection, CancellationToken token)
+    internal static void Apply(SqliteConnection connection, int version, CancellationToken token)
     {
-        using (var original = new DankaDbContext(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options))
-            DatasetSchemaValidator.Validate(original, 1);
-        token.ThrowIfCancellationRequested();
-        Execute(connection, null, "PRAGMA foreign_keys=OFF");
-        try
+        var options = new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options;
+        using var db = DankaDbContext.ForVersion(options, version);
+        DatasetSchemaValidator.Validate(db, version);
+        while (version < DatasetMetadata.CurrentSchemaVersion)
         {
-            using var transaction = connection.BeginTransaction(deferred: false);
-            Rebuild(connection, transaction, nameof(DatasetMetadata),
-                ["Singleton", "DatasetId", "SchemaVersion", "TempleNameRaw", "IsDemo", "ContentChangeSequence", "SearchNormalizationVersion"], token);
-            Rebuild(connection, transaction, nameof(MapVerificationRecord),
-                ["Id", "CreatedAtUtc", "UpdatedAtUtc", "Revision", "MapDocumentId", "SourceRevisionId", "ShapeId", "BurialSpaceId", "ContentDigest", "Result", "CheckedByUserId", "CheckedAtUtc", "ReasonRaw"], token);
             token.ThrowIfCancellationRequested();
-            transaction.Commit();
+            Execute(connection, null, "PRAGMA foreign_keys=OFF");
+            try
+            {
+                using var transaction = connection.BeginTransaction(deferred: false);
+                Rebuild(connection, transaction, nameof(DatasetMetadata), version + 1, token);
+                switch (version)
+                {
+                    case 1:
+                        Rebuild(connection, transaction, nameof(MapVerificationRecord), 2, token);
+                        break;
+                    default:
+                        throw new InvalidDataException("Missing schema upgrade.");
+                }
+                DatasetSchemaValidator.Validate(db, ++version, transaction);
+                token.ThrowIfCancellationRequested();
+                transaction.Commit();
+            }
+            finally { Execute(connection, null, "PRAGMA foreign_keys=ON"); }
         }
-        finally { Execute(connection, null, "PRAGMA foreign_keys=ON"); }
     }
 
-    private static void Rebuild(SqliteConnection connection, SqliteTransaction transaction, string table, string[] columns, CancellationToken token)
+    private static void Rebuild(SqliteConnection connection, SqliteTransaction transaction, string table, int version, CancellationToken token)
     {
-        var definitions = DatasetSchemaValidator.TableStatements(table);
+        var definitions = DatasetSchemaValidator.TableStatements(table, version);
         var prefix = $"CREATE TABLE \"{table}\"";
         var temporary = "__upgrade_" + table;
         if (definitions.Count == 0 || !definitions[0].StartsWith(prefix, StringComparison.Ordinal)) throw new InvalidOperationException("Trusted table definition was not found.");
         Execute(connection, transaction, $"CREATE TABLE \"{temporary}\"" + definitions[0][prefix.Length..]);
+        var columns = new List<string>();
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = $"PRAGMA table_info(\"{table}\")";
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) columns.Add(reader.GetString(1));
+        }
         var names = string.Join(", ", columns.Select(value => $"\"{value}\""));
         var values = string.Join(", ", columns.Select(value => table == nameof(DatasetMetadata) && value == nameof(DatasetMetadata.SchemaVersion)
-            ? DatasetMetadata.CurrentSchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"\"{value}\""));
+            ? version.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"\"{value}\""));
         Execute(connection, transaction, $"INSERT INTO \"{temporary}\" ({names}) SELECT {values} FROM \"{table}\"");
         token.ThrowIfCancellationRequested();
         Execute(connection, transaction, $"DROP TABLE \"{table}\"");

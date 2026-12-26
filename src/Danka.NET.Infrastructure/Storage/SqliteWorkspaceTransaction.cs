@@ -25,6 +25,7 @@ internal sealed class SqliteWorkspaceTransaction(DankaDbContext db, SqliteTransa
 
     public long ContentChangeSequence => metadata.ContentChangeSequence;
     public Guid DatasetId => metadata.DatasetId;
+    public Danka.NET.Application.Import.ICsvImportRepository Imports { get; } = new SqliteCsvImportRepository(db);
     public IHouseholdRepository Households { get; } = new SqliteHouseholdRepository(db);
     public IPeopleRepository People { get; } = new SqlitePeopleRepository(db);
     public Danka.NET.Application.Memorial.IMemorialRepository Memorials { get; } = new SqliteMemorialRepository(db);

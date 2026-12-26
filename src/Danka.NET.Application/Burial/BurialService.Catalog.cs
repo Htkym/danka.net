@@ -114,7 +114,7 @@ public sealed partial class BurialService
         }, cancellationToken);
     }
 
-    private static void ApplySpace(WorkspaceOperation operation, BurialSpace row, BurialSpaceInput data, BurialSpaceInput? before, string? reason)
+    internal static void ApplySpace(WorkspaceOperation operation, BurialSpace row, BurialSpaceInput data, BurialSpaceInput? before, string? reason)
     {
         row.BurialSiteId = data.BurialSiteId; row.NumberingScopeNodeId = data.NumberingScopeNodeId;
         row.CodeRaw = data.CodeRaw; row.CodeKey = SearchText.Identity(data.CodeRaw); row.Kind = data.Kind; row.UsageStatus = data.UsageStatus;

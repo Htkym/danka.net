@@ -41,14 +41,9 @@ public sealed partial class DeceasedService
     {
         ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(request.Input);
         var input = request.Input;
-        InputValidation.Text(input.SecularNameRaw, "俗名", 512, true); InputValidation.Text(input.SecularReadingRaw, "俗名の読み", 512);
-        InputValidation.Text(input.RecordedAgeLabel, "年齢の種別", 128); InputValidation.Text(input.RecordedAgeText, "年齢の原記載", 512);
-        InputValidation.Text(input.NoteRaw, "備考", 16384); InputValidation.Text(input.DharmaNameRaw, "法名", 4096); InputValidation.Text(input.DharmaReadingRaw, "法名の読み", 4096);
-        if (!string.IsNullOrEmpty(input.DharmaNameRaw) || !string.IsNullOrEmpty(input.DharmaReadingRaw))
-            InputValidation.Text(input.DharmaNameRaw, "法名", 4096, true);
+        ValidateInput(input);
         InputValidation.Text(request.Reason, "変更理由", 2048, request.ExpectedRevision != 0);
-        LedgerValidation.DateText(input.DeathDate);
-        if (input.DeathDate is null || input.PersonId == Guid.Empty) throw LedgerRelations.Invalid();
+        if (input.PersonId == Guid.Empty) throw LedgerRelations.Invalid();
         LedgerValidation.Relations(request.Households, value => value.HouseholdId);
         LedgerValidation.Relations(request.RelatedPeople, value => value.RelatedPersonId);
         foreach (var link in request.Households) { InputValidation.Text(link.RelationshipRaw, "家との関係", 512); InputValidation.Text(link.NoteRaw, "関係の備考", 4096); }
@@ -56,6 +51,17 @@ public sealed partial class DeceasedService
         {
             InputValidation.Text(link.RelationshipRaw, "人物との関係", 512); InputValidation.Text(link.RoleLabelRaw, "役割", 512); InputValidation.Text(link.NoteRaw, "関係の備考", 4096);
         }
+    }
+
+    internal static void ValidateInput(DeceasedInput input)
+    {
+        InputValidation.Text(input.SecularNameRaw, "俗名", 512, true); InputValidation.Text(input.SecularReadingRaw, "俗名の読み", 512);
+        InputValidation.Text(input.RecordedAgeLabel, "年齢の種別", 128); InputValidation.Text(input.RecordedAgeText, "年齢の原記載", 512);
+        InputValidation.Text(input.NoteRaw, "備考", 16384); InputValidation.Text(input.DharmaNameRaw, "法名", 4096); InputValidation.Text(input.DharmaReadingRaw, "法名の読み", 4096);
+        if (!string.IsNullOrEmpty(input.DharmaNameRaw) || !string.IsNullOrEmpty(input.DharmaReadingRaw))
+            InputValidation.Text(input.DharmaNameRaw, "法名", 4096, true);
+        LedgerValidation.DateText(input.DeathDate);
+        if (input.DeathDate is null) throw LedgerRelations.Invalid();
     }
 
     public ValueTask<DeceasedDetails?> GetAsync(Guid id, CancellationToken cancellationToken = default, bool deleted = false) => executor.ReadAsync<DeceasedDetails?>(deleted ? Permission.DeleteOrRestore : Permission.Read, async (transaction, token) =>

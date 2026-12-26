@@ -8,6 +8,7 @@ public interface IReadOnlyWorkspaceTransaction : IAsyncDisposable
 {
     long ContentChangeSequence { get; }
     Guid DatasetId { get; }
+    Danka.NET.Application.Import.ICsvImportRepository Imports { get; }
     IHouseholdRepository Households { get; }
     IPeopleRepository People { get; }
     Danka.NET.Application.Memorial.IMemorialRepository Memorials { get; }

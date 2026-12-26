@@ -321,7 +321,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
 
     protected Element NewPerson(string initialName, Action<LookupHit> saved, Action cancel) =>
         VStack(8, NameField("InlineName", "氏名", inlineName ?? initialName, s => { inlineName = s; DetailChanged(); },
-                inlineReading, s => { inlineReading = s; DetailChanged(); }),
+                suggest => { inlineReading = suggest(inlineReading) ?? ""; DetailChanged(); }),
             Field("InlineReading", "読み", inlineReading, s => { inlineReading = s; DetailChanged(); }),
             Toolbar(Btn("InlineRegister", "人物を登録して紐付ける", () => Run(async ct =>
             {

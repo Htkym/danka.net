@@ -38,16 +38,16 @@ internal static partial class DankaUI
             .AutomationId(id).AutomationName(label).IsEnabled(enabled).WithKey(id);
 
     public static Element NameField(string id, string label, string? value, Action<string> change,
-        string? reading, Action<string> suggest, bool enabled = true) =>
-        TextInput(value ?? "", change, header: label, reading: reading, suggest: suggest)
+        Action<Func<string?, string?>> suggest, bool enabled = true) =>
+        TextInput(value ?? "", change, header: label, suggest: suggest)
             .AutomationId(id).AutomationName(label).IsEnabled(enabled).WithKey(id);
 
-    private sealed record InputHandler(Action<string> Change, bool Search, ImeReading? Ime, string? Reading, Action<string>? Suggest);
+    private sealed record InputHandler(Action<string> Change, bool Search, ImeReading? Ime, Action<Func<string?, string?>>? Suggest);
 
     public static bool IsSearchField(Native.TextBox input) => input.Tag is InputHandler { Search: true };
 
     private static Element TextInput(string value, Action<string> change, string? header = null, string? placeholder = null,
-        string? reading = null, Action<string>? suggest = null) =>
+        Action<Func<string?, string?>>? suggest = null) =>
         XamlHost(static () => new Native.TextBox(), element =>
         {
             var box = (Native.TextBox)element;
@@ -59,7 +59,7 @@ internal static partial class DankaUI
                 box.Text = value;
             }
             var ime = suggest is null ? null : (box.Tag as InputHandler)?.Ime ?? new ImeReading();
-            box.Tag = new InputHandler(change, placeholder is not null, ime, reading, suggest);
+            box.Tag = new InputHandler(change, placeholder is not null, ime, suggest);
         }, nameof(TextInput)).OnMount(element =>
         {
             var box = (Native.TextBox)element;
@@ -87,9 +87,9 @@ internal static partial class DankaUI
 
     private static void CompleteReading(Native.TextBox box, Native.TextCompositionEndedEventArgs args)
     {
-        if (box.Tag is InputHandler { Ime: { } ime, Suggest: { } suggest } handler &&
-            ime.Finish(box.Text, args.StartIndex, args.Length, handler.Reading) is { } reading)
-            suggest(reading);
+        if (box.Tag is not InputHandler { Ime: { } ime, Suggest: { } suggest }) return;
+        var (value, start, length) = (box.Text, args.StartIndex, args.Length);
+        suggest(current => ime.Finish(value, start, length, current) ?? current);
     }
 
     private static void ApplyInput(Native.TextBox box, Native.TextBoxTextChangingEventArgs args)

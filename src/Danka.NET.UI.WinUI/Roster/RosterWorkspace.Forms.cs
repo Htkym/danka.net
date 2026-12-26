@@ -17,7 +17,8 @@ internal sealed partial class RosterWorkspace
         var selected = members.FirstOrDefault(p => p.Id == input.RepresentativePersonId);
         PersonListRow?[] options = [null, .. members];
         return VStack(12,
-            Field("HouseholdName", "世帯名（必須）", input.DisplayNameRaw, x => Update(i => i with { DisplayNameRaw = x }), editable),
+            NameField("HouseholdName", "世帯名（必須）", input.DisplayNameRaw, x => Update(i => i with { DisplayNameRaw = x }),
+                input.ReadingRaw, text => Update(i => i with { ReadingRaw = text }), editable),
             Field("HouseholdCode", "世帯番号", input.HouseholdCode, x => Update(i => i with { HouseholdCode = Optional(x) }), editable),
             Field("HouseholdReading", "読み", input.ReadingRaw, x => Update(i => i with { ReadingRaw = Optional(x) }), editable),
             draft.Revision == 0 ? InitialFamily(draft, editable) : null,
@@ -62,8 +63,9 @@ internal sealed partial class RosterWorkspace
                     {
                         Initial = family.Initial.Where((_, i) => i != index).ToArray()
                     })).SubtleButton() : null),
-                Field(key + "Name", index == 0 && draft.Initial.Count == 1 ? "氏名" : "氏名（必須）", member.Person.NameRaw,
-                    text => Update(row => row with { Person = row.Person with { NameRaw = text } }), editable),
+                NameField(key + "Name", index == 0 && draft.Initial.Count == 1 ? "氏名" : "氏名（必須）", member.Person.NameRaw,
+                    text => Update(row => row with { Person = row.Person with { NameRaw = text } }), member.Person.ReadingRaw,
+                    text => Update(row => row with { Person = row.Person with { ReadingRaw = text } }), editable),
                 Field(key + "Reading", "読み", member.Person.ReadingRaw,
                     text => Update(row => row with { Person = row.Person with { ReadingRaw = Optional(text) } }), editable),
                 Field(key + "Relation", "続柄", member.RelationshipRaw,
@@ -89,7 +91,8 @@ internal sealed partial class RosterWorkspace
             Edit(draft, member => member.Link(hit.Id));
         }
         return VStack(12,
-            Field("PersonName", "氏名（必須）", input.NameRaw, x => Update(i => i with { NameRaw = x }), editable),
+            NameField("PersonName", "氏名（必須）", input.NameRaw, x => Update(i => i with { NameRaw = x }),
+                input.ReadingRaw, text => Update(i => i with { ReadingRaw = text }), editable),
             Field("PersonReading", "読み", input.ReadingRaw, x => Update(i => i with { ReadingRaw = Optional(x) }), editable),
             person.Death is { } death ? Btn("LinkedDeath", "過去帳を開く", () => Close(() => Runtime.Open(Area.Memorial, death.Id))) :
             editable && draft.Revision > 0 ? Btn("RegisterDeath", "逝去を登録…", () => Close(() => Runtime.OpenDeath(draft.Id))) : null,

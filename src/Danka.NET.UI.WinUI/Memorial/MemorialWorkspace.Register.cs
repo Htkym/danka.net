@@ -114,9 +114,11 @@ internal sealed partial class MemorialWorkspace
             draft.Revision == 0 && draft.Subject is null ? Badge("俗名と読みを名簿にも登録します") :
                 Label($"名簿　{people.GetValueOrDefault(input.PersonId)}", 16, true),
             draft.Revision == 0 && editable ? Btn("ReselectDeceased", "本人を選び直す", () => Close(StartDeceased)).SubtleButton() : null,
-            Pair(Field("SecularName", "俗名（必須）", input.SecularNameRaw, x => Input(i => i with { SecularNameRaw = x }), editable),
+            Pair(NameField("SecularName", "俗名（必須）", input.SecularNameRaw, x => Input(i => i with { SecularNameRaw = x }),
+                input.SecularReadingRaw, text => Input(i => i with { SecularReadingRaw = text }), editable),
                  Field("SecularReading", "俗名の読み", input.SecularReadingRaw, x => Input(i => i with { SecularReadingRaw = OptionalText(x) }), editable)),
-            Pair(Field("DharmaName", "法名", input.DharmaNameRaw, x => Input(i => i with { DharmaNameRaw = OptionalText(x) }), editable),
+            Pair(NameField("DharmaName", "法名", input.DharmaNameRaw, x => Input(i => i with { DharmaNameRaw = OptionalText(x) }),
+                input.DharmaReadingRaw, text => Input(i => i with { DharmaReadingRaw = text }), editable),
                  Field("DharmaReading", "法名の読み", input.DharmaReadingRaw, x => Input(i => i with { DharmaReadingRaw = OptionalText(x) }), editable)),
             HistoricalDateInput("DeathDate", "没年月日（必須）", draft.Death,
                 change => ChangeRegister(draft.Id, d => d with { Death = change(d.Death) }), editable),

@@ -37,11 +37,17 @@ internal static partial class DankaUI
         TextInput(value ?? "", change, header: label)
             .AutomationId(id).AutomationName(label).IsEnabled(enabled).WithKey(id);
 
-    private sealed record InputHandler(Action<string> Change, bool Search);
+    public static Element NameField(string id, string label, string? value, Action<string> change,
+        string? reading, Action<string> suggest, bool enabled = true) =>
+        TextInput(value ?? "", change, header: label, reading: reading, suggest: suggest)
+            .AutomationId(id).AutomationName(label).IsEnabled(enabled).WithKey(id);
+
+    private sealed record InputHandler(Action<string> Change, bool Search, ImeReading? Ime, string? Reading, Action<string>? Suggest);
 
     public static bool IsSearchField(Native.TextBox input) => input.Tag is InputHandler { Search: true };
 
-    private static Element TextInput(string value, Action<string> change, string? header = null, string? placeholder = null) =>
+    private static Element TextInput(string value, Action<string> change, string? header = null, string? placeholder = null,
+        string? reading = null, Action<string>? suggest = null) =>
         XamlHost(static () => new Native.TextBox(), element =>
         {
             var box = (Native.TextBox)element;
@@ -52,15 +58,39 @@ internal static partial class DankaUI
                 box.Tag = null;
                 box.Text = value;
             }
-            box.Tag = new InputHandler(change, placeholder is not null);
-        }, nameof(TextInput)).OnMount(element => ((Native.TextBox)element).TextChanging += ApplyInput)
+            var ime = suggest is null ? null : (box.Tag as InputHandler)?.Ime ?? new ImeReading();
+            box.Tag = new InputHandler(change, placeholder is not null, ime, reading, suggest);
+        }, nameof(TextInput)).OnMount(element =>
+        {
+            var box = (Native.TextBox)element;
+            box.TextChanging += ApplyInput;
+            box.TextCompositionStarted += StartReading;
+            box.TextCompositionChanged += TrackReading;
+            box.TextCompositionEnded += CompleteReading;
+        })
             .OnUnmount(element =>
             {
                 var box = (Native.TextBox)element;
                 box.TextChanging -= ApplyInput;
+                box.TextCompositionStarted -= StartReading;
+                box.TextCompositionChanged -= TrackReading;
+                box.TextCompositionEnded -= CompleteReading;
                 box.Tag = null;
                 box.Text = "";
             });
+
+    private static void StartReading(Native.TextBox box, Native.TextCompositionStartedEventArgs args) =>
+        (box.Tag as InputHandler)?.Ime?.Start();
+
+    private static void TrackReading(Native.TextBox box, Native.TextCompositionChangedEventArgs args) =>
+        (box.Tag as InputHandler)?.Ime?.Observe(box.Text, args.StartIndex, args.Length);
+
+    private static void CompleteReading(Native.TextBox box, Native.TextCompositionEndedEventArgs args)
+    {
+        if (box.Tag is InputHandler { Ime: { } ime, Suggest: { } suggest } handler &&
+            ime.Finish(box.Text, args.StartIndex, args.Length, handler.Reading) is { } reading)
+            suggest(reading);
+    }
 
     private static void ApplyInput(Native.TextBox box, Native.TextBoxTextChangingEventArgs args)
     {

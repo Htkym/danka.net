@@ -18,13 +18,9 @@ public sealed class PersonService
 
     public ValueTask<LedgerSaveResult> SaveAsync(SavePerson request, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(request.Input);
-        var input = request.Input;
-        InputValidation.Text(input.NameRaw, "氏名", 512, true); InputValidation.Text(input.ReadingRaw, "読み", 512);
-        InputValidation.Text(input.PostalCodeRaw, "郵便番号", 64); InputValidation.Text(input.AddressRaw, "住所", 2048);
-        InputValidation.Text(input.PhoneRaw, "電話番号", 128); InputValidation.Text(input.NoteRaw, "備考", 16384);
+        ArgumentNullException.ThrowIfNull(request);
+        ValidateInput(request.Input);
         InputValidation.Text(request.Reason, "変更理由", 2048, request.ExpectedRevision != 0);
-        LedgerValidation.DateText(input.BirthDate);
         LedgerValidation.Relations(request.Aliases, alias => alias.Id);
         LedgerValidation.Relations(request.Households, link => link.HouseholdId);
         foreach (var alias in request.Aliases)
@@ -92,14 +88,7 @@ public sealed class PersonService
         var existing = await repository.FindPersonAsync(request.PersonId, token).ConfigureAwait(false);
         if (request.ExpectedRevision == 0 ? existing is not null : existing is null || existing.Revision != request.ExpectedRevision) throw LedgerValidation.Conflict();
         if (existing?.IsDeleted == true) throw new UseCaseException("RECORD_DELETED", "この人物は削除されています。管理者による復元が必要です。");
-        var before = existing is null ? null : ToInput(existing);
-        var input = request.Input;
-        var person = existing ?? new Person { Id = request.PersonId };
-        person.NameRaw = input.NameRaw; person.ReadingRaw = input.ReadingRaw;
-        person.SearchKey = SearchText.Normalize(input.NameRaw) + "\n" + SearchText.Normalize(input.ReadingRaw);
-        person.PostalCodeRaw = input.PostalCodeRaw; person.AddressRaw = input.AddressRaw; person.PhoneRaw = input.PhoneRaw; person.NoteRaw = input.NoteRaw;
-        person.BirthDate = LedgerValidation.Date(input.BirthDate, person.BirthDate, operation);
-        if (existing is null) repository.Add(person); else repository.Update(person);
+        var person = Store(operation, request.PersonId, request.Input, request.Reason, existing);
 
         await LedgerRelations.ApplyAsync(operation, request.Aliases, await repository.AliasesAsync(person.Id, token).ConfigureAwait(false), value => value.Id,
             (_, _) => ValueTask.CompletedTask,
@@ -112,8 +101,30 @@ public sealed class PersonService
             (row, value) => { if (row.HouseholdId != value.HouseholdId) throw LedgerRelations.Invalid(); row.RelationshipRaw = value.RelationshipRaw; row.NoteRaw = value.NoteRaw; },
             repository.Add, RequireRemoval, request.Reason, token,
             async (row, ct) => { if (await repository.IsRepresentativeAsync(person.Id, row.HouseholdId, ct).ConfigureAwait(false)) throw new UseCaseException("REPRESENTATIVE_LINK_REQUIRED", "世帯の代表者を変更してから、その世帯との関係を解除してください。"); }).ConfigureAwait(false);
-        operation.Audit(nameof(Person), person.Id, existing is null ? "Create" : "Update", request.Reason, new { before, after = ToInput(person) });
         return new(person.Id, checked(request.ExpectedRevision + 1), operation.ResultContentSequence);
+    }
+
+    internal static void ValidateInput(PersonInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        InputValidation.Text(input.NameRaw, "氏名", 512, true); InputValidation.Text(input.ReadingRaw, "読み", 512);
+        InputValidation.Text(input.PostalCodeRaw, "郵便番号", 64); InputValidation.Text(input.AddressRaw, "住所", 2048);
+        InputValidation.Text(input.PhoneRaw, "電話番号", 128); InputValidation.Text(input.NoteRaw, "備考", 16384);
+        LedgerValidation.DateText(input.BirthDate);
+    }
+
+    internal static Person Store(WorkspaceOperation operation, Guid id, PersonInput input, string? reason = null, Person? existing = null)
+    {
+        var repository = operation.Transaction.People;
+        var before = existing is null ? null : ToInput(existing);
+        var person = existing ?? new Person { Id = id };
+        person.NameRaw = input.NameRaw; person.ReadingRaw = input.ReadingRaw;
+        person.SearchKey = SearchText.Normalize(input.NameRaw) + "\n" + SearchText.Normalize(input.ReadingRaw);
+        person.PostalCodeRaw = input.PostalCodeRaw; person.AddressRaw = input.AddressRaw; person.PhoneRaw = input.PhoneRaw; person.NoteRaw = input.NoteRaw;
+        person.BirthDate = LedgerValidation.Date(input.BirthDate, person.BirthDate, operation);
+        if (existing is null) repository.Add(person); else repository.Update(person);
+        operation.Audit(nameof(Person), person.Id, existing is null ? "Create" : "Update", reason, new { before, after = ToInput(person) });
+        return person;
     }
 
     private void RequireRemoval() => session.Capture(Permission.DeleteOrRestore);

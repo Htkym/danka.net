@@ -6,7 +6,7 @@ using Danka.NET.Domain.Text;
 
 namespace Danka.NET.Application.Ledger;
 
-public sealed class DeceasedService
+public sealed partial class DeceasedService
 {
     private readonly WorkspaceExecutor executor;
     private readonly AuthenticationSession session;
@@ -17,6 +17,27 @@ public sealed class DeceasedService
     }
 
     public ValueTask<LedgerSaveResult> SaveAsync(SaveDeceased request, CancellationToken cancellationToken = default)
+    {
+        ValidateSave(request);
+        return executor.ExecuteAsync(request.OperationId, "Deceased.Save.v1", Permission.EditLedger, request, async (operation, input, token) =>
+        {
+            if (input.ExpectedRevision == 0 &&
+                (await operation.Transaction.People.DeathMembershipsAsync(input.Input.PersonId, token).ConfigureAwait(false)).Any(link => link.IsRepresentative))
+                throw SuccessorRequired();
+            return await SaveCoreAsync(operation, input, token).ConfigureAwait(false);
+        }, cancellationToken);
+    }
+
+    public ValueTask<IReadOnlyList<DeceasedListRow>> ListAsync(string? search = null, Guid? householdId = null, bool deleted = false, int? take = null, CancellationToken cancellationToken = default)
+    {
+        InputValidation.Text(search, "検索語", 1024);
+        if (take is < 1 or > 100) throw new UseCaseException("VALIDATION_FAILED", "一覧の表示範囲を確認してください。");
+        var key = Danka.NET.Domain.Text.SearchText.Normalize(search);
+        return executor.ReadAsync(deleted ? Permission.DeleteOrRestore : Permission.Read, (transaction, token) =>
+            transaction.People.ListDeceasedAsync(key, householdId, deleted, take, token), cancellationToken);
+    }
+
+    private static void ValidateSave(SaveDeceased request)
     {
         ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(request.Input);
         var input = request.Input;
@@ -35,16 +56,6 @@ public sealed class DeceasedService
         {
             InputValidation.Text(link.RelationshipRaw, "人物との関係", 512); InputValidation.Text(link.RoleLabelRaw, "役割", 512); InputValidation.Text(link.NoteRaw, "関係の備考", 4096);
         }
-        return executor.ExecuteAsync(request.OperationId, "Deceased.Save.v1", Permission.EditLedger, request, SaveCoreAsync, cancellationToken);
-    }
-
-    public ValueTask<IReadOnlyList<DeceasedListRow>> ListAsync(string? search = null, Guid? householdId = null, bool deleted = false, int? take = null, CancellationToken cancellationToken = default)
-    {
-        InputValidation.Text(search, "検索語", 1024);
-        if (take is < 1 or > 100) throw new UseCaseException("VALIDATION_FAILED", "一覧の表示範囲を確認してください。");
-        var key = Danka.NET.Domain.Text.SearchText.Normalize(search);
-        return executor.ReadAsync(deleted ? Permission.DeleteOrRestore : Permission.Read, (transaction, token) =>
-            transaction.People.ListDeceasedAsync(key, householdId, deleted, take, token), cancellationToken);
     }
 
     public ValueTask<DeceasedDetails?> GetAsync(Guid id, CancellationToken cancellationToken = default, bool deleted = false) => executor.ReadAsync<DeceasedDetails?>(deleted ? Permission.DeleteOrRestore : Permission.Read, async (transaction, token) =>

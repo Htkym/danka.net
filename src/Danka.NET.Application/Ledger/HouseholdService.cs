@@ -66,6 +66,9 @@ public sealed class HouseholdService
         if (existing?.IsDeleted == true) throw new UseCaseException("RECORD_DELETED", "この世帯は削除されています。管理者による復元が必要です。");
         var before = existing is null ? null : HouseholdDetails.From(existing);
         await ValidateReferencesAsync(repository, request.Input, before?.Input, token).ConfigureAwait(false);
+        if (request.Input.RepresentativePersonId is { } candidate && before?.Input.RepresentativePersonId != candidate &&
+            await operation.Transaction.People.HasDeceasedAsync(candidate, Guid.Empty, token).ConfigureAwait(false))
+            throw new UseCaseException("SUCCESSOR_INVALID", "代表者には存命の人物を指定してください。");
         var entity = existing ?? new Household { Id = request.HouseholdId };
         var input = request.Input;
         entity.DisplayNameRaw = input.DisplayNameRaw; entity.ReadingRaw = input.ReadingRaw;
@@ -75,15 +78,20 @@ public sealed class HouseholdService
         entity.SearchKey = SearchText.Normalize(input.DisplayNameRaw) + "\n" + SearchText.Normalize(input.ReadingRaw);
         if (existing is null) repository.Add(entity);
         else repository.Update(entity);
-        if (input.RepresentativePersonId is { } personId && !await repository.HasPersonLinkAsync(entity.Id, personId, token).ConfigureAwait(false))
-        {
-            var link = new PersonHouseholdLink { Id = Guid.NewGuid(), HouseholdId = entity.Id, PersonId = personId };
-            repository.AddPersonLink(link);
-            operation.Audit(nameof(PersonHouseholdLink), link.Id, "Create", request.Reason, new { link.PersonId, link.HouseholdId });
-        }
+        if (input.RepresentativePersonId is { } personId)
+            await EnsureRepresentativeLinkAsync(operation, entity.Id, personId, request.Reason, token).ConfigureAwait(false);
         operation.Audit(nameof(Household), entity.Id, existing is null ? "Create" : "Update", request.Reason,
             new { before = before?.Input, after = input });
         return new(entity.Id, checked(request.ExpectedRevision + 1), operation.ResultContentSequence);
+    }
+
+    internal static async ValueTask EnsureRepresentativeLinkAsync(WorkspaceOperation operation, Guid householdId, Guid personId, string? reason, CancellationToken token)
+    {
+        var repository = operation.Transaction.Households;
+        if (await repository.HasPersonLinkAsync(householdId, personId, token).ConfigureAwait(false)) return;
+        var link = new PersonHouseholdLink { Id = Guid.NewGuid(), HouseholdId = householdId, PersonId = personId };
+        repository.AddPersonLink(link);
+        operation.Audit(nameof(PersonHouseholdLink), link.Id, "Create", reason, new { link.PersonId, link.HouseholdId });
     }
 
     private static async ValueTask<HouseholdSaveResult> SetDeletedCoreAsync(WorkspaceOperation operation, SetHouseholdDeleted request, CancellationToken token)

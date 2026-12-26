@@ -6,7 +6,17 @@ namespace Danka.NET.Infrastructure.Storage;
 
 internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleRepository
 {
-    public async ValueTask<Person?> FindPersonAsync(Guid id, CancellationToken token) => await db.Set<Person>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
+    public ValueTask<Person?> FindPersonAsync(Guid id, CancellationToken token) => db.Set<Person>().FindAsync([id], token);
+
+    public async ValueTask<IReadOnlyList<DeathMembership>> DeathMembershipsAsync(Guid personId, CancellationToken token) =>
+        await (from home in db.Set<Household>().AsNoTracking()
+               join link in db.Set<PersonHouseholdLink>().Where(row => row.PersonId == personId && !row.IsDeleted)
+                   on home.Id equals link.HouseholdId into matches
+               from link in matches.DefaultIfEmpty()
+               where !home.IsDeleted && (home.RepresentativePersonId == personId || link != null)
+               orderby home.SearchKey, home.Id
+               select new DeathMembership(home.Id, home.Revision, home.DisplayNameRaw, link.RelationshipRaw, home.RepresentativePersonId == personId))
+            .ToArrayAsync(token).ConfigureAwait(false);
     public async ValueTask<DeceasedRecord?> FindDeceasedAsync(Guid id, CancellationToken token) => await db.Set<DeceasedRecord>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
     public async ValueTask<bool> HasDeceasedAsync(Guid personId, Guid exceptId, CancellationToken token) => await db.Set<DeceasedRecord>().AnyAsync(value => value.PersonId == personId && value.Id != exceptId, token).ConfigureAwait(false);
 

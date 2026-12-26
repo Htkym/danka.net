@@ -29,6 +29,11 @@ public sealed class ZendiatorWorkspaceFlowTests
             var result = await application.SendAsync(request);
             Assert.Equal(result, await application.SendAsync(request));
             Assert.Equal(request.HouseholdId, Assert.Single(await application.SendAsync(new GetHouseholds("ﾃｽﾄ"))).Id);
+            var person = await application.SendAsync(new SavePerson(Guid.NewGuid(), Guid.NewGuid(), 0, new("架空人物")));
+            var subject = await application.SendAsync(new GetDeathSubject(person.Id));
+            var record = new SaveDeceased(Guid.NewGuid(), Guid.NewGuid(), 0, new(subject.PersonId, subject.NameRaw, new() { RawText = "不詳" }));
+            await application.SendAsync(new RegisterDeath(record, subject.Revision, []));
+            Assert.Equal(person.Id, (await application.SendAsync(new GetDeceased(record.DeceasedId)))!.Input.PersonId);
         }
         finally { Directory.Delete(directory, true); }
     }

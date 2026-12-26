@@ -160,11 +160,16 @@ public sealed partial class BurialService
         var value = LedgerValidation.Date(date, null, operation);
         if (value is null || (value.GregorianYear is null && string.IsNullOrWhiteSpace(value.RawText)))
             throw new UseCaseException("DATE_REQUIRED", "異動日を入力してください。不詳の場合は原記載を残してください。");
+        ValidateOrder(since, value);
+        return value;
+    }
+
+    internal static void ValidateOrder(HistoricalDate? since, HistoricalDate value)
+    {
         if (value.GregorianYear < since?.GregorianYear ||
             value.GregorianYear is not null && value.GregorianYear == since?.GregorianYear &&
             (value.Month < since.Month || value.Month == since.Month && value.Day < since.Day))
-            throw new UseCaseException("DATE_ORDER", "異動日が元の記録の開始日より前です。");
-        return value;
+            throw new UseCaseException("DATE_ORDER", "後の日付が元の記録より前です。入力を確認してください。");
     }
 
     private static UseCaseException UnderMaintenance() => new("SPACE_MAINTENANCE", "整備中の区画は使用できません。");

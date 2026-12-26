@@ -75,30 +75,26 @@ public sealed partial class MapService
                 if (visitorAsset is null || !await IsAssetHealthyAsync(visitorAsset, token).ConfigureAwait(false)) results.Add(new("MissingOrCorruptAsset", "来訪者用背景素材を確認できません。"));
             }
 
+            var checks = await transaction.Maps.SiteChecksAsync(document.BurialSiteId, token).ConfigureAwait(false);
+            var evidenceById = await transaction.Maps.EvidenceAsync(shapes.Select(s => s.VerificationRecordId).OfType<Guid>().Distinct().ToArray(), token).ConfigureAwait(false);
             var linked = new HashSet<Guid>();
-            foreach (var shape in shapes)
+            foreach (var shape in content.Shapes)
             {
                 if (shape.BurialSpaceId is not { } spaceId) { results.Add(new("UnlinkedShape", "紐付け先がない図形です。", shape.ShapeId)); continue; }
                 linked.Add(spaceId);
-                var space = await transaction.Burials.FindSpaceAsync(spaceId, token).ConfigureAwait(false);
-                if (space is null || space.IsDeleted || space.BurialSiteId != document.BurialSiteId) { results.Add(new("NeedsReview", "紐付け先の区画を確認してください。", shape.ShapeId, spaceId)); continue; }
-                if (space.CheckStatus != VerificationStatus.Confirmed)
+                if (!checks.TryGetValue(spaceId, out var status)) { results.Add(new("NeedsReview", "紐付け先の区画を確認してください。", shape.ShapeId, spaceId)); continue; }
+                if (status != VerificationStatus.Confirmed)
                     results.Add(new("SpaceLocationUnconfirmed", "区画の所在確認が必要です。", shape.ShapeId, spaceId));
-                var digest = MapContentDigest.Evidence(content, content.Shapes.Single(value => value.ShapeId == shape.ShapeId), internalAsset);
-                if (shape.VerificationRecordId is not { } recordId || await transaction.Maps.FindVerificationAsync(recordId, token).ConfigureAwait(false) is not { Result: VerificationStatus.Confirmed } record ||
+                var digest = MapContentDigest.Evidence(content, shape, internalAsset);
+                if (shape.VerificationRecordId is not { } recordId || evidenceById.GetValueOrDefault(recordId) is not { Result: VerificationStatus.Confirmed } record ||
                     record.MapDocumentId != document.Id || record.ShapeId != shape.ShapeId || record.BurialSpaceId != spaceId || record.ContentDigest != digest)
                     results.Add(new("NeedsReview", "図形の照合が必要です。", shape.ShapeId, spaceId));
             }
-            for (var skip = 0; ; skip += 100)
+            foreach (var (id, check) in checks.Where(entry => !linked.Contains(entry.Key)))
             {
-                var spaces = await transaction.Burials.SpacesAsync(document.BurialSiteId, null, "", false, skip, 100, token).ConfigureAwait(false);
-                foreach (var space in spaces.Where(value => !linked.Contains(value.Id)))
-                {
-                    results.Add(new("SpaceWithoutShape", "地図図形がない区画です。", null, space.Id));
-                    if (space.CheckStatus != VerificationStatus.Confirmed)
-                        results.Add(new("SpaceLocationUnconfirmed", "区画の所在確認が必要です。", null, space.Id));
-                }
-                if (spaces.Count < 100) break;
+                results.Add(new("SpaceWithoutShape", "地図図形がない区画です。", null, id));
+                if (check != VerificationStatus.Confirmed)
+                    results.Add(new("SpaceLocationUnconfirmed", "区画の所在確認が必要です。", null, id));
             }
             return results;
         }, cancellationToken);

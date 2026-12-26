@@ -198,25 +198,22 @@ public sealed partial class MapService
             internalAsset = await transaction.Maps.FindAssetAsync(internalAssetId, token).ConfigureAwait(false);
             RequireAsset(internalAsset, AssetKind.InternalMapImage);
         }
+        var checks = await transaction.Maps.SiteChecksAsync(document.BurialSiteId, token).ConfigureAwait(false);
+        var evidenceById = await transaction.Maps.EvidenceAsync(shapes.Select(s => s.VerificationRecordId).OfType<Guid>().Distinct().ToArray(), token).ConfigureAwait(false);
         var linked = new HashSet<Guid>();
-        foreach (var shape in shapes)
+        foreach (var shape in content.Shapes)
         {
             if (shape.BurialSpaceId is not { } spaceId) { issues.Add(new("UnlinkedShape", "紐付け先がない図形です。", shape.ShapeId)); continue; }
             linked.Add(spaceId);
-            var space = await transaction.Burials.FindSpaceAsync(spaceId, token).ConfigureAwait(false);
-            if (space is null || space.IsDeleted || space.BurialSiteId != document.BurialSiteId) throw new UseCaseException("MAP_SPACE_INVALID", "紐付け先の区画を確認してください。");
-            if (space.CheckStatus != VerificationStatus.Confirmed) issues.Add(new("NeedsReview", "区画の現在確認が必要です。", shape.ShapeId, spaceId));
-            if (shape.VerificationRecordId is not { } evidenceId || await transaction.Maps.FindVerificationAsync(evidenceId, token).ConfigureAwait(false) is not { Result: VerificationStatus.Confirmed } evidence ||
+            if (!checks.TryGetValue(spaceId, out var status)) throw new UseCaseException("MAP_SPACE_INVALID", "紐付け先の区画を確認してください。");
+            if (status != VerificationStatus.Confirmed) issues.Add(new("NeedsReview", "区画の現在確認が必要です。", shape.ShapeId, spaceId));
+            if (shape.VerificationRecordId is not { } evidenceId || evidenceById.GetValueOrDefault(evidenceId) is not { Result: VerificationStatus.Confirmed } evidence ||
                 evidence.MapDocumentId != document.Id || evidence.ShapeId != shape.ShapeId || evidence.BurialSpaceId != spaceId ||
-                evidence.ContentDigest != MapContentDigest.Evidence(content, content.Shapes.Single(value => value.ShapeId == shape.ShapeId), internalAsset))
+                evidence.ContentDigest != MapContentDigest.Evidence(content, shape, internalAsset))
                 issues.Add(new("NeedsReview", "図形の照合が必要です。", shape.ShapeId, spaceId));
         }
-        for (var skip = 0; ; skip += 100)
-        {
-            var spaces = await transaction.Burials.SpacesAsync(document.BurialSiteId, null, "", false, skip, 100, token).ConfigureAwait(false);
-            foreach (var space in spaces.Where(value => !linked.Contains(value.Id))) issues.Add(new("SpaceWithoutShape", "地図図形がない区画です。", null, space.Id));
-            if (spaces.Count < 100) break;
-        }
+        foreach (var id in checks.Keys.Where(id => !linked.Contains(id)))
+            issues.Add(new("SpaceWithoutShape", "地図図形がない区画です。", null, id));
         return issues;
     }
 }

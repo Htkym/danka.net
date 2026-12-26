@@ -51,7 +51,7 @@ public sealed partial class MapService
         {
             if (documentRevisions.Any(value => value.Status == MapRevisionStatus.Draft)) throw new UseCaseException("MAP_DRAFT_EXISTS", "この地図文書にはすでに下書きがあります。");
             await ValidateBaseAsync(repository, request.BaseRevisionId, document.Id, token).ConfigureAwait(false);
-            await ValidateNewShapeIdsAsync(repository, documentRevisions, request.BaseRevisionId, request.Content.Shapes, token).ConfigureAwait(false);
+            await ValidateNewShapeIdsAsync(repository, document.Id, request.BaseRevisionId, request.Content.Shapes, token).ConfigureAwait(false);
             revision = new MapRevision { Id = request.RevisionId, MapDocumentId = document.Id, Version = checked((documentRevisions.Count == 0 ? 0 : documentRevisions.Max(value => value.Version)) + 1), BaseRevisionId = request.BaseRevisionId, Status = MapRevisionStatus.Draft, CoordinateUnit = CoordinateUnit.LocalUnit };
             repository.Add(revision);
         }
@@ -60,7 +60,7 @@ public sealed partial class MapService
             if (revision.MapDocumentId != document.Id || revision.Status != MapRevisionStatus.Draft) throw new UseCaseException("MAP_REVISION_IMMUTABLE", "公開済みまたは過去の地図版は編集できません。新しい下書きを作成してください。");
             if (revision.BaseRevisionId != request.BaseRevisionId) throw new UseCaseException("MAP_BASE_IMMUTABLE", "下書きの複製元は変更できません。");
             oldShapes = await repository.ShapesAsync(revision.Id, token).ConfigureAwait(false);
-            await ValidateNewShapeIdsAsync(repository, documentRevisions, revision.BaseRevisionId, request.Content.Shapes, token, oldShapes).ConfigureAwait(false);
+            await ValidateNewShapeIdsAsync(repository, document.Id, revision.BaseRevisionId, request.Content.Shapes, token, oldShapes).ConfigureAwait(false);
             repository.Update(revision);
         }
 
@@ -73,10 +73,12 @@ public sealed partial class MapService
         revision.VisitorBackgroundApprovalId = approvalId;
         var oldById = oldShapes.ToDictionary(value => value.ShapeId);
         var savedShapes = new List<MapShape>();
+        var evidence = await repository.EvidenceAsync(request.Content.Shapes.Select(s => s.VerificationRecordId).OfType<Guid>().Distinct().ToArray(), token).ConfigureAwait(false);
         foreach (var shape in request.Content.Shapes)
         {
-            var digest = MapContentDigest.Evidence(request.Content, shape, internalAsset);
-            var verificationId = await ValidVerificationIdAsync(repository, document.Id, shape, digest, token).ConfigureAwait(false);
+            var verificationId = shape.VerificationRecordId is { } id && evidence.TryGetValue(id, out var record)
+                && record.MapDocumentId == document.Id && record.ShapeId == shape.ShapeId && record.BurialSpaceId == shape.BurialSpaceId
+                && record.ContentDigest == MapContentDigest.Evidence(request.Content, shape, internalAsset) ? (Guid?)id : null;
             if (oldById.Remove(shape.ShapeId, out var row)) ApplyShape(row, shape, verificationId);
             else { row = ToEntity(revision.Id, shape, verificationId); repository.Add(row); }
             savedShapes.Add(row);
@@ -84,7 +86,14 @@ public sealed partial class MapService
         foreach (var removed in oldById.Values) repository.Remove(removed);
 
         operation.Audit(nameof(MapDocument), document.Id, request.ExpectedDocumentRevision == 0 ? "Create" : "Update", request.Reason, new { before = documentBefore, after = new { document.BurialSiteId, document.InternalNameRaw } });
-        operation.Audit(nameof(MapRevision), revision.Id, request.ExpectedRevision == 0 ? "CreateDraft" : "UpdateDraft", request.Reason, new { before, after = ToContent(revision, savedShapes), revision.Version, revision.BaseRevisionId, revision.ContentDigest });
+        var after = ToContent(revision, savedShapes);
+        if (before is not null)
+        {
+            var unchanged = after.Shapes.Intersect(before.Shapes).Select(shape => shape.ShapeId).ToHashSet();
+            before = before with { Shapes = before.Shapes.Where(shape => !unchanged.Contains(shape.ShapeId)).ToArray() };
+            after = after with { Shapes = after.Shapes.Where(shape => !unchanged.Contains(shape.ShapeId)).ToArray() };
+        }
+        operation.Audit(nameof(MapRevision), revision.Id, request.ExpectedRevision == 0 ? "CreateDraft" : "UpdateDraft", request.Reason, new { before, after, shapeDelta = before is not null, revision.Version, revision.BaseRevisionId, revision.ContentDigest });
         return new(document.Id, checked(request.ExpectedDocumentRevision + 1), revision.Id, checked(request.ExpectedRevision + 1), operation.ResultContentSequence);
     }
 
@@ -95,30 +104,24 @@ public sealed partial class MapService
         if (value is null || value.MapDocumentId != documentId || value.Status is MapRevisionStatus.Draft) throw new UseCaseException("MAP_BASE_INVALID", "複製元は同じ地図文書の公開済みまたは過去版にしてください。");
     }
 
-    private static async ValueTask ValidateNewShapeIdsAsync(IMapRepository repository, IReadOnlyList<MapRevision> revisions, Guid? baseId,
+    private static async ValueTask ValidateNewShapeIdsAsync(IMapRepository repository, Guid documentId, Guid? baseId,
         IReadOnlyList<MapShapeDraft> shapes, CancellationToken token, IReadOnlyList<MapShape>? current = null)
     {
         var reusable = new HashSet<Guid>(current?.Select(value => value.ShapeId) ?? []);
         if (baseId is { } source)
             foreach (var shape in await repository.ShapesAsync(source, token).ConfigureAwait(false)) reusable.Add(shape.ShapeId);
-        var seen = new HashSet<Guid>();
-        foreach (var shape in shapes)
-        {
-            if (!seen.Add(shape.ShapeId)) throw Invalid();
-            if (reusable.Contains(shape.ShapeId)) continue;
-            foreach (var revision in revisions)
-                if ((await repository.ShapesAsync(revision.Id, token).ConfigureAwait(false)).Any(value => value.ShapeId == shape.ShapeId))
-                    throw new UseCaseException("MAP_SHAPE_ID_REUSED", "新しい図形には新しい識別子を指定してください。");
-        }
+        var seen = shapes.Select(shape => shape.ShapeId).ToHashSet();
+        if (seen.Count != shapes.Count) throw Invalid();
+        seen.ExceptWith(reusable);
+        if (seen.Count != 0 && seen.Overlaps(await repository.ShapeIdsAsync(documentId, token).ConfigureAwait(false)))
+            throw new UseCaseException("MAP_SHAPE_ID_REUSED", "新しい図形には新しい識別子を指定してください。");
     }
 
     private static async ValueTask ValidateShapeSpacesAsync(IWorkspaceTransaction transaction, Guid siteId, IReadOnlyList<MapShapeDraft> shapes, CancellationToken token)
     {
-        foreach (var spaceId in shapes.Where(value => value.BurialSpaceId is not null).Select(value => value.BurialSpaceId!.Value).Distinct())
-        {
-            var space = await transaction.Burials.FindSpaceAsync(spaceId, token).ConfigureAwait(false);
-            if (space is null || space.IsDeleted || space.BurialSiteId != siteId) throw new UseCaseException("MAP_SPACE_INVALID", "紐付け先の区画と地図の施設を確認してください。");
-        }
+        var spaces = await transaction.Maps.SiteChecksAsync(siteId, token).ConfigureAwait(false);
+        if (shapes.Any(shape => shape.BurialSpaceId is { } id && !spaces.ContainsKey(id)))
+            throw new UseCaseException("MAP_SPACE_INVALID", "紐付け先の区画と地図の施設を確認してください。");
     }
 
     private static async ValueTask<AssetDescriptor?> ResolveAssetAsync(IMapRepository repository, MapBackgroundInput? input, AssetKind kind, MetadataPolicy? policy, CancellationToken token)
@@ -148,12 +151,5 @@ public sealed partial class MapService
     {
         row.ShapeKind = ShapeKind.Rectangle; row.X = input.Bounds.X; row.Y = input.Bounds.Y; row.Width = input.Bounds.Width; row.Height = input.Bounds.Height;
         row.RotationDegrees = 0; row.BurialSpaceId = input.BurialSpaceId; row.VerificationRecordId = verificationId; row.DisplayOrder = input.ZIndex;
-    }
-
-    private static async ValueTask<Guid?> ValidVerificationIdAsync(IMapRepository repository, Guid documentId, MapShapeDraft shape, string digest, CancellationToken token)
-    {
-        if (shape.VerificationRecordId is not { } id) return null;
-        var evidence = await repository.FindVerificationAsync(id, token).ConfigureAwait(false);
-        return evidence is not null && evidence.MapDocumentId == documentId && evidence.ShapeId == shape.ShapeId && evidence.BurialSpaceId == shape.BurialSpaceId && evidence.ContentDigest == digest ? id : null;
     }
 }

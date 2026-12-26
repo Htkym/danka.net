@@ -9,6 +9,9 @@ public interface IMapRepository
     ValueTask<MapRevision?> FindRevisionAsync(Guid id, CancellationToken token);
     ValueTask<IReadOnlyList<MapRevision>> RevisionsAsync(Guid documentId, CancellationToken token);
     ValueTask<IReadOnlyList<MapShape>> ShapesAsync(Guid revisionId, CancellationToken token);
+    ValueTask<HashSet<Guid>> ShapeIdsAsync(Guid documentId, CancellationToken token);
+    ValueTask<Dictionary<Guid, MapVerificationRecord>> EvidenceAsync(Guid[] ids, CancellationToken token);
+    ValueTask<Dictionary<Guid, Danka.NET.Domain.Dates.VerificationStatus>> SiteChecksAsync(Guid siteId, CancellationToken token);
     ValueTask<MapVerificationRecord?> FindVerificationAsync(Guid id, CancellationToken token);
     ValueTask<AssetDescriptor?> FindAssetAsync(Guid id, CancellationToken token);
     ValueTask<VisitorBackgroundApproval?> FindApprovalAsync(Guid id, CancellationToken token);

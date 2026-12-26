@@ -30,6 +30,18 @@ internal sealed class SqliteMapRepository(DankaDbContext db) : IMapRepository
         await db.Set<MapRevision>().Where(value => value.MapDocumentId == documentId).OrderByDescending(value => value.Version).ToArrayAsync(token).ConfigureAwait(false);
     public async ValueTask<IReadOnlyList<MapShape>> ShapesAsync(Guid revisionId, CancellationToken token) =>
         await db.Set<MapShape>().Where(value => value.MapRevisionId == revisionId).OrderBy(value => value.DisplayOrder).ThenBy(value => value.ShapeId).ToArrayAsync(token).ConfigureAwait(false);
+    public async ValueTask<HashSet<Guid>> ShapeIdsAsync(Guid documentId, CancellationToken token) =>
+        await (from shape in db.Set<MapShape>() join revision in db.Set<MapRevision>() on shape.MapRevisionId equals revision.Id
+               where revision.MapDocumentId == documentId select shape.ShapeId).Distinct().ToHashSetAsync(token).ConfigureAwait(false);
+
+    public async ValueTask<Dictionary<Guid, MapVerificationRecord>> EvidenceAsync(Guid[] ids, CancellationToken token) =>
+        ids.Length == 0 ? [] : await db.Set<MapVerificationRecord>().AsNoTracking().Where(e => ids.Contains(e.Id))
+            .ToDictionaryAsync(e => e.Id, token).ConfigureAwait(false);
+
+    public async ValueTask<Dictionary<Guid, Danka.NET.Domain.Dates.VerificationStatus>> SiteChecksAsync(Guid siteId, CancellationToken token) =>
+        await db.Set<BurialSpace>().Where(space => space.BurialSiteId == siteId && !space.IsDeleted)
+            .Select(space => new { space.Id, space.CheckStatus }).ToDictionaryAsync(space => space.Id, space => space.CheckStatus, token).ConfigureAwait(false);
+
     public async ValueTask<MapVerificationRecord?> FindVerificationAsync(Guid id, CancellationToken token) => await db.Set<MapVerificationRecord>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
     public async ValueTask<AssetDescriptor?> FindAssetAsync(Guid id, CancellationToken token) => await db.Set<AssetDescriptor>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
     public async ValueTask<VisitorBackgroundApproval?> FindApprovalAsync(Guid id, CancellationToken token) => await db.Set<VisitorBackgroundApproval>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);

@@ -1,6 +1,13 @@
+using System.Text;
 using Danka.NET.Application.Ledger;
+using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Records;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
+using SQLitePCL;
 
 namespace Danka.NET.Infrastructure.Storage;
 
@@ -70,6 +77,8 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
 
     public async ValueTask<IReadOnlyList<DeceasedListRow>> ListDeceasedAsync(string key, Guid? householdId, bool deleted, int? take, CancellationToken token)
     {
+        if (key.Length == 0 && householdId is null && !deleted && take is null)
+            return await ActiveDeceasedAsync(token).ConfigureAwait(false);
         var deaths = Deceased(key, householdId, deleted);
         if (take.HasValue) deaths = deaths.Take(take.Value);
         var links = db.Set<DeceasedHouseholdLink>().FromSqlRaw("SELECT * FROM DeceasedHouseholdLink WHERE IsDeleted = 0");
@@ -81,6 +90,45 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
                           d.DeathDate.RawText, d.DeathDate.GregorianYear, d.DeathDate.VerificationStatus,
                           d.RecordedAgeLabel, d.RecordedAgeText, links.Count(l => l.DeceasedRecordId == d.Id)))
             .ToArrayAsync(token).ConfigureAwait(false);
+    }
+
+    private async ValueTask<IReadOnlyList<DeceasedListRow>> ActiveDeceasedAsync(CancellationToken token)
+    {
+        var command = db.GetService<IRawSqlCommandBuilder>().Build("""
+            SELECT d.Id, d.Revision, d.SecularNameRaw, d.SecularReadingRaw, n.NameRaw,
+                   d.DeathDate_RawText, d.DeathDate_GregorianYear, d.DeathDate_VerificationStatus,
+                   d.RecordedAgeLabel, d.RecordedAgeText,
+                   (SELECT COUNT(*) FROM DeceasedHouseholdLink l WHERE l.IsDeleted = 0 AND l.DeceasedRecordId = d.Id)
+            FROM DeceasedRecord d
+            LEFT JOIN DharmaNameRecord n ON n.PersonId = d.PersonId AND n.Status = 'Current'
+            WHERE NOT d.IsDeleted
+            ORDER BY d.SecularSearchKey, d.Id
+            """);
+        await using var result = await command.ExecuteReaderAsync(new(db.GetService<IRelationalConnection>(), null, null,
+            db, db.GetService<IRelationalCommandDiagnosticsLogger>()), token).ConfigureAwait(false);
+        var reader = (SqliteDataReader)result.DbDataReader;
+        var statement = reader.Handle!;
+        var rows = new List<DeceasedListRow>();
+        while (reader.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            rows.Add(new DeceasedListRow(Guid.Parse(raw.sqlite3_column_blob(statement, 0)), raw.sqlite3_column_int64(statement, 1), false,
+                Encoding.UTF8.GetString(raw.sqlite3_column_blob(statement, 2)), OptionalText(3), OptionalText(4), OptionalText(5),
+                raw.sqlite3_column_type(statement, 6) == raw.SQLITE_NULL ? null : raw.sqlite3_column_int(statement, 6),
+                Verification(raw.sqlite3_column_blob(statement, 7)), OptionalText(8), OptionalText(9), raw.sqlite3_column_int(statement, 10)));
+        }
+        return rows;
+
+        string? OptionalText(int index) => raw.sqlite3_column_type(statement, index) == raw.SQLITE_NULL
+            ? null : Encoding.UTF8.GetString(raw.sqlite3_column_blob(statement, index));
+
+        static VerificationStatus Verification(ReadOnlySpan<byte> value)
+        {
+            if (value.SequenceEqual("Confirmed"u8)) return VerificationStatus.Confirmed;
+            if (value.SequenceEqual("Unverified"u8)) return VerificationStatus.Unverified;
+            if (value.SequenceEqual("NeedsReview"u8)) return VerificationStatus.NeedsReview;
+            throw new InvalidDataException("Unknown death date verification status.");
+        }
     }
 
     public async ValueTask<IReadOnlyList<PersonSearchAlias>> AliasesAsync(Guid personId, CancellationToken token) => await db.Set<PersonSearchAlias>().Where(value => value.PersonId == personId && !value.IsDeleted).OrderBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);

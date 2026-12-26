@@ -3,6 +3,7 @@ using Danka.NET.Application.Common;
 using Danka.NET.Application.Security;
 using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Records;
+using System.Text;
 
 namespace Danka.NET.UI.WinUI;
 
@@ -25,6 +26,29 @@ internal abstract record BurialForm(Guid Id, long Revision)
     public sealed record Relinquish(Guid Id, Guid PriorId, long Revision, long SpaceRevision, UsageStatus After, DateInput Date) : BurialForm(Id, Revision);
     public sealed record Transfer(Guid Id, Guid PriorId, long Revision, Guid DeceasedId, EntryKind Kind, DateInput Date,
         BurialTarget? Target = null, string Note = "") : BurialForm(Id, Revision);
+    public sealed record Series(Guid Id, Guid SiteId, Guid Scope, BurialSpaceKind Kind, string Prefix = "", string First = "1",
+        string Digits = "2", string Count = "", bool Confirmed = false, string Evidence = "", RestrictionStatus Restriction = RestrictionStatus.Unknown)
+        : BurialForm(Id, 0)
+    {
+        public BurialSeries Numbers => new(Prefix, Number(First), Number(Digits), Number(Count));
+        public string Preview
+        {
+            get
+            {
+                if (Count.Length == 0) return "1～1,000件";
+                try
+                {
+                    var codes = Numbers.Codes();
+                    return $"{codes[0]} ～ {codes[^1]}　{codes.Length}件";
+                }
+                catch (UseCaseException ex) { return ex.Message; }
+            }
+        }
+        public RegisterBurialSpaces Command(Guid operation) =>
+            new(operation, Id, SiteId, Scope, Kind, Numbers, Confirmed ? Evidence : null, Restriction);
+        public static int Number(string text) =>
+            int.TryParse(text.Normalize(NormalizationForm.FormKC), out var number) ? number : -1;
+    }
     public sealed record Interment(Guid Id, Guid? PriorId, long Revision, IntermentInput Input, DateInput Date) : BurialForm(Id, Revision);
     public sealed record DeleteSpace(Guid Id, long Revision, bool Delete) : BurialForm(Id, Revision);
     public sealed record VoidRight(Guid Id, long Revision) : BurialForm(Id, Revision);
@@ -40,6 +64,7 @@ internal abstract record BurialForm(Guid Id, long Revision)
         DeleteSpace => "区画を復元",
         VoidRight => "使用権を無効にする",
         CancelInterment => "納骨記録を無効にする",
+        Series => "連番区画を登録",
         _ when Correction => "記載誤りを訂正",
         Right { Succession: true } => "名義を承継",
         Relinquish => "使用権を返還",
@@ -57,6 +82,7 @@ internal abstract record BurialForm(Guid Id, long Revision)
         {
             Site site => !string.IsNullOrWhiteSpace(site.Input.NameRaw),
             Node node => !string.IsNullOrWhiteSpace(node.Input.NameRaw),
+            Series series => series.Count.Length > 0 && (!series.Confirmed || !string.IsNullOrWhiteSpace(series.Evidence)),
             Space space => !string.IsNullOrWhiteSpace(space.Input.CodeRaw) &&
                 (space.Input.CheckStatus != VerificationStatus.Confirmed || !string.IsNullOrWhiteSpace(space.Input.CheckReasonRaw)),
             Right right => (!right.Succession || !right.Date.IsEmpty) &&

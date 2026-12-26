@@ -10,6 +10,19 @@ namespace Danka.NET.Tests;
 public sealed class BurialFormTests
 {
     [Fact]
+    public void SeriesAcceptsFullWidthNumbersAndRequiresEvidenceOnlyForCheckedLocations()
+    {
+        var initial = new Series(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), BurialSpaceKind.GravePlot);
+        var series = initial with { Prefix = "東-A-", First = "１", Digits = "２", Count = "５０" };
+        Assert.Equal("東-A-01 ～ 東-A-50　50件", series.Preview);
+        Assert.True(series.CanSubmit(initial, ""));
+        Assert.False((series with { Confirmed = true }).CanSubmit(initial, ""));
+        Assert.Null((series with { Evidence = "未確定" }).Command(Guid.NewGuid()).LocationEvidence);
+        Assert.Equal(RestrictionStatus.Unknown, series.Command(Guid.NewGuid()).Restriction);
+        Assert.False(RolePermissions.Allows(UserRole.Viewer, series.Access));
+    }
+
+    [Fact]
     public void CorrectionsRequireAChangedRecordAndAnAdministratorReason()
     {
         var space = Guid.NewGuid();

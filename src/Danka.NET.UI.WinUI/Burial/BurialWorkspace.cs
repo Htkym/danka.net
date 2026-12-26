@@ -246,6 +246,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
             empty ? null : Search("BurialSearch", catalog.Search, s => ApplyFilter(s, catalog.Filter), "区画・氏名・世帯・法名"),
             empty ? null : Switcher("BurialFilter", CanCorrect && !InMap ? ["すべて", "未確認", "ごみ箱"] : ["すべて", "未確認"],
                 (int)catalog.Filter, i => ApplyFilter(catalog.Search, (Filter)i)),
+            !InMap && !empty && CanEdit && catalog.Filter != Filter.Trash ? Btn("BurialNewSeries", "連番区画を追加", NewSeries) : null,
             !InMap && !empty && CanEdit && catalog.Filter != Filter.Trash ? Btn("BurialNewSpace", "区画を追加", NewSpace, true, true) : null);
         var table = empty ? Empty("施設がありません。", CanEdit ? SiteButton() : null) : SpaceTable();
         if (InMap && !empty) return WithToolbar(toolbar, MapWin2DWorkspace(surface == Surface.Compare ? table : null))

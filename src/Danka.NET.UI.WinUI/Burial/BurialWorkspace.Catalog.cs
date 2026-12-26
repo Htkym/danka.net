@@ -138,6 +138,7 @@ internal sealed partial class BurialWorkspace
                     s => Edit(node, item => item with { Input = item.Input with { CodeRaw = OptionalText(s) } }), enabled),
                 Field("BurialLocationOrder", "表示順", node.Order, s => Edit(node, item => item with { Order = s }), enabled)),
             Space record => SpaceForm(record, enabled && space?.IsDeleted != true),
+            Series series => SeriesForm(series, enabled),
             Right right => RightForm(right),
             Relinquish release => ReturnForm(release),
             Transfer move => TransferForm(move),

@@ -15,6 +15,11 @@ internal sealed partial class BurialWorkspace
             return;
         }
         if (draft is not { } form || !CanSave) throw Missing();
+        if (!pending && form is Series series)
+        {
+            _ = series.Numbers.Codes();
+            if (!await Runtime.Interaction.ConfirmAsync(series.Action, SeriesConfirmation(series), ct)) return;
+        }
         var explanation = form.Revision > 0 ? reason : null;
         if (!pending && form.Consequential &&
             !await Runtime.Interaction.ConfirmAsync(form.Action, Confirmation(form), ct)) return;
@@ -37,6 +42,7 @@ internal sealed partial class BurialWorkspace
                     r.SpaceRevision, r.Date.ToDate(User.UserId) ?? throw Missing(), r.After, explanation!), token),
                 Transfer { Target: { } target } move => bus.SendAsync(new TransferInterment(operation, move.Id, move.PriorId,
                     move.Revision, move.Kind, target.Placement(move.Date, User.UserId, move.Note), explanation!), token),
+                Series s => bus.SendAsync(s.Command(operation), token),
                 Right r => bus.SendAsync(new RecordBurialRight(operation, r.Id,
                     r.Input with { KnownSince = r.Date.ToDate(User.UserId) }, r.PriorId, r.Revision, explanation), token),
                 Interment i => bus.SendAsync(new RecordInterment(operation, i.Id,
@@ -56,6 +62,7 @@ internal sealed partial class BurialWorkspace
             Site => "施設を保存しました。",
             Node => "階層を保存しました。",
             Space => "区画を保存しました。",
+            Series s => $"{s.Preview} を登録しました。",
             _ => form.Action + "　完了"
         };
     }
@@ -86,6 +93,18 @@ internal sealed partial class BurialWorkspace
                 throw SaveUncertain();
             var next = await ReadCatalogAsync(destination.Input.BurialSiteId, "", Filter.Active, null, ct);
             await OpenSpaceAsync(destination, ct, next);
+        }
+        else if (form is Series series)
+        {
+            var next = await ReadRowsAsync(catalog with { Search = "", Filter = Filter.Active, Scope = series.Scope }, ct);
+            EnsureActive(ct);
+            if (series != draft || series.SiteId != SiteId || series.Numbers.Resolve(next.Spaces, series.SiteId, series.Scope)[0] != saved.Id)
+                throw SaveUncertain();
+            catalog = next;
+            lastSeries = series.Numbers;
+            lastScope = series.Scope;
+            SelectedSpaceId = saved.Id;
+            CloseForm();
             return;
         }
         var updated = await ReadRowsAsync(catalog, ct);

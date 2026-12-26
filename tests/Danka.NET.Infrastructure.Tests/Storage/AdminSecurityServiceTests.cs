@@ -139,6 +139,40 @@ public sealed class AdminSecurityServiceTests
     }
 
     [Fact]
+    public async Task AuditRangeAndActorApplyBeforePagingAndRespectLocalDayBoundaries()
+    {
+        using var fixture = new WorkspaceFixture();
+        await fixture.SignInAsync();
+        var day = new DateOnly(2025, 1, 12);
+        var start = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local)).ToUniversalTime();
+        using (var db = fixture.Database.OpenContext())
+        {
+            foreach (var time in new[] { start.AddSeconds(-1), start, start.AddHours(23).AddMinutes(59), start.AddDays(1) })
+                foreach (var actor in new[] { fixture.AdministratorId, fixture.EditorId })
+                    db.Add(new AuditEvent
+                    {
+                        Id = Guid.NewGuid(), ActorKind = ActorKind.User, ActorUserId = actor, OperationId = Guid.NewGuid(),
+                        OccurredAtUtc = time, EntityType = nameof(Person), EntityId = Guid.NewGuid(), Action = "Update"
+                    });
+            await db.SaveChangesAsync();
+        }
+        var service = new AdminSecurityService(fixture.Transactions, fixture.Session, new PasswordCredentials(), fixture.Clock);
+        var filter = new AuditConditions("", day, day, ActorKind.User, fixture.EditorId, "Person", "Update");
+        var first = Assert.Single(await service.GetAuditEventsAsync(new(null, 1, filter)));
+        var second = Assert.Single(await service.GetAuditEventsAsync(new(first.Sequence, 1, filter)));
+        Assert.NotEqual(first.Sequence, second.Sequence);
+        Assert.Equal(start, second.OccurredAtUtc);
+        Assert.Equal(fixture.EditorId, first.ActorUserId);
+        Assert.Empty(await service.GetAuditEventsAsync(new(second.Sequence, 1, filter)));
+        Assert.Single(await service.GetAuditEventsAsync(new(Conditions: filter with { Time = "2025/01/12 23" })));
+        Assert.Empty(await service.GetAuditEventsAsync(new(Conditions: filter with { Entity = "PersonSearchAlias" })));
+        Assert.Empty(await service.GetAuditEventsAsync(new(Conditions: filter with { Action = "UpdateStatus" })));
+        Assert.Contains("Person", (await service.GetAuditOptionsAsync()).Entities);
+        await fixture.SignInAsync("viewer");
+        await Assert.ThrowsAsync<UseCaseException>(() => service.GetAuditOptionsAsync().AsTask());
+    }
+
+    [Fact]
     public async Task LastAdministratorCannotBeDisabledUntilAnotherAdministratorExists()
     {
         using var fixture = new WorkspaceFixture();

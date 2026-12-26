@@ -15,13 +15,24 @@ public sealed partial class AdminSecurityService(IWorkspaceTransactionFactory tr
         new WorkspaceExecutor(transactions, session, clock).ReadAsync(Permission.ManageUsers,
             (transaction, token) => transaction.Admin.ListUsersAsync(token), cancellationToken);
 
+    public ValueTask<AuditOptions> GetAuditOptionsAsync(CancellationToken cancellationToken = default) =>
+        new WorkspaceExecutor(transactions, session, clock).ReadAsync(Permission.ReadAudit,
+            (transaction, token) => transaction.Admin.AuditOptionsAsync(token), cancellationToken);
+
     public ValueTask<IReadOnlyList<AuditEventDetails>> GetAuditEventsAsync(GetAuditEvents request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Limit is < 1 or > 100 || request.BeforeSequence is <= 0)
             throw new UseCaseException("VALIDATION_FAILED", "監査履歴の読込範囲を確認してください。");
+        if (request.Conditions is { } filter)
+        {
+            if (filter.From > filter.To) throw new UseCaseException("DATE_INVALID", "開始日は終了日以前の日付を指定してください。");
+            InputValidation.Text(filter.Time, "日時", 64);
+            InputValidation.Text(filter.Entity, "対象の種類", 256);
+            InputValidation.Text(filter.Action, "操作", 256);
+        }
         return new WorkspaceExecutor(transactions, session, clock).ReadAsync(Permission.ReadAudit,
-            (transaction, token) => transaction.Admin.ListAuditEventsAsync(request.BeforeSequence, request.Limit, token), cancellationToken);
+            (transaction, token) => transaction.Admin.ListAuditEventsAsync(request, token), cancellationToken);
     }
 
     public async ValueTask<AppUserDetails> SaveUserAsync(SaveAppUser request, CancellationToken cancellationToken = default)

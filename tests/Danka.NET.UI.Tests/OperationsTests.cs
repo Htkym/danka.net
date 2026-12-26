@@ -18,18 +18,15 @@ public sealed class OperationsTests
         var local = new DateTimeOffset(new DateTime(2025, 1, 12, 16, 42, 0, DateTimeKind.Local));
         var entry = new AuditEventDetails(5, local.ToUniversalTime(), ActorKind.User, first.Id, "Person", Guid.NewGuid(),
             "Update", "訂正", """{"changes":{"before":"旧名","after":"改名"}}""");
-        var rows = new[]
-        {
-            entry,
-            entry with { Sequence = 4, ActorUserId = second.Id },
-            entry with { Sequence = 3, OccurredAtUtc = local.AddHours(-1) },
-            entry with { Sequence = 2, EntityType = "PersonSearchAlias" },
-            entry with { Sequence = 1, Action = "UpdateStatus" }
-        }.Select(item => AuditRow.From(item, users)).ToArray();
-
-        var filter = new AuditFilter("２０２５-０１-１２ １６", rows[0].Actor, "Person", "Update");
-        var match = Assert.Single(filter.Apply(rows));
-        Assert.Equal(entry, match.Event);
+        var match = AuditRow.From(entry, users);
+        var filter = new AuditFilter("２０２５-０１-１２ １６", match.Actor, "Person", "Update", "２０２５/１/１２", "2025-01-13");
+        Assert.Equal(new AuditConditions("2025/01/12 16", new(2025, 1, 12), new(2025, 1, 13),
+            ActorKind.User, first.Id, "Person", "Update"), filter.Conditions(users.Values));
+        Assert.Throws<UseCaseException>(() => (filter with { From = "2025/2/31" }).Conditions(users.Values));
+        Assert.Equal(new AuditChange("記録", "旧名", "改名"), Assert.Single(match.Differences()));
+        var fields = match with { Event = entry with { ChangesJson =
+            """{"changes":{"before":{"PhoneRaw":"001","NameRaw":"同じ"},"after":{"PhoneRaw":"002","NameRaw":"同じ","AddressRaw":"架空町"}}}""" } };
+        Assert.Equal([new("電話番号", "001", "002"), new("住所", "—", "架空町")], fields.Differences());
         var json = match.FormatChanges();
         Assert.Contains("\n", json);
         Assert.Contains("旧名", json);

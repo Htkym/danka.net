@@ -31,7 +31,10 @@ internal sealed partial class BurialWorkspace
     private int mapTab;
     private VirtualListRef? mapList;
 
-    private MapShapeDraft? MapShape => mapHistory.Current.FirstOrDefault(shape => shape.ShapeId == mapSelection);
+    private MapShapeIndex? mapIndex;
+    private MapShapeIndex ShapeIndex => mapIndex?.Source == mapHistory.Current ? mapIndex :
+        mapIndex = new(mapHistory.Current, mapContent.CanvasWidth, mapContent.CanvasHeight);
+    private MapShapeDraft? MapShape => ShapeIndex.Find(mapSelection);
     private bool MapDirty => mapSource is { } source && (mapPending || mapAction != MapAction.Draft ||
         source.Version.Revision == 0 || mapName != source.Document.InternalNameRaw || mapContent != source.Version.Content ||
         !mapHistory.Current.SequenceEqual(source.Version.Content.Shapes));

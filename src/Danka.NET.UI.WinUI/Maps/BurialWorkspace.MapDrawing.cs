@@ -14,6 +14,8 @@ namespace Danka.NET.UI.WinUI;
 
 internal sealed partial class BurialWorkspace
 {
+    private readonly record struct MapPalette(Color Surface, Color Text, Color Focus, Color Verified, Color Review, Color Unlinked, bool HighContrast);
+
     private sealed class MapBrushes : IDisposable
     {
         public readonly CanvasStrokeStyle Dashed = new() { DashStyle = CanvasDashStyle.Dash };
@@ -24,11 +26,46 @@ internal sealed partial class BurialWorkspace
             HorizontalAlignment = CanvasHorizontalAlignment.Center, VerticalAlignment = CanvasVerticalAlignment.Center,
             Options = CanvasDrawTextOptions.Clip
         };
-        public readonly AccessibilitySettings Accessibility = new();
-        public readonly UISettings Settings = new();
+        private readonly AccessibilitySettings accessibility = new();
+        private readonly UISettings settings = new();
+        private readonly Dictionary<(string Mark, string? Code), CanvasTextLayout> labels = [];
+        private (ElementTheme Theme, string? Contrast, bool HighContrast)? paletteKey;
+        private MapPalette palette;
+
+        public MapPalette Colors(CanvasControl canvas, string? contrast)
+        {
+            var key = (canvas.ActualTheme, contrast, accessibility.HighContrast);
+            if (key == paletteKey) return palette;
+            Color Resolve(ThemeRef theme, UIElementType fallback) =>
+                !key.HighContrast && ThemeRef.Resolve(theme.ResourceKey, key.ActualTheme == ElementTheme.Dark) is SolidColorBrush brush
+                    ? brush.Color : settings.UIElementColor(fallback);
+            palette = new(Resolve(Theme.SolidBackground, UIElementType.Window), Resolve(Theme.PrimaryText, UIElementType.WindowText),
+                Resolve(Theme.AccentText, UIElementType.Highlight), Resolve(Theme.SystemSuccess, UIElementType.WindowText),
+                Resolve(Theme.SystemCaution, UIElementType.WindowText), Resolve(Theme.SecondaryText, UIElementType.WindowText), key.HighContrast);
+            paletteKey = key;
+            return palette;
+        }
+
+        public void DrawLabel(CanvasDrawingSession session, CanvasControl canvas, string mark, string? code, Rect rect, Color text)
+        {
+            if (!labels.TryGetValue((mark, code), out var layout))
+            {
+                var label = code is null ? mark : $"{mark}  {code}";
+                layout = labels[(mark, code)] = new CanvasTextLayout(canvas, label, Text, 1024, 24);
+            }
+            var x = (float)(rect.X + rect.Width / 2) - 512;
+            var y = (float)(rect.Y + rect.Height / 2) - 12;
+            if (code is not null && layout.LayoutBounds.Width > rect.Width)
+            {
+                using var clip = session.CreateLayer(1, rect);
+                session.DrawTextLayout(layout, x, y, text);
+            }
+            else session.DrawTextLayout(layout, x, y, text);
+        }
 
         public void Dispose()
         {
+            foreach (var layout in labels.Values) layout.Dispose();
             Text.Dispose();
             Dashed.Dispose();
             Dotted.Dispose();
@@ -40,17 +77,7 @@ internal sealed partial class BurialWorkspace
     private void DrawMap(CanvasDrawingSession session, CanvasDrawEventArgs args)
     {
         if (mapCanvas is not { } canvas || mapBrushes is not { } brushes || mapSource is null || Runtime.Session.Current is null) return;
-        var highContrast = brushes.Accessibility.HighContrast;
-        var dark = canvas.ActualTheme == ElementTheme.Dark;
-        Color Resolve(ThemeRef theme, UIElementType fallback) =>
-            !highContrast && ThemeRef.Resolve(theme.ResourceKey, dark) is SolidColorBrush brush
-                ? brush.Color : brushes.Settings.UIElementColor(fallback);
-        var surface = Resolve(Theme.SolidBackground, UIElementType.Window);
-        var text = Resolve(Theme.PrimaryText, UIElementType.WindowText);
-        var focus = Resolve(Theme.AccentText, UIElementType.Highlight);
-        var verified = Resolve(Theme.SystemSuccess, UIElementType.WindowText);
-        var review = Resolve(Theme.SystemCaution, UIElementType.WindowText);
-        var unlinked = Resolve(Theme.SecondaryText, UIElementType.WindowText);
+        var (surface, text, focus, verified, review, unlinked, highContrast) = brushes.Colors(canvas, ContrastScheme);
         var zoom = mapCamera.Zoom;
         var origin = mapCamera.Pan;
         var end = mapCamera.Screen(mapContent.CanvasWidth, mapContent.CanvasHeight);
@@ -58,7 +85,7 @@ internal sealed partial class BurialWorkspace
         session.Clear(surface);
         using (session.CreateLayer(1f, sheet))
         {
-            if (MapLayer is { } layer && mapBitmap is { } bitmap && mapBitmapAsset == layer.AssetId)
+            if (MapLayer is { } layer && mapBitmaps.TryGetValue(layer.AssetId, out var bitmap))
             {
                 var offset = mapCamera.Screen(layer.OffsetX, layer.OffsetY);
                 var pixels = bitmap.SizeInPixels;
@@ -77,7 +104,7 @@ internal sealed partial class BurialWorkspace
         session.DrawRectangle(sheet, MapAlpha(text, 112));
         var preview = mapDrag is { Tool: MapTool.Select, Shape: not null } drag && MapEditable ? MapPlacementFor(drag) : (MapPlacement?)null;
         var selectedBounds = preview?.Bounds ?? MapShape?.Bounds;
-        foreach (var shape in mapHistory.Current.OrderBy(s => s.ZIndex))
+        foreach (var shape in ShapeIndex.InView(mapCamera, mapSize, mapDrag?.Shape?.ShapeId))
         {
             var selected = shape.ShapeId == mapSelection;
             var box = selected && preview.HasValue ? preview.Value.Bounds : shape.Bounds;
@@ -93,9 +120,9 @@ internal sealed partial class BurialWorkspace
             if (confirmed) session.DrawRectangle(rect, color, 2);
             else session.DrawRectangle(rect, color, 2, shape.BurialSpaceId.HasValue ? brushes.Dashed : brushes.Dotted);
             if (w < 16 || h < 16) continue;
-            var mark = box == shape.Bounds || !shape.BurialSpaceId.HasValue ? MapMark(shape) : "!";
-            var label = w >= 52 && h >= 20 && MapCode(shape.BurialSpaceId) is { } code ? $"{mark}  {code}" : mark;
-            session.DrawText(label, rect, text, brushes.Text);
+            var mark = shape.BurialSpaceId is null ? "◇" : confirmed ? "✓" : "!";
+            var code = w >= 52 && h >= 20 ? MapCode(shape.BurialSpaceId) : null;
+            brushes.DrawLabel(session, canvas, mark, code, rect, text);
         }
         if (preview?.GuideX is { } gx)
         {

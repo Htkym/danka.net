@@ -17,9 +17,9 @@ internal sealed partial class BurialWorkspace
     private int mapLayer;
     private MapGuide mapGuide = new();
     private CanvasControl? mapCanvas;
-    private CanvasBitmap? mapBitmap;
+    private readonly Dictionary<Guid, CanvasBitmap> mapBitmaps = [];
     private CancellationTokenSource? mapDecode;
-    private Guid? mapBitmapAsset;
+    private Guid? requestedAsset;
     private MapBackgroundInput? MapLayer => mapLayer switch
     {
         1 => mapContent.InternalBackground,
@@ -40,11 +40,10 @@ internal sealed partial class BurialWorkspace
     private void ReleaseMapBitmap()
     {
         mapDecode?.Cancel();
-        mapDecode?.Dispose();
         mapDecode = null;
-        mapBitmap?.Dispose();
-        mapBitmap = null;
-        mapBitmapAsset = null;
+        foreach (var bitmap in mapBitmaps.Values) bitmap.Dispose();
+        mapBitmaps.Clear();
+        requestedAsset = null;
         mapBrushes?.Dispose();
         mapBrushes = null;
     }
@@ -55,16 +54,26 @@ internal sealed partial class BurialWorkspace
         mapCanvas = null;
         mapDrag = null;
         mapList = null;
+        mapIndex = null;
         ReleaseMapBitmap();
     }
 
-    private async Task CreateMapResourcesAsync(CanvasControl canvas, Guid? assetId)
+    private Task CreateMapResourcesAsync(CanvasControl canvas)
     {
-        if (canvas != mapCanvas || assetId != MapLayer?.AssetId) return;
+        if (canvas != mapCanvas) return Task.CompletedTask;
         ReleaseMapBitmap();
         mapBrushes = new();
-        if (assetId is not { } id) return;
-        var decoder = mapDecode = new();
+        return LoadMapLayerAsync(canvas);
+    }
+
+    private async Task LoadMapLayerAsync(CanvasControl canvas)
+    {
+        if (canvas != mapCanvas || mapBrushes is null || requestedAsset == MapLayer?.AssetId) return;
+        mapDecode?.Cancel();
+        mapDecode = null;
+        requestedAsset = MapLayer?.AssetId;
+        if (requestedAsset is not { } id || mapBitmaps.ContainsKey(id)) return;
+        using var decoder = mapDecode = new();
         var ct = decoder.Token;
         CanvasBitmap? bitmap = null;
         try
@@ -81,19 +90,27 @@ internal sealed partial class BurialWorkspace
             finally { CryptographicOperations.ZeroMemory(bytes.AsSpan()); }
             EnsureActive(ct);
             if (decoder != mapDecode || canvas != mapCanvas || MapLayer?.AssetId != id) return;
-            mapBitmap = bitmap;
-            mapBitmapAsset = id;
+            mapBitmaps[id] = bitmap;
             bitmap = null;
+            canvas.Invalidate();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested || Runtime.Session.Current is null) { }
         catch (Exception error)
         {
             if (decoder != mapDecode || canvas != mapCanvas || Runtime.Session.Current is null) return;
-            if (canvas.Device.IsDeviceLost(error.HResult)) throw;
+            if (canvas.Device.IsDeviceLost(error.HResult))
+            {
+                canvas.Device.RaiseDeviceLost();
+                return;
+            }
             Error = "背景画像を表示できません。素材を確認して、背景を選び直してください。";
             Changed();
         }
-        finally { bitmap?.Dispose(); }
+        finally
+        {
+            if (mapDecode == decoder) mapDecode = null;
+            bitmap?.Dispose();
+        }
     }
 
     private Element MapBackgroundPanel()

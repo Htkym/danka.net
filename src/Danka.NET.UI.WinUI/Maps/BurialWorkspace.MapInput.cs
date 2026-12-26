@@ -2,6 +2,7 @@ using System.Numerics;
 using Danka.NET.Domain.Maps;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Input;
+using Microsoft.UI.Reactor.Advanced.Win2D;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using Windows.System;
@@ -24,13 +25,14 @@ internal sealed partial class BurialWorkspace
     private MapRectangle? mapFocus;
     private MapTool mapTool;
     private MapDrag? mapDrag;
+    private Microsoft.UI.Xaml.Controls.TextBlock? zoomReadout;
 
     private Element MapSurface()
     {
-        var asset = MapLayer?.AssetId;
         var redraw = (mapSource, mapContent, mapHistory.Current, mapSelection, mapCamera, mapLayer, mapGuide, mapTab == 3, MapEditable, ContrastScheme);
-        var canvas = Win2DCanvas(onDraw: DrawMap, onCreateResources: control => CreateMapResourcesAsync(control, asset), redrawKey: redraw)
-            .WithKey($"map-{mapSource?.Version.Id:N}-{asset:N}")
+        var canvas = Win2DCanvas(onDraw: DrawMap, onCreateResources: CreateMapResourcesAsync, redrawKey: redraw)
+            .WithKey($"map-{mapSource?.Version.Id:N}-{mapContent.InternalBackground?.AssetId:N}-{mapContent.VisitorBackground?.AssetId:N}")
+            .Set(control => _ = LoadMapLayerAsync(control))
             .AutomationId("BurialMapWin2DCanvas")
             .AutomationName("区画図。F で全体表示。矢印キーで図形移動、Shift と矢印キーで大きさを変更")
             .IsTabStop()
@@ -45,7 +47,7 @@ internal sealed partial class BurialWorkspace
                 if (mapFocus is { } box) FocusMapShape(box);
                 else if (mapFit) FitMap();
                 else mapCamera = mapCamera with { Pan = mapCamera.Pan + shift };
-                Changed();
+                InvalidateCamera();
             })
             .OnPointerPressed(MapPressed)
             .OnPointerMoved(MapMoved)
@@ -62,9 +64,11 @@ internal sealed partial class BurialWorkspace
             .OnKeyDown((_, args) => MapKeyDown(args));
         var controls = HStack(4,
             Btn("MapZoomOut", "−", () => ZoomMap(mapSize / 2, 1 / 1.2f)).AutomationName("縮小"),
-            Label($"{mapCamera.Zoom:P0}", 12).VAlign(VerticalAlignment.Center),
+            Label($"{mapCamera.Zoom:P0}", 12).VAlign(VerticalAlignment.Center)
+                .OnMount(item => zoomReadout = (Microsoft.UI.Xaml.Controls.TextBlock)item)
+                .OnUnmount(item => { if (item == zoomReadout) zoomReadout = null; }),
             Btn("MapZoomIn", "＋", () => ZoomMap(mapSize / 2, 1.2f)).AutomationName("拡大"),
-            Btn("MapFit", "全体", () => { FitMap(); Changed(); }).ToolTip("図面全体を表示 (F)"))
+            Btn("MapFit", "全体", () => { FitMap(); InvalidateCamera(); }).ToolTip("図面全体を表示 (F)"))
             .Background(Theme.SolidBackground).CornerRadius(8).Padding(4).Margin(12)
             .HAlign(HorizontalAlignment.Left).VAlign(VerticalAlignment.Bottom);
         return Grid([Star()], [Star()], canvas, controls,
@@ -94,7 +98,13 @@ internal sealed partial class BurialWorkspace
     {
         mapFit = false;
         mapCamera = mapCamera.ZoomAt(anchor, factor);
-        Changed();
+        InvalidateCamera();
+    }
+
+    private void InvalidateCamera()
+    {
+        mapCanvas?.Invalidate();
+        if (zoomReadout is not null) zoomReadout.Text = $"{mapCamera.Zoom:P0}";
     }
 
     private static bool MapKeyHeld(VirtualKey key) =>

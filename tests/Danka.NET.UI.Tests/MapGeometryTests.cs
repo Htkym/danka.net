@@ -28,6 +28,21 @@ public sealed class MapGeometryTests
     }
 
     [Fact]
+    public void Viewport_keeps_overlapping_shapes_in_stable_paint_order_and_includes_the_drag_preview()
+    {
+        var back = new MapShapeDraft(Guid.NewGuid(), new(10, 10, 180, 180), null, null, 0);
+        var front = new MapShapeDraft(Guid.NewGuid(), new(85, 85, 70, 70), null, null, 8);
+        var peer = front with { ShapeId = Guid.NewGuid() };
+        var other = new MapShapeDraft(Guid.NewGuid(), new(240, 210, 5, 5), null, null, 1);
+        var index = new MapShapeIndex([front, back, other, peer], 260, 260);
+        var camera = new MapCamera(2, new(-160, -160));
+
+        Assert.Equal([back, front, peer], index.InView(camera, new(140), null).ToArray());
+        Assert.Equal([back, other, front, peer], index.InView(camera, new(140), other.ShapeId).ToArray());
+        Assert.Equal([other], index.InView(camera with { Pan = new(-480, -420) }, new(10), null).ToArray());
+    }
+
+    [Fact]
     public void AllEightHandlesResizeOnlyTheirOwnEdgesAndStayInsideCanvas()
     {
         var camera = new MapCamera(2, new(100, 50));

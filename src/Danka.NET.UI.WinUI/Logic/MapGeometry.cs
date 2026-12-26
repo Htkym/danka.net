@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Numerics;
 using Danka.NET.Domain.Maps;
 
@@ -30,6 +31,59 @@ internal readonly record struct MapCamera(float Zoom, Vector2 Pan)
     }
 
     public float GridStep => 10 * MathF.Pow(2, MathF.Ceiling(MathF.Log2(16 / (10 * Zoom))));
+}
+
+internal sealed class MapShapeIndex
+{
+    private const int Resolution = 16;
+    private readonly BitArray?[,] cells = new BitArray?[Resolution, Resolution];
+    private readonly BitArray visible;
+    private readonly MapShapeDraft[] ordered;
+    private readonly MapShapeDraft[] buffer;
+    private readonly Dictionary<Guid, MapShapeDraft> shapes;
+    private readonly double width, height;
+    public IReadOnlyList<MapShapeDraft> Source { get; }
+
+    public MapShapeIndex(IReadOnlyList<MapShapeDraft> source, double width, double height)
+    {
+        Source = source;
+        this.width = width;
+        this.height = height;
+        ordered = source.OrderBy(shape => shape.ZIndex).ToArray();
+        shapes = source.ToDictionary(shape => shape.ShapeId);
+        buffer = new MapShapeDraft[ordered.Length];
+        visible = new(ordered.Length);
+        for (var i = 0; i < ordered.Length; i++)
+        {
+            var box = ordered[i].Bounds;
+            for (var x = Cell(box.X, width); x <= Cell(box.X + box.Width, width); x++)
+                for (var y = Cell(box.Y, height); y <= Cell(box.Y + box.Height, height); y++)
+                    (cells[x, y] ??= new(ordered.Length))[i] = true;
+        }
+    }
+
+    public MapShapeDraft? Find(Guid? id) => id is { } key ? shapes.GetValueOrDefault(key) : null;
+
+    public ReadOnlySpan<MapShapeDraft> InView(MapCamera camera, Vector2 size, Guid? dragging)
+    {
+        var first = camera.World(Vector2.Zero);
+        var last = camera.World(size);
+        var left = Cell(first.X, width);
+        var right = Cell(last.X, width);
+        var top = Cell(first.Y, height);
+        var bottom = Cell(last.Y, height);
+        if (left == 0 && top == 0 && right == Resolution - 1 && bottom == Resolution - 1) return ordered;
+        visible.SetAll(false);
+        for (var x = left; x <= right; x++)
+            for (var y = top; y <= bottom; y++)
+                if (cells[x, y] is { } cell) visible.Or(cell);
+        var count = 0;
+        for (var i = 0; i < ordered.Length; i++)
+            if (visible[i] || dragging == ordered[i].ShapeId) buffer[count++] = ordered[i];
+        return buffer.AsSpan(0, count);
+    }
+
+    private static int Cell(double value, double extent) => (int)Math.Clamp(value / extent * Resolution, 0, Resolution - 1);
 }
 
 [Flags]

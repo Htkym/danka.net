@@ -1,4 +1,86 @@
-# 旧 UI の性能比較記録
+# 性能の測定と比較
+
+## 暗号化した保存先での測定
+
+Windows x64 と PowerShell 7 を使い、同じ PC の同じ Windows アカウントで改修前後を測ります。
+2 つの作業ツリーで合計 25 GB 以上の空き容量を見込んでください。
+測定専用のコンソールアプリは配布物に含めません。
+
+| 規模 | 世帯 | 人物 | 故人 | 区画 | 使用中 | 初期監査行 | バックアップ |
+|---|---:|---:|---:|---:|---:|---:|---|
+| 標準 | 1,000 | 6,000 | 5,000 | 1,000 | 800 | 30,000 | 1 世代 |
+| 大規模 | 3,000 | 18,000 | 15,000 | 3,000 | 2,400 | 100,000 | 各 300 MB 以上を 30 世代 |
+
+各世帯に存命の代表者 1 人と法名のある故人 5 人を登録します。没年は 50 年間に分散させ、全体の 1% を不詳とします。
+年忌規則は 10 項目です。墓所検索では「架空山田」に関連する区画が全体の 10% に当たります。
+地図には 2,048 × 2,048 ピクセル、RGB で 12 MiB の架空の格子図を使います。
+取込サービスには生成済みの PNG を渡します。実機での画像のデコードは UI テストで確認してください。
+
+### 改修前後のデータを準備する
+
+改修前と改修後の各作業ツリーのルートで実行します。各回の測定には専用のコピーを使います。
+旧版での長い読み込みに備え、測定中のセッションだけ無操作の上限を 2 時間に設定します。
+初回の準備では空のフォルダーを指定し、実データを使わないでください。
+バックアップの設定に絶対パスを記録するため、準備後はフォルダーを移動せずに測定します。
+
+```powershell
+$work = Join-Path $PWD 'artifacts/fleet-mvp/performance'
+$bin = Join-Path $work 'bin'
+& "$HOME\.agents\skills\rtk-dotnet-verify\scripts\Invoke-RtkDotNet.ps1" -Action build -Arguments 'tests/Danka.NET.Benchmarks/Danka.NET.Benchmarks.csproj','-c','Release','-o',$bin
+if ($LASTEXITCODE) { throw 'Build failed' }
+$runner = Join-Path $bin 'Danka.NET.Benchmarks.dll'
+foreach ($size in 1000, 3000) {
+    $data = Join-Path $work "temple-$size"
+    dotnet $runner prepare $data $size
+    if ($LASTEXITCODE) { throw 'Preparation failed' }
+    dotnet $runner measure $data (Join-Path $work "initial-$size.json")
+    if ($LASTEXITCODE) { throw 'Initial measurement failed' }
+}
+```
+
+### 同じ規模で交互に測る
+
+改修後の作業ツリーで `$baselineRoot` に改修前の作業ツリーの絶対パスを指定します。
+ほかのアプリの負荷と電源設定をそろえ、まず大規模、次に `$size = 1000` で標準規模を測ります。
+
+```powershell
+$before = Join-Path $baselineRoot 'artifacts/fleet-mvp/performance'
+$after = Join-Path $PWD 'artifacts/fleet-mvp/performance'
+$size = 3000
+./scripts/Compare-Performance.ps1 `
+    -Baseline (Join-Path $before 'bin/Danka.NET.Benchmarks.dll') `
+    -Candidate (Join-Path $after 'bin/Danka.NET.Benchmarks.dll') `
+    -BaselineData (Join-Path $before "temple-$size") `
+    -CandidateData (Join-Path $after "temple-$size") `
+    -Pairs 5
+```
+
+### 比較結果の確認
+
+`artifacts/fleet-mvp/performance` の日時別フォルダーに、DLL のハッシュ、各回の JSON と `summary.csv` を保存します。
+測定条件の不一致や測定中の DLL の変更を検出すると処理を中止します。改修後に目標を外れた回があれば失敗です。集計結果は残ります。
+
+- `Errors = 0` と件数を確認します。返された ID の集合、使用者数、年忌と世帯の関連、復号後の SHA-256、PDF のページ数、画像数、文字とバイト数を検査します。
+- `cold.open` と `cold.login` は JIT とモデル初期化を含むプロセス初回の測定です。OS のファイルキャッシュは残ります。`open` と `login` は同じプロセスで保存先を開き直したときの値です。
+- 新しいプロセスで改修前、改修後の順に 5 ペア以上測ります。`warmup.` が付いた初回の値は JSON に残し、定常時の集計から外します。
+- 規模ごとに上表の件数と画像のハッシュをそろえます。保持整理の `Bytes` は保持対象の総容量を表します。実際の読み込み量は含みません。
+- 最小値、中央値、最大値をミリ秒で比較します。範囲が重なる場合の改善率を 0% とし、重ならない場合は中央値の短縮率を示します。
+- Release x64、同じ .NET ランタイムと暗号プロファイル `sqlite3mc-2.5.1-chacha20-raw256-v1` を使います。一覧では EF Core が記録した接続 ID の種類数と `SELECT` または `WITH` の実行件数を数えます。プロバイダーが直接発行する接続初期化用の SQL などは集計の対象外です。
+- 改修後の処理時間を左右する要因を 1 行で記録します。検索の SQL 件数、画像の復号時間、背景の有無による PDF 出力時間の差を確認します。
+
+| 操作 | 定常時の各回の目標 |
+|---|---|
+| 保存先を開く、自動ログイン | それぞれ 300 ms、100 ms 以内 |
+| 墓所一覧、関連名からの検索 | 各 80 ms 以内、接続 1 回、SELECT 3 件以内 |
+| 過去帳一覧、年忌算定 | 各 100 ms 以内 |
+| バックアップの保持整理 | 50 ms 以内 |
+| 案内 PDF | 背景の有無を問わず 120 ms 以内、背景なしは 150,000 バイト以下 |
+
+地図では区画と紐付けた 1,000 図形を保存、診断、公開し、次の下書きで 100 図形を入れ替えます。
+並行処理ではバックアップを開始してから過去帳を取得し、バックアップの検証が終わるまで待ちます。
+一覧の測定範囲はアプリケーション層が行データを返すまでです。WinUI のレイアウト、IME、スクロールと Win2D の描画は実機で別に測定します。
+
+## 旧 UI の性能比較記録
 
 以下は旧実装の測定結果です。現在の Reactor 画面の性能評価には使えません。測定時のプログラムと実行条件は移行前のコミット `b9e9b69` にあります。
 
@@ -6,7 +88,7 @@
 
 対象ソースは Zen `d92dfe67953679a652eb129d41ab04c66810d1d9`、Danka `c0dfb87855a2d933f271b121e6eab21f9a9e01f7`。いずれも計測時の追跡ソースに差分はない。Dankaの元から存在する未追跡conceptは計測対象外。
 
-## 状態とコマンド
+### 状態とコマンド
 
 時間は操作1回あたりの中央値。括弧内は割当B/op。通常処理は1回の測定で100万操作、構築/購読は10万操作、非同期待機は1万操作。
 
@@ -26,7 +108,7 @@
 
 Toolkitの現在値購読と変換はPropertyChangedの手動アダプタ。ReactivePropertyは完全版のReactiveProperty<T>をImmediateSchedulerで使用し、Slim版との比較ではない。共通の非同期待機は購読側のTask.Yieldと完了待機を含む。非同期コマンドの比較や、ライブラリ単体の割当測定ではない。
 
-## 生成器
+### 生成器
 
 同じ100個のintプロパティについて、Roslyn 5.0.0のdriverを使った。時刻計測の外で生成結果をコンパイルしてエラーがないことを確認した。順序はZenとToolkitを反復ごとに交代した。
 
@@ -37,7 +119,7 @@ Toolkitの現在値購読と変換はPropertyChangedの手動アダプタ。Reac
 
 freshはJITをウォームアップした後の新しいdriverであり、プロセスの初回起動時間ではない。生成する属性・診断・補助機能が同一ではないため、他のViewModelや全機能への速度比として扱わない。ReactiveProperty/R3は相当するプロパティ生成器を持たないため、この列は対象外。
 
-## 再現と証拠
+### 再現と証拠
 
 - [全測定値](benchmarks/2026-09-19/final/runtime.csv)、[中央値と最小・最大](benchmarks/2026-09-19/final/summary.md)
 - [生成器の全測定値](benchmarks/2026-09-19/final/generators.json)

@@ -2,8 +2,9 @@ using Danka.NET.Domain.Dates;
 
 namespace Danka.NET.Domain.Records;
 
-public sealed class Person : SoftDeletableEntity
+public sealed class Person : SoftDeletableEntity, ICsvImportedRecord
 {
+    public Guid? ImportBatchId { get; set; }
     public string NameRaw { get; set; } = "";
     public string? ReadingRaw { get; set; }
     public string SearchKey { get; set; } = "";

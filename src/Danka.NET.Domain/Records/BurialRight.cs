@@ -2,8 +2,9 @@ using Danka.NET.Domain.Dates;
 
 namespace Danka.NET.Domain.Records;
 
-public sealed class BurialRight : Entity
+public sealed class BurialRight : Entity, ICsvImportedRecord
 {
+    public Guid? ImportBatchId { get; set; }
     public Guid BurialSpaceId { get; set; }
     public Guid? HouseholdId { get; set; }
     public Guid? HolderPersonId { get; set; }

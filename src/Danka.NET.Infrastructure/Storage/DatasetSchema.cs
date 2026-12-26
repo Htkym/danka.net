@@ -53,6 +53,12 @@ internal static class DatasetSchema
 
     internal static void ConfigureCommon(ModelBuilder model, int version)
     {
+        foreach (var entity in model.Model.GetEntityTypes().Where(e => typeof(ICsvImportedRecord).IsAssignableFrom(e.ClrType)).ToArray())
+        {
+            var row = model.Entity(entity.ClrType);
+            if (version < 3) row.Ignore(nameof(ICsvImportedRecord.ImportBatchId));
+            else row.HasOne(typeof(CsvImportBatch)).WithMany().HasForeignKey(nameof(ICsvImportedRecord.ImportBatchId));
+        }
         model.Ignore<Entity>();
         model.Ignore<SoftDeletableEntity>();
         foreach (var entity in model.Model.GetEntityTypes().ToArray())

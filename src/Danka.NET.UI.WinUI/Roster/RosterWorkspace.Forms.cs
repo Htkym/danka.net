@@ -18,6 +18,7 @@ internal sealed partial class RosterWorkspace
         PersonListRow?[] options = [null, .. members];
         return VStack(12,
             Field("HouseholdName", "世帯名（必須）", input.DisplayNameRaw, x => Update(i => i with { DisplayNameRaw = x }), editable),
+            Field("HouseholdCode", "世帯番号", input.HouseholdCode, x => Update(i => i with { HouseholdCode = Optional(x) }), editable),
             Field("HouseholdReading", "読み", input.ReadingRaw, x => Update(i => i with { ReadingRaw = Optional(x) }), editable),
             draft.Revision == 0 ? InitialFamily(draft, editable) : null,
             related is not null ? VStack(8, Label("家族と関連記録", 16, true),

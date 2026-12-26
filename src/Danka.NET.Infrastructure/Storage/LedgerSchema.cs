@@ -8,8 +8,26 @@ internal static class LedgerSchema
     internal static void Configure(ModelBuilder model, int version)
     {
         var households = DatasetSchema.Row<Household>(model);
-        if (version < 3) households.Ignore(value => value.PhoneKey);
-        else households.HasIndex(value => value.PhoneKey);
+        if (version < 3)
+        {
+            households.Ignore(value => value.PhoneKey);
+            households.Ignore(value => value.HouseholdCode);
+            households.Ignore(value => value.HouseholdCodeKey);
+        }
+        else
+        {
+            households.HasIndex(value => value.PhoneKey);
+            households.HasIndex(value => value.HouseholdCodeKey).IsUnique();
+            DatasetSchema.Check(households, "Code", "(HouseholdCode IS NULL AND HouseholdCodeKey IS NULL) OR " +
+                "(HouseholdCode IS NOT NULL AND HouseholdCodeKey IS NOT NULL AND length(trim(HouseholdCodeKey)) > 0)");
+            var batches = DatasetSchema.Row<CsvImportBatch>(model);
+            batches.HasOne<AppUser>().WithMany().HasForeignKey(b => b.ApprovedByUserId);
+            batches.HasOne<AppUser>().WithMany().HasForeignKey(b => b.CancelledByUserId);
+            DatasetSchema.Check(batches, "Size", "RowCount > 0 AND RecordCount >= RowCount");
+            DatasetSchema.Check(batches, "Cancellation",
+                "(CancelledAtUtc IS NULL AND CancelledByUserId IS NULL AND CancelReason IS NULL) OR " +
+                "(CancelledAtUtc IS NOT NULL AND CancelledByUserId IS NOT NULL AND CancelReason IS NOT NULL AND length(trim(CancelReason)) > 0)");
+        }
         households.HasIndex(value => value.SearchKey);
         households.HasIndex(value => new { value.DistrictId, value.CategoryId });
         households.HasOne<BasicLookup>().WithMany().HasForeignKey(value => value.DistrictId);

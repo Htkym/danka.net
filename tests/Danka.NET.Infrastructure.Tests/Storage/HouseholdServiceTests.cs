@@ -72,6 +72,21 @@ public sealed class HouseholdServiceTests : IDisposable
         Assert.All(db.Set<AuditEvent>(), audit => Assert.Equal(fixture.EditorId, audit.ActorUserId));
     }
 
+    [Fact]
+    public async Task HouseholdCodesPreserveTheOriginalAndReserveTheNormalizedNumberEvenAfterDeletion()
+    {
+        await fixture.SignInAsync();
+        var service = Service;
+        var first = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, new("架空世帯", HouseholdCode: "Ａ-０１"));
+        await service.SaveAsync(first);
+        Assert.Equal("Ａ-０１", Assert.Single(await service.ListAsync("a-01")).HouseholdCode);
+        await service.SetDeletedAsync(new(Guid.NewGuid(), first.HouseholdId, 1, true, "仮削除"));
+        var duplicate = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, new("別の架空世帯", HouseholdCode: "a-01"));
+        Assert.Equal("HOUSEHOLD_CODE_DUPLICATE",
+            (await Assert.ThrowsAsync<UseCaseException>(() => service.SaveAsync(duplicate).AsTask())).Code);
+        Assert.Equal(first.Input, (await service.GetAsync(first.HouseholdId, deleted: true))!.Input);
+    }
+
     [Fact, Trait("Acceptance", "T-ARC-03")]
     public async Task ConcurrentRetriesCommitOneBusinessChangeAndRejectMismatchedRequestsOrActors()
     {

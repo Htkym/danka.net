@@ -1,7 +1,8 @@
 namespace Danka.NET.Domain.Records;
 
-public sealed class DharmaNameRecord : Entity
+public sealed class DharmaNameRecord : Entity, ICsvImportedRecord
 {
+    public Guid? ImportBatchId { get; set; }
     public Guid PersonId { get; set; }
     public string NameRaw { get; set; } = "";
     public string? ReadingRaw { get; set; }

@@ -1,7 +1,10 @@
 namespace Danka.NET.Domain.Records;
 
-public sealed class Household : SoftDeletableEntity
+public sealed class Household : SoftDeletableEntity, ICsvImportedRecord
 {
+    public Guid? ImportBatchId { get; set; }
+    public string? HouseholdCode { get; set; }
+    public string? HouseholdCodeKey { get; set; }
     public string DisplayNameRaw { get; set; } = "";
     public string? ReadingRaw { get; set; }
     public string SearchKey { get; set; } = "";

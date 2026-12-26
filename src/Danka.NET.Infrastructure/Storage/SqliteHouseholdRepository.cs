@@ -35,8 +35,11 @@ internal sealed class SqliteHouseholdRepository(DankaDbContext db) : IHouseholdR
         if (take.HasValue) homes = homes.Take(take.Value);
         return await homes.Select(h => new HouseholdListRow(h.Id, h.IsDeleted, h.DisplayNameRaw, h.ReadingRaw, h.PhoneRaw,
             h.AddressRaw, h.DistrictId, h.CategoryId, db.Set<Person>().Where(p => !p.IsDeleted && p.Id == h.RepresentativePersonId)
-                .Select(p => p.NameRaw).FirstOrDefault())).ToArrayAsync(token).ConfigureAwait(false);
+                .Select(p => p.NameRaw).FirstOrDefault(), h.HouseholdCode)).ToArrayAsync(token).ConfigureAwait(false);
     }
+
+    public async ValueTask<bool> CodeInUseAsync(string key, Guid except, CancellationToken cancellationToken) =>
+        await db.Set<Household>().AnyAsync(h => h.Id != except && h.HouseholdCodeKey == key, cancellationToken).ConfigureAwait(false);
 
     public async ValueTask<bool> IsActiveLookupAsync(Guid id, LookupKind kind, CancellationToken cancellationToken) =>
         await db.Set<BasicLookup>().AnyAsync(value => value.Id == id && value.Kind == kind && value.IsActive, cancellationToken).ConfigureAwait(false);

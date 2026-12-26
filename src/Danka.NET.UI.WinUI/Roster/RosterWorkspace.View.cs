@@ -97,7 +97,7 @@ internal sealed partial class RosterWorkspace
         {
             if (h.Id != current?.Id) Navigate(ct => FamilyByIdAsync(h.Id, ct, h.IsDeleted));
         }, filter.Trash ? null : h => Component<RelatedRows, RelatedProps>(new(this, h.Id, generation)).WithKey(h.Id.ToString()),
-        ("世帯名", 156, h => h.DisplayNameRaw), ("読み", 148, h => h.ReadingRaw),
+        ("世帯名", 156, h => h.DisplayNameRaw), ("世帯番号", 120, h => h.HouseholdCode), ("読み", 148, h => h.ReadingRaw),
         ("地区", 112, h => LookupName(h.DistrictId)), ("区分", 108, h => LookupName(h.CategoryId)),
         ("代表者", 148, h => h.RepresentativeName ?? "未指定"), ("電話番号", 144, h => h.PhoneRaw), ("住所", 256, h => h.AddressRaw));
 

@@ -30,7 +30,7 @@ public sealed partial class WorkspaceRestoreTests
         var sourceInventory = await fixture.InventoryAsync();
         var sourceKeys = await fixture.RowKeysAsync();
         var sourceRevisions = await fixture.EntityRevisionsAsync();
-        Assert.Equal(31, sourceInventory.Length);
+        Assert.Equal(32, sourceInventory.Length);
         Assert.All(sourceInventory, table => Assert.True(table.Rows > 0, table.Table));
         var archive = await fixture.CreateArchiveAsync(portable);
         var target = Path.Combine(fixture.Root, portable ? "portable-target" : "backup-target");
@@ -191,6 +191,10 @@ public sealed partial class WorkspaceRestoreTests
                 if (source.Key is not (nameof(AppUser) or nameof(ProtectionSettings) or nameof(MaintenanceRun)))
                     Assert.Equal(source.Value, entityRevisions[source.Key]);
 
+            var batch = await db.Set<CsvImportBatch>().SingleAsync(token);
+            var imported = await db.Set<Household>().SingleAsync(h => h.Id == fixture.HouseholdId, token);
+            Assert.Equal(batch.Id, imported.ImportBatchId);
+            Assert.Equal(("Ａ-001", "A-001"), (imported.HouseholdCode, imported.HouseholdCodeKey));
             var deceased = await db.Set<DeceasedRecord>().SingleAsync(value => value.Id == fixture.DeceasedId, token);
             Assert.Equal(fixture.PersonId, deceased.PersonId);
             Assert.Equal("旧暦の原文", deceased.DeathDate.RawText);
@@ -447,7 +451,9 @@ public sealed partial class WorkspaceRestoreTests
                 var template = await db.Set<GuideTemplateSettings>().SingleAsync(value => value.TemplateId == "visitor-guide", token);
                 var district = new BasicLookup { Id = Guid.NewGuid(), Kind = LookupKind.District, Code = "north", LabelRaw = "北地区" };
                 var category = new BasicLookup { Id = Guid.NewGuid(), Kind = LookupKind.HouseholdCategory, Code = "member", LabelRaw = "檀家" };
-                var household = new Household { Id = HouseholdId, DisplayNameRaw = HouseholdName, SearchKey = HouseholdName, DistrictId = district.Id, CategoryId = category.Id, NoteRaw = "原文世帯備考" };
+                var import = new CsvImportBatch { Id = Guid.NewGuid(), ApprovedByUserId = administrator.Id,
+                    Kind = CsvImportKind.Household, EncodingName = "UTF-8", RowCount = 1, RecordCount = 1 };
+                var household = new Household { Id = HouseholdId, ImportBatchId = import.Id, HouseholdCode = "Ａ-001", DisplayNameRaw = HouseholdName, SearchKey = HouseholdName, DistrictId = district.Id, CategoryId = category.Id, NoteRaw = "原文世帯備考" };
                 var person = new Person { Id = PersonId, NameRaw = "復旧対象者", SearchKey = "復旧対象者", NoteRaw = PersonNote,
                     BirthDate = ConfirmedDate(administrator.Id, "生年月日の原文") };
                 var related = new Person { Id = RelatedPersonId, NameRaw = "関係者", SearchKey = "関係者" };
@@ -493,7 +499,7 @@ public sealed partial class WorkspaceRestoreTests
                     CheckedByUserId = administrator.Id, CheckedAtUtc = DateTimeOffset.UtcNow, ReasonRaw = "現地照合"
                 };
                 db.AddRange(
-                    district, category, household, person, related, deceased, site, root, area, space, original, internalMap, visitorMap, templateAsset,
+                    district, category, import, household, person, related, deceased, site, root, area, space, original, internalMap, visitorMap, templateAsset,
                     new PersonSearchAlias { Id = AliasId, PersonId = PersonId, Kind = AliasKind.SearchAlias, TextRaw = "旧字", SearchKey = "旧字" },
                     new PersonHouseholdLink { Id = LinkId, PersonId = PersonId, HouseholdId = HouseholdId, RelationshipRaw = "世帯員" },
                     new DeceasedHouseholdLink { Id = DeceasedHouseholdLinkId, DeceasedRecordId = DeceasedId, HouseholdId = HouseholdId, RelationshipRaw = "本家" },

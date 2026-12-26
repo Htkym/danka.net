@@ -76,7 +76,10 @@ public class DankaDbContext(DbContextOptions<DankaDbContext> options, TimeProvid
             {
                 switch (parent.Entity)
                 {
-                    case Household home: home.PhoneKey = SearchText.Normalize(home.PhoneRaw); break;
+                    case Household home:
+                        home.PhoneKey = SearchText.Normalize(home.PhoneRaw);
+                        home.HouseholdCodeKey = home.HouseholdCode is null ? null : SearchText.Identity(home.HouseholdCode);
+                        break;
                     case Person person: person.PhoneKey = SearchText.Normalize(person.PhoneRaw); break;
                     case BurialSpace space: space.CodeSearchKey = SearchText.Normalize(space.CodeRaw); break;
                     case PersonSearchAlias alias: alias.IdentityKey = SearchText.Identity(alias.TextRaw) + "\n" + SearchText.Identity(alias.ReadingRaw); break;

@@ -107,11 +107,9 @@ public sealed class HouseholdService
                 input = input.RepresentativePersonId is null ? input with { RepresentativePersonId = person.Id } : input;
             }
         }
-        entity.DisplayNameRaw = input.DisplayNameRaw; entity.ReadingRaw = input.ReadingRaw;
-        entity.PostalCodeRaw = input.PostalCodeRaw; entity.AddressRaw = input.AddressRaw; entity.PhoneRaw = input.PhoneRaw;
-        entity.DistrictId = input.DistrictId; entity.CategoryId = input.CategoryId;
-        entity.RepresentativePersonId = input.RepresentativePersonId; entity.NoteRaw = input.NoteRaw;
-        entity.SearchKey = SearchText.Normalize(input.DisplayNameRaw) + "\n" + SearchText.Normalize(input.ReadingRaw);
+        if (input.HouseholdCode is { } code && await repository.CodeInUseAsync(SearchText.Identity(code), entity.Id, token).ConfigureAwait(false))
+            throw new UseCaseException("HOUSEHOLD_CODE_DUPLICATE", "この世帯番号は登録済みです。削除済みの世帯も含めて確認してください。");
+        Assign(entity, input);
         if (existing is null) repository.Add(entity);
         else repository.Update(entity);
         if (bundle is null && input.RepresentativePersonId is { } personId)
@@ -149,8 +147,22 @@ public sealed class HouseholdService
         return new(entity.Id, checked(request.ExpectedRevision + 1), operation.ResultContentSequence);
     }
 
-    private static void ValidateInput(HouseholdInput input)
+    internal static void Assign(Household entity, HouseholdInput input)
     {
+        entity.HouseholdCode = input.HouseholdCode;
+        entity.DisplayNameRaw = input.DisplayNameRaw; entity.ReadingRaw = input.ReadingRaw;
+        entity.PostalCodeRaw = input.PostalCodeRaw; entity.AddressRaw = input.AddressRaw; entity.PhoneRaw = input.PhoneRaw;
+        entity.DistrictId = input.DistrictId; entity.CategoryId = input.CategoryId;
+        entity.RepresentativePersonId = input.RepresentativePersonId; entity.NoteRaw = input.NoteRaw;
+        entity.SearchKey = SearchText.Normalize(input.DisplayNameRaw) + "\n" + SearchText.Normalize(input.ReadingRaw);
+        if (input.HouseholdCode is not null) entity.SearchKey += "\n" + SearchText.Normalize(input.HouseholdCode);
+    }
+
+    internal static void ValidateInput(HouseholdInput input)
+    {
+        InputValidation.Text(input.HouseholdCode, "世帯番号", 128, required: input.HouseholdCode is not null);
+        if (input.HouseholdCode?.Any(char.IsControl) == true)
+            throw new UseCaseException("VALIDATION_FAILED", "世帯番号に改行や制御文字は使用できません。");
         InputValidation.Text(input.DisplayNameRaw, "世帯名", 512, required: true);
         InputValidation.Text(input.ReadingRaw, "読み", 512);
         InputValidation.Text(input.PostalCodeRaw, "郵便番号", 64);

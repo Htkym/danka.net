@@ -18,6 +18,9 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
                select new DeathMembership(home.Id, home.Revision, home.DisplayNameRaw, link.RelationshipRaw, home.RepresentativePersonId == personId))
             .ToArrayAsync(token).ConfigureAwait(false);
     public async ValueTask<DeceasedRecord?> FindDeceasedAsync(Guid id, CancellationToken token) => await db.Set<DeceasedRecord>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
+    public async ValueTask<LinkedDeath?> DeathForPersonAsync(Guid personId, CancellationToken token) =>
+        await db.Set<DeceasedRecord>().AsNoTracking().Where(d => d.PersonId == personId && !d.IsDeleted)
+            .Select(d => new LinkedDeath(d.Id, d.DeathDate)).SingleOrDefaultAsync(token).ConfigureAwait(false);
     public async ValueTask<bool> HasDeceasedAsync(Guid personId, Guid exceptId, CancellationToken token) => await db.Set<DeceasedRecord>().AnyAsync(value => value.PersonId == personId && value.Id != exceptId, token).ConfigureAwait(false);
 
     private IQueryable<Person> People(string key, Guid? householdId, bool deleted)

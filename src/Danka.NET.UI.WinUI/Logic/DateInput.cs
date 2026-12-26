@@ -20,6 +20,7 @@ internal sealed partial record DateInput
     public Guid? VerifiedBy { get; init; }
     public DateTimeOffset? VerifiedAt { get; init; }
     public DateInput? Proposal { get; init; }
+    public int? ReferenceYear { get; init; }
     private HistoricalDate? Original { get; init; }
     public bool IsEmpty => Original is null && Raw.Length == 0 && Year.Length == 0 && Month.Length == 0 && Day.Length == 0
         && Note.Length == 0 && Calendar == CalendarKind.Unknown && Precision == DatePrecision.Unknown
@@ -40,21 +41,49 @@ internal sealed partial record DateInput
         VerifiedBy = value.VerifiedByUserId,
         VerifiedAt = value.VerifiedAtUtc,
         Proposal = value is { SourceCalendar: CalendarKind.JapaneseEra, Precision: DatePrecision.Unknown, RawText: { } raw }
-            ? Parse(raw).Proposal : null
+            ? Parse(raw).Proposal : null,
+        ReferenceYear = value is { Precision: DatePrecision.Unknown, RawText: { } original }
+            ? Parse(original).ReferenceYear : null
     };
 
-    [GeneratedRegex(@"^(?<era>明治|大正|昭和|平成|令和|寛政)?(?<year>元|[0-9]{1,4})(?:年(?:(?<month>[0-9]{1,2})月(?:(?<day>[0-9]{1,2})日)?)?|(?<sep>[-./])(?<month>[0-9]{1,2})(?:\k<sep>(?<day>[0-9]{1,2}))?)?$")]
+    [GeneratedRegex(@"^(?<era>明治|大正|昭和|平成|令和|[MTSHR]|寛政|享和|文化|文政|天保|弘化|嘉永|安政|万延|文久|元治|慶応|慶應)?(?<year>元|[0-9]{1,4})(?:年(?:(?<month>[0-9]{1,2})月(?:(?<day>[0-9]{1,2})日)?)?|(?<sep>[-./])(?<month>[0-9]{1,2})(?:\k<sep>(?<day>[0-9]{1,2}))?)?$")]
     private static partial Regex DatePattern();
+
+    [GeneratedRegex("[〇零一二三四五六七八九十]+")]
+    private static partial Regex JapaneseNumber();
+
+    private static string Digits(Match match)
+    {
+        var digits = match.Value.Replace('零', '〇');
+        var ten = digits.IndexOf('十');
+        if (ten < 0) return string.Concat(digits.Select(c => (char)('0' + "〇一二三四五六七八九".IndexOf(c))));
+        if (ten > 1 || digits.Length > ten + 2 || digits.LastIndexOf('十') != ten || digits.Contains('〇')) return match.Value;
+        var tens = ten == 0 ? 1 : "〇一二三四五六七八九".IndexOf(digits[0]);
+        var units = ten == digits.Length - 1 ? 0 : "〇一二三四五六七八九".IndexOf(digits[^1]);
+        return (10 * tens + units).ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static (int Start, int Last) TraditionalYears(string era) => era switch
+    {
+        "寛政" => (1789, 1801), "享和" => (1801, 1804), "文化" => (1804, 1818),
+        "文政" => (1818, 1830), "天保" => (1830, 1844), "弘化" => (1844, 1848),
+        "嘉永" => (1848, 1854), "安政" => (1854, 1860), "万延" => (1860, 1861),
+        "文久" => (1861, 1864), "元治" => (1864, 1865), "慶応" or "慶應" => (1865, 1868),
+        "明治" => (1868, 1872), _ => default
+    };
 
     public static DateInput Parse(string raw)
     {
         if (raw.Length == 0) return new();
         var unresolved = new DateInput { Raw = raw, Verification = VerificationStatus.NeedsReview };
         if (raw.Length > 64 || raw.Any(char.IsSurrogate)) return unresolved;
-        var normalized = raw.Trim().Normalize(NormalizationForm.FormKC);
+        var normalized = JapaneseNumber().Replace(raw.Trim().Normalize(NormalizationForm.FormKC).ToUpperInvariant(), Digits);
         var match = DatePattern().Match(normalized);
         if (!match.Success) return unresolved;
-        var era = match.Groups["era"].Value;
+        var era = match.Groups["era"].Value switch
+        {
+            "M" => "明治", "T" => "大正", "S" => "昭和", "H" => "平成", "R" => "令和", var name => name
+        };
         var yearText = match.Groups["year"].Value;
         var month = match.Groups["month"].Value;
         var day = match.Groups["day"].Value;
@@ -65,6 +94,14 @@ internal sealed partial record DateInput
         if (year < 1) return unresolved;
         if (japanese)
         {
+            var (first, last) = TraditionalYears(era);
+            if (first > 0 && (era != "明治" || year <= 5))
+            {
+                int reference = first + year - 1;
+                return reference > last || month.Length != 0 && int.Parse(month) is < 1 or > 12 ||
+                    day.Length != 0 && int.Parse(day) is < 1 or > 30 ? unresolved :
+                    unresolved with { ReferenceYear = reference };
+            }
             var (start, end) = era switch
             {
                 "令和" => (new DateOnly(2019, 5, 1), DateOnly.MaxValue),
@@ -123,10 +160,16 @@ internal sealed partial record DateInput
         _ => $"{Year}年{Month}月{Day}日"
     };
 
+    public DateInput ConfirmConversion(string evidence, DateTimeOffset time) =>
+        Proposal is { } date && !string.IsNullOrWhiteSpace(evidence) ? date with
+        {
+            Note = evidence, Verification = VerificationStatus.Confirmed, VerifiedAt = time.ToUniversalTime()
+        } : this;
+
     public DateInput Revise() => this with
     {
         Verification = Verification == VerificationStatus.Confirmed ? VerificationStatus.NeedsReview : Verification,
-        VerifiedBy = null, VerifiedAt = null, Proposal = null
+        VerifiedBy = null, VerifiedAt = null, Proposal = null, ReferenceYear = null
     };
 
     public HistoricalDate? ToDate(Guid actor)
@@ -147,10 +190,34 @@ internal sealed partial record DateInput
         return value;
     }
 
+    private DateOnly? PreviewDate()
+    {
+        if (Precision != DatePrecision.FullDate ||
+            Basis != GregorianBasis.ExplicitGregorian && Verification != VerificationStatus.Confirmed ||
+            !NumericInput.TryParse(Year, out var year) || year is < 1 or > 9999 ||
+            !NumericInput.TryParse(Month, out var month) || month is < 1 or > 12 ||
+            !NumericInput.TryParse(Day, out var day) || day < 1 || day > DateTime.DaysInMonth(year, month)) return null;
+        return new DateOnly(year, month, day);
+    }
+
+    public string? AgeOn(HistoricalDate? death, DateOnly today)
+    {
+        var end = death is null ? today : From(death).PreviewDate();
+        if (PreviewDate() is not { } birth || end is null) return null;
+        var age = AgeCalculator.Between(birth, end.Value);
+        var basis = death is null ? "本日" : "没日";
+        return age.Years is { } years ? $"参考満年齢　{years}歳（{basis}時点）" : $"生年月日が{basis}より後です。";
+    }
+
     public string ReferenceAge(HistoricalDate? birth, HistoricalDate? savedDeath)
     {
         if (IsEmpty) return "参考満年齢　没年月日が未入力";
-        if (savedDeath is null || this != From(savedDeath)) return "参考満年齢　没年月日を編集中。保存後に算定します。";
+        if (savedDeath is null || this != From(savedDeath))
+        {
+            if (From(birth).PreviewDate() is { } start && PreviewDate() is { } end)
+                return AgeCalculator.Between(start, end).Years is { } age ? $"参考満年齢　{age}歳（編集中）" : "参考満年齢　没年月日が生年月日より前";
+            return "参考満年齢　生年月日と没年月日を確認してください。";
+        }
         var result = AgeCalculator.Calculate(birth, savedDeath);
         var text = result.Years is { } years ? $"{years}歳" : result.UnavailableReason switch
         {
@@ -165,7 +232,7 @@ internal sealed partial record DateInput
     }
 
     private static int? Number(string text) => string.IsNullOrWhiteSpace(text) ? null :
-        int.TryParse(text, out var result) ? result : throw new UseCaseException("DATE_INVALID", "年月日は半角数字で入力してください。");
+        NumericInput.TryParse(text, out var result) ? result : throw new UseCaseException("DATE_INVALID", "年月日は数字で入力してください。");
 
     public override string ToString() => nameof(DateInput);
 }

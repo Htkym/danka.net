@@ -91,11 +91,14 @@ internal sealed partial class RosterWorkspace
         return VStack(12,
             Field("PersonName", "氏名（必須）", input.NameRaw, x => Update(i => i with { NameRaw = x }), editable),
             Field("PersonReading", "読み", input.ReadingRaw, x => Update(i => i with { ReadingRaw = Optional(x) }), editable),
+            person.Death is { } death ? Btn("LinkedDeath", "過去帳を開く", () => Close(() => Runtime.Open(Area.Memorial, death.Id))) :
             editable && draft.Revision > 0 ? Btn("RegisterDeath", "逝去を登録…", () => Close(() => Runtime.OpenDeath(draft.Id))) : null,
             Label("所属世帯", 16, true),
             VStack(8, person.Households.Select(link => LinkForm(draft, link, editable).WithKey(link.Id.ToString())).ToArray()),
             editable ? EntityLookupPicker("PersonHousehold", "世帯を追加", LookupKindTarget.Household, AddHousehold) : null,
             HistoricalDateInput("BirthDate", "生年月日", draft.Birth, change => Edit(draft, member => member with { Birth = change(member.Birth) }), editable),
+            draft.Birth.AgeOn(person.Death?.DeathDate, DateOnly.FromDateTime(DateTime.Now)) is { } age ?
+                Label(age).AutomationId("BirthAge") : null,
             Label("別名・旧姓", 16, true),
             VStack(8, person.Aliases.Select(alias => AliasForm(draft, alias, editable).WithKey(alias.Id.ToString())).ToArray()),
             editable ? Btn("AddAlias", "別名を追加", () => Edit(draft, member => member with

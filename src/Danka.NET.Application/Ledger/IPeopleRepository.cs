@@ -9,6 +9,7 @@ public interface IPeopleRepository
     ValueTask<IReadOnlyList<DeathMembership>> DeathMembershipsAsync(Guid personId, CancellationToken token);
     ValueTask<Person?> FindPersonAsync(Guid id, CancellationToken token);
     ValueTask<DeceasedRecord?> FindDeceasedAsync(Guid id, CancellationToken token);
+    ValueTask<LinkedDeath?> DeathForPersonAsync(Guid personId, CancellationToken token);
     ValueTask<bool> HasDeceasedAsync(Guid personId, Guid exceptId, CancellationToken token);
     ValueTask<IReadOnlyList<Person>> SearchPeopleAsync(string key, Guid? householdId, bool deleted, int skip, int take, CancellationToken token);
     ValueTask<IReadOnlyList<DeceasedRecord>> SearchDeceasedAsync(string key, Guid? householdId, bool deleted, int skip, int take, CancellationToken token);

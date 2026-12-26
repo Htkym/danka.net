@@ -3,7 +3,6 @@ using Danka.NET.Application.Common;
 using Danka.NET.Application.Security;
 using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Records;
-using System.Text;
 
 namespace Danka.NET.UI.WinUI;
 
@@ -18,7 +17,7 @@ internal abstract record BurialForm(Guid Id, long Revision)
     public sealed record Site(Guid Id, long Revision, BurialSiteInput Input) : BurialForm(Id, Revision);
     public sealed record Node(Guid Id, long Revision, LocationInput Input, string Order) : BurialForm(Id, Revision)
     {
-        public LocationInput Value => int.TryParse(Order, out int order) ? Input with { SortOrder = order }
+        public LocationInput Value => NumericInput.TryParse(Order, out int order) ? Input with { SortOrder = order }
             : throw new UseCaseException("VALIDATION_FAILED", "表示順は整数で指定してください。");
     }
     public sealed record Space(Guid Id, long Revision, BurialSpaceInput Input) : BurialForm(Id, Revision);
@@ -47,7 +46,7 @@ internal abstract record BurialForm(Guid Id, long Revision)
         public RegisterBurialSpaces Command(Guid operation) =>
             new(operation, Id, SiteId, Scope, Kind, Numbers, Confirmed ? Evidence : null, Restriction);
         public static int Number(string text) =>
-            int.TryParse(text.Normalize(NormalizationForm.FormKC), out var number) ? number : -1;
+            NumericInput.TryParse(text, out var number) ? number : -1;
     }
     public sealed record Interment(Guid Id, Guid? PriorId, long Revision, IntermentInput Input, DateInput Date) : BurialForm(Id, Revision);
     public sealed record DeleteSpace(Guid Id, long Revision, bool Delete) : BurialForm(Id, Revision);

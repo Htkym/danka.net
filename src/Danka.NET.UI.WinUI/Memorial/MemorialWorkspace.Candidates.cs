@@ -95,7 +95,7 @@ internal sealed partial class MemorialWorkspace
     }
 
     private bool MatchesBatch(MemorialCandidateBatch result) =>
-        result.RuleSetId == selectedRuleId && int.TryParse(year, out var value) && result.TargetYear == value
+        result.RuleSetId == selectedRuleId && NumericInput.TryParse(year, out var value) && result.TargetYear == value
         && rules.Any(rule => rule.Id == result.RuleSetId && rule.Snapshot.Version == result.RuleVersion && rule.Snapshot.Status == RuleSetStatus.Confirmed);
 
     private async Task CalculateAsync(CancellationToken ct)

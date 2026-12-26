@@ -112,12 +112,29 @@ internal sealed partial class MemorialWorkspace
             Choice("LeapDayPolicy", "平年の2月29日の扱い", Enum.GetValues<LeapDayPolicy>(), rule.Leap, LeapLabel,
                 x => Edit(r => r with { Leap = x }), editable),
             Label("年忌項目", 16, true),
+            editable ? Btn("StandardRuleItems", "標準年忌項目を一括挿入（一周忌〜五十回忌）",
+                () => Edit(InsertStandardItems), rule.Items.Count == 0) : null,
             VStack(12, rule.Items.Select((row, index) => RuleRow(row, index, editable, Edit).WithKey(row.Id.ToString())).ToArray()),
             editable ? Btn("AddRuleItem", "年忌項目を追加", () => Edit(r => r with
             {
                 Items = (RuleItem[])[.. r.Items, new(Guid.NewGuid(), "", "", "", (r.Items.Count + 1).ToString(), true)]
             })) : null,
             editable && !rule.Items.Any(x => x.Enabled) ? Label("規則の確定には有効な年忌項目が必要です。", 12) : null);
+    }
+
+    private static RuleDraft InsertStandardItems(RuleDraft rule)
+    {
+        if (rule.Items.Count != 0) return rule;
+        (int Offset, string Label)[] items =
+        [
+            (1, "一周忌"), (2, "三回忌"), (6, "七回忌"), (12, "十三回忌"), (16, "十七回忌"),
+            (22, "二十三回忌"), (26, "二十七回忌"), (32, "三十三回忌"), (36, "三十七回忌"), (49, "五十回忌")
+        ];
+        return rule with
+        {
+            Items = items.Select((item, i) => new RuleItem(Guid.NewGuid(), $"Y{item.Offset}", item.Label,
+                item.Offset.ToString(), (i + 1).ToString(), true)).ToArray()
+        };
     }
 
     private static Element RuleRow(RuleItem row, int index, bool editable, Action<Func<RuleDraft, RuleDraft>> edit)
@@ -156,6 +173,6 @@ internal sealed partial class MemorialWorkspace
         await Send(Permission.ConfirmMemorialRules, (bus, token) => bus.SendAsync(save, token), ct);
     }
 
-    private static int Integer(string input, string field) => int.TryParse(input, out var value) ? value :
+    private static int Integer(string input, string field) => NumericInput.TryParse(input, out var value) ? value :
         throw new UseCaseException("NUMBER_INVALID", $"{field}には整数を入力してください。");
 }

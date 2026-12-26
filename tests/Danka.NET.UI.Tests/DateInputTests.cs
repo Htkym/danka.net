@@ -29,6 +29,11 @@ public sealed class DateInputTests
 
     [Theory]
     [InlineData("令和7年1月15日", 2025, 1, 15)]
+    [InlineData("昭和五十年", 1975, null, null)]
+    [InlineData("昭和六十年三月十日", 1985, 3, 10)]
+    [InlineData("Ｓ６０．３．１０", 1985, 3, 10)]
+    [InlineData("r02.2.29", 2020, 2, 29)]
+    [InlineData("明治六年一月一日", 1873, 1, 1)]
     [InlineData("昭和60年3月", 1985, 3, null)]
     [InlineData("明治35年", 1902, null, null)]
     [InlineData("平成元年1月8日", 1989, 1, 8)]
@@ -71,6 +76,38 @@ public sealed class DateInputTests
         Assert.Null(saved.Day);
     }
 
+    [Theory]
+    [InlineData("慶応元年十二月十日", 1865)]
+    [InlineData("寛政十二年", 1800)]
+    [InlineData("明治五年十二月二日", 1872)]
+    [InlineData("安政三年", 1856)]
+    [InlineData("天保四年", 1833)]
+    public void LunisolarYearGuideNeverBecomesAnAutomaticConversion(string raw, int year)
+    {
+        var entered = DateInput.Parse(raw);
+        Assert.Equal(year, entered.ReferenceYear);
+        var saved = entered.ConfirmConversion("位牌照合", DateTimeOffset.UtcNow).ToDate(actor)!;
+        Assert.Equal(raw, saved.RawText);
+        Assert.Null(saved.GregorianYear);
+        Assert.Equal(DatePrecision.Unknown, saved.Precision);
+        Assert.Equal(year, DateInput.From(saved).ReferenceYear);
+    }
+
+    [Fact]
+    public void OneActionKeepsEvidencePrecisionAndTheOriginalEraText()
+    {
+        var time = DateTimeOffset.UtcNow;
+        var entered = DateInput.Parse("昭和五十年");
+        var saved = entered.ConfirmConversion("墓誌照合", time).ToDate(actor)!;
+        Assert.Equal(("墓誌照合", "昭和五十年", 1975, DatePrecision.Year),
+            (saved.BasisNoteRaw, saved.RawText, saved.GregorianYear, saved.Precision));
+        Assert.Equal(actor, saved.VerifiedByUserId);
+        Assert.Equal(time, saved.VerifiedAtUtc);
+        Assert.Null(saved.Day);
+        Assert.Equal(1975, (entered with { Year = "１９７５", Calendar = CalendarKind.Gregorian, Precision = DatePrecision.Year,
+            Basis = GregorianBasis.ExplicitGregorian }).ToDate(actor)!.GregorianYear);
+    }
+
     [Fact]
     public void EditingConfirmedDateRequiresReviewWithoutReassigningItsOriginalVerifier()
     {
@@ -94,8 +131,11 @@ public sealed class DateInputTests
         Assert.Equal("享年", record.RecordedAgeLabel);
         Assert.Equal("八十一", record.RecordedAgeText);
         var changed = (draft with { Day = "2" }).Revise().ReferenceAge(birth, record.DeathDate);
-        Assert.Contains("没年月日を編集中", changed);
-        Assert.DoesNotContain("70歳", changed);
+        Assert.Contains("編集中", changed);
+        Assert.Contains("70歳", changed);
+        Assert.Contains("70歳", DateInput.Parse("１９５０年３月２日").AgeOn(null, new(2020, 3, 2)));
+        Assert.Contains("69歳", DateInput.Parse("1950/03/02").AgeOn(record.DeathDate, new(2025, 1, 1)));
+        Assert.Null(DateInput.Parse("1950年").AgeOn(record.DeathDate, new(2025, 1, 1)));
         var partial = ConfirmedDate("2020/03");
         Assert.Contains("没年月日が不完全", DateInput.From(partial).ReferenceAge(birth, partial));
         var reversed = ConfirmedDate("1949/03/01");

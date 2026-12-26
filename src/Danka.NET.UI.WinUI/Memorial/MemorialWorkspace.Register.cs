@@ -193,7 +193,7 @@ internal sealed partial class MemorialWorkspace
         var inherited = current is RegisterDraft { Subject: { } subject } && subject.Memberships.Any(home => home.HouseholdId == link.HouseholdId);
         var saved = original is RegisterDraft baseline && baseline.Details.Households.Any(row => row.Id == link.Id);
         return VStack(4,
-            Toolbar(Label(households[link.HouseholdId], bold: true),
+            Toolbar(Btn(key + "Open", households[link.HouseholdId], () => Close(() => Runtime.Open(Area.Roster, link.HouseholdId))).SubtleButton(),
                 inherited ? Badge("名簿から引継ぎ") : editable && (!saved || canRemove) ? Btn(key + "Remove", saved ? "解除" : "取り消す", () => Edit(null)) : null),
             Pair(Field(key + "Relation", "続柄", link.RelationshipRaw, x => Edit(row => row with { RelationshipRaw = OptionalText(x) }), editable),
                  Field(key + "Note", "関係の備考", link.NoteRaw, x => Edit(row => row with { NoteRaw = OptionalText(x) }), editable)));
@@ -212,7 +212,7 @@ internal sealed partial class MemorialWorkspace
         });
         var saved = original is RegisterDraft baseline && baseline.Details.RelatedPeople.Any(row => row.Id == link.Id);
         return VStack(4,
-            Toolbar(Label(people[link.RelatedPersonId], bold: true),
+            Toolbar(Btn(key + "Open", people[link.RelatedPersonId], () => Close(() => Runtime.Open(Area.Roster, link.RelatedPersonId))).SubtleButton(),
                 editable && (!saved || canRemove) ? Btn(key + "Remove", saved ? "解除" : "取り消す", () => Edit(null)) : null),
             Pair(Field(key + "Relation", "続柄", link.RelationshipRaw, x => Edit(row => row with { RelationshipRaw = OptionalText(x) }), editable),
                  Field(key + "Role", "役割", link.RoleLabelRaw, x => Edit(row => row with { RoleLabelRaw = OptionalText(x) }), editable)),

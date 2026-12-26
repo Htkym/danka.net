@@ -16,12 +16,25 @@ internal static partial class DankaUI
             var (expanded, expand) = UseState(false);
             var (id, label, value, change, enabled) = Props;
             var preview = value.Preview;
-            var line = Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto],
+            Element line = Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto],
                 Field(id, label, value.Raw, text => change(current =>
                     text == current.Raw ? current : DateInput.Parse(text) with { Note = current.Note }), enabled),
                 Btn(id + "Details", preview, () => expand(!expanded))
                     .AutomationName($"{label}　{preview}　照合・根拠を編集").ToolTip("照合・根拠を編集")
                     .VAlign(Microsoft.UI.Xaml.VerticalAlignment.Bottom).Margin(8, 0, 0, 0).Grid(column: 1));
+            var basis = value.Note.Length == 0 ? "過去帳原記載" : value.Note;
+            if (enabled && value.Proposal is { } conversion)
+            {
+                Element Chip(string text) => ToggleButton(text, basis == text,
+                    selected => { if (selected) change(current => current with { Note = text }); })
+                    .AutomationName(text).AutomationId(id + "Evidence" + text);
+                line = VStack(4, line, Toolbar(Chip("過去帳原記載"), Chip("位牌照合"), Chip("墓誌照合"), Chip("届出確認")),
+                    Btn(id + "ConfirmConversion", "西暦換算を確定", () => change(current =>
+                        current.Proposal == conversion ? current.ConfirmConversion(basis, DateTimeOffset.UtcNow) : current),
+                        !string.IsNullOrWhiteSpace(basis)));
+            }
+            if (value.ReferenceYear is { } year)
+                line = VStack(4, line, Label($"参考西暦年　{year}年（旧暦11〜12月は翌年の可能性あり）", 12));
             if (!expanded) return line;
 
             void Update(Func<DateInput, DateInput> edit) => change(current => edit(current).Revise());

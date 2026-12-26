@@ -82,7 +82,22 @@ internal static class LedgerSchema
 
         var names = DatasetSchema.Row<DharmaNameRecord>(model);
         names.HasOne<Person>().WithMany().HasForeignKey(value => value.PersonId);
-        names.HasOne<DharmaNameRecord>().WithMany().HasForeignKey(value => value.CorrectionOfId);
+        if (version < 3)
+        {
+            names.Ignore(value => value.Kind);
+            names.Ignore(value => value.GrantedOn);
+            names.Ignore(value => value.NoteRaw);
+            names.Ignore(value => value.ChangeReasonRaw);
+            names.HasOne<DharmaNameRecord>().WithMany().HasForeignKey(value => value.CorrectionOfId);
+        }
+        else
+        {
+            DatasetSchema.Date(names, value => value.GrantedOn, "GrantedOn");
+            names.HasOne<DharmaNameRecord>().WithMany().HasForeignKey(value => new { value.PersonId, value.CorrectionOfId })
+                .HasPrincipalKey(value => new { value.PersonId, value.Id });
+            names.HasIndex(value => value.CorrectionOfId).IsUnique().HasFilter("CorrectionOfId IS NOT NULL");
+            DatasetSchema.Check(names, "Predecessor", "CorrectionOfId IS NULL OR CorrectionOfId <> Id");
+        }
         names.HasIndex(value => value.PersonId).IsUnique().HasFilter("Status = 'Current'");
         names.HasIndex(value => value.SearchKey);
         DatasetSchema.Check(names, "Name", "length(trim(NameRaw)) > 0");

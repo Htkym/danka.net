@@ -99,6 +99,7 @@ internal static class DatasetSchemaUpgrade
             if (table == nameof(BurialSpace)) fields["CodeSearchKey"] = "CodeKey";
             if (table == nameof(IntermentRecord)) fields["IntermentKind"] = "'Main'";
             if (table == nameof(MapShape)) fields["VerticesJson"] = "NULL";
+            if (table == nameof(DharmaNameRecord)) fields["Kind"] = "'Unspecified'";
         }
         var names = string.Join(", ", fields.Keys.Select(value => $"\"{value}\""));
         var values = string.Join(", ", fields.Values);

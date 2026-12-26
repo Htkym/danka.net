@@ -145,7 +145,8 @@ public sealed class CsvImportTests : IDisposable
             Assert.Equal(DatePrecision.Year, member.BirthDate!.Precision);
             Assert.Equal("１９４５年", member.BirthDate.RawText);
             Assert.Null(member.BirthDate.Month);
-            Assert.Single(db.Set<DharmaNameRecord>().Where(name => name.PersonId == member.Id));
+            var dharma = Assert.Single(db.Set<DharmaNameRecord>().Where(name => name.PersonId == member.Id));
+            Assert.Equal(DharmaNameKind.Living, dharma.Kind);
             var records = db.Set<DeceasedRecord>().ToDictionary(row => row.SecularNameRaw, row => row.DeathDate);
             Assert.Equal(new DateOnly(2020, 2, 29), records["架空親族"].GetDateOrNull());
             Assert.Equal(CalendarKind.Lunisolar, records["架空祖母"].SourceCalendar);

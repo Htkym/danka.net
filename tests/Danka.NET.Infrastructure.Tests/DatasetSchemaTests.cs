@@ -34,6 +34,20 @@ public sealed class DatasetSchemaTests : IDisposable
         db.Database.EnsureCreated();
     }
 
+    [Fact]
+    public void DharmaRevisionCannotReferenceAnotherPerson()
+    {
+        using var db = new DankaDbContext(options);
+        var original = new Person { Id = Guid.NewGuid(), NameRaw = "原記載者" };
+        var other = new Person { Id = Guid.NewGuid(), NameRaw = "別の人物" };
+        var name = new DharmaNameRecord { Id = Guid.NewGuid(), PersonId = original.Id, NameRaw = "寿号", Status = CurrentRecordStatus.Historical };
+        db.AddRange(original, other, name);
+        db.SaveChanges();
+        db.Add(new DharmaNameRecord { Id = Guid.NewGuid(), PersonId = other.Id, NameRaw = "改訂", CorrectionOfId = name.Id });
+        var error = Assert.Throws<DbUpdateException>(() => db.SaveChanges());
+        Assert.Equal(787, Assert.IsType<SqliteException>(error.InnerException).SqliteExtendedErrorCode);
+    }
+
     [Fact, Trait("Acceptance", "T-ARC-02"), Trait("Acceptance", "T-LED-03"), Trait("Acceptance", "T-LED-06")]
     public void SchemaIsNormalizedAndRoundTripsOriginalPartialDatesAndRelationships()
     {

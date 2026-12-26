@@ -203,7 +203,15 @@ public sealed partial class WorkspaceRestoreTests
             Assert.Equal(fixture.HouseholdId, (await db.Set<DeceasedHouseholdLink>().SingleAsync(value => value.Id == fixture.DeceasedHouseholdLinkId, token)).HouseholdId);
             Assert.Equal(fixture.RelatedPersonId, (await db.Set<DeceasedPersonLink>().SingleAsync(value => value.Id == fixture.DeceasedPersonLinkId, token)).RelatedPersonId);
             Assert.Equal(fixture.PersonId, (await db.Set<PersonSearchAlias>().SingleAsync(value => value.Id == fixture.AliasId, token)).PersonId);
-            Assert.Equal(fixture.PersonId, (await db.Set<DharmaNameRecord>().SingleAsync(value => value.Id == fixture.DharmaNameId, token)).PersonId);
+            var name = await db.Set<DharmaNameRecord>().SingleAsync(value => value.Id == fixture.DharmaNameId, token);
+            Assert.Equal(fixture.PersonId, name.PersonId);
+            Assert.Equal(fixture.PriorNameId, name.CorrectionOfId);
+            Assert.Equal("改訂の原文", name.ChangeReasonRaw);
+            var original = await db.Set<DharmaNameRecord>().SingleAsync(value => value.Id == fixture.PriorNameId, token);
+            Assert.Equal(DharmaNameKind.Jugo, original.Kind);
+            Assert.Equal(CurrentRecordStatus.Historical, original.Status);
+            Assert.Equal("授与日の原文", original.GrantedOn!.RawText);
+            Assert.Equal("授与の備考", original.NoteRaw);
             Assert.Equal(fixture.RuleSetId, (await db.Set<MemorialRuleItem>().SingleAsync(value => value.Id == fixture.RuleItemId, token)).RuleSetId);
             var right = await db.Set<BurialRight>().SingleAsync(value => value.Id == fixture.BurialRightId, token);
             Assert.Equal(fixture.SpaceId, right.BurialSpaceId);
@@ -314,6 +322,7 @@ public sealed partial class WorkspaceRestoreTests
         internal Guid DeceasedHouseholdLinkId { get; } = Guid.NewGuid();
         internal Guid DeceasedPersonLinkId { get; } = Guid.NewGuid();
         internal Guid DharmaNameId { get; } = Guid.NewGuid();
+        internal Guid PriorNameId { get; } = Guid.NewGuid();
         internal Guid RuleSetId { get; } = Guid.NewGuid();
         internal Guid RuleItemId { get; } = Guid.NewGuid();
         internal Guid SpaceId { get; } = Guid.NewGuid();
@@ -509,7 +518,11 @@ public sealed partial class WorkspaceRestoreTests
                     new PersonHouseholdLink { Id = LinkId, PersonId = PersonId, HouseholdId = HouseholdId, RelationshipRaw = "世帯員" },
                     new DeceasedHouseholdLink { Id = DeceasedHouseholdLinkId, DeceasedRecordId = DeceasedId, HouseholdId = HouseholdId, RelationshipRaw = "本家" },
                     new DeceasedPersonLink { Id = DeceasedPersonLinkId, DeceasedRecordId = DeceasedId, RelatedPersonId = RelatedPersonId, RoleLabelRaw = "関係者" },
-                    new DharmaNameRecord { Id = DharmaNameId, PersonId = PersonId, NameRaw = "法名", SearchKey = "法名", Status = CurrentRecordStatus.Current },
+                    new DharmaNameRecord { Id = PriorNameId, PersonId = PersonId, NameRaw = "元の寿号", SearchKey = "元の寿号",
+                        Status = CurrentRecordStatus.Historical, Kind = DharmaNameKind.Jugo,
+                        GrantedOn = ConfirmedDate(administrator.Id, "授与日の原文"), NoteRaw = "授与の備考" },
+                    new DharmaNameRecord { Id = DharmaNameId, PersonId = PersonId, NameRaw = "法名", SearchKey = "法名",
+                        Status = CurrentRecordStatus.Current, Kind = DharmaNameKind.Posthumous, CorrectionOfId = PriorNameId, ChangeReasonRaw = "改訂の原文" },
                     new MemorialRuleSet { Id = RuleSetId, RuleSetCode = "default", Version = 1, NameRaw = "年忌規則", EffectiveFromTargetYear = 2020, Status = RuleSetStatus.Confirmed, LeapDayPolicy = LeapDayPolicy.February28, ConfirmedByUserId = administrator.Id, ConfirmedAtUtc = DateTimeOffset.UtcNow },
                     new MemorialRuleItem { Id = RuleItemId, RuleSetId = RuleSetId, ItemCode = "one", Label = "一周忌", YearOffset = 1 },
                     new BurialRight { Id = PredecessorId, BurialSpaceId = SpaceId, HolderPersonId = RelatedPersonId, Status = CurrentRecordStatus.Historical, EndedOn = succession with { } },

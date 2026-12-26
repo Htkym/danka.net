@@ -26,7 +26,7 @@ internal sealed class CsvWriter(WorkspaceOperation operation, CsvImportBatch bat
         {
             Id = Guid.NewGuid(), PersonId = person.Id, HouseholdId = householdId, RelationshipRaw = relationship
         }, People.Add);
-        if (dharma is not null) AddDharma(person.Id, dharma, reading);
+        if (dharma is not null) AddDharma(person.Id, dharma, reading, DharmaNameKind.Living);
         return person;
     }
 
@@ -47,7 +47,7 @@ internal sealed class CsvWriter(WorkspaceOperation operation, CsvImportBatch bat
         {
             Id = Guid.NewGuid(), HouseholdId = householdId, DeceasedRecordId = row.Id, RelationshipRaw = relationship
         }, People.Add);
-        if (!hasDharma && input.DharmaNameRaw is { } dharma) AddDharma(personId, dharma, input.DharmaReadingRaw);
+        if (!hasDharma && input.DharmaNameRaw is { } dharma) AddDharma(personId, dharma, input.DharmaReadingRaw, DharmaNameKind.Posthumous);
     }
 
     internal void AddSpace(BurialSpaceInput input, Guid? home)
@@ -64,11 +64,11 @@ internal sealed class CsvWriter(WorkspaceOperation operation, CsvImportBatch bat
         }, operation.Transaction.Burials.Add);
     }
 
-    private void AddDharma(Guid personId, string name, string? reading) =>
+    private void AddDharma(Guid personId, string name, string? reading, DharmaNameKind kind) =>
         Add(new DharmaNameRecord
         {
             Id = Guid.NewGuid(), PersonId = personId, NameRaw = name, ReadingRaw = reading, SearchKey = Key(name, reading),
-            Status = CurrentRecordStatus.Current
+            Status = CurrentRecordStatus.Current, Kind = kind
         }, People.Add);
 
     private static string Key(string raw, string? reading) => SearchText.Normalize(raw) + "\n" + SearchText.Normalize(reading);

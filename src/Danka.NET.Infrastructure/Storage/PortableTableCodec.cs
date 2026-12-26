@@ -83,6 +83,7 @@ internal static class PortableTableCodec
             "DharmaNameRecord", "BurialSpace", "BurialRight" })
             columns[table].Add("ImportBatchId");
         columns["PersonSearchAlias"].Add("IdentityKey");
+        WithDate(columns["DharmaNameRecord"], "GrantedOn").UnionWith(["Kind", "NoteRaw", "ChangeReasonRaw"]);
         columns["BurialSpace"].Add("CodeSearchKey");
         columns["MaintenanceRun"].Add("VerificationJson");
         WithDate(columns["BurialRight"], "EndedOn").Add("PredecessorId");

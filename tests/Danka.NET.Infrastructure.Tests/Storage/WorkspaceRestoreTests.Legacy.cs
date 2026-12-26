@@ -31,6 +31,12 @@ public sealed partial class WorkspaceRestoreTests
                 Assert.Equal(DatasetMetadata.CurrentSchemaVersion, db.Set<DatasetMetadata>().Single().SchemaVersion);
                 Assert.Equal(RestoreFixture.HouseholdName, db.Set<Household>().Single().DisplayNameRaw);
                 Assert.Contains(db.Set<Person>(), p => p.NoteRaw == RestoreFixture.PersonNote);
+                var name = Assert.Single(db.Set<DharmaNameRecord>());
+                Assert.Equal("法名", name.NameRaw);
+                Assert.Equal(DharmaNameKind.Unspecified, name.Kind);
+                Assert.Null(name.GrantedOn);
+                Assert.Null(name.NoteRaw);
+                Assert.Null(name.ChangeReasonRaw);
                 Assert.NotEmpty(db.Set<MapShape>());
                 var right = db.Set<BurialRight>().Single();
                 Assert.Null(right.EndedOn);

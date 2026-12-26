@@ -129,8 +129,15 @@ public sealed class CsvImportTests : IDisposable
         var site = Guid.NewGuid();
         var burial = new BurialService(fixture.Transactions, fixture.Session, fixture.Clock);
         await burial.SaveSiteAsync(new(Guid.NewGuid(), site, 0, new("架空墓地", BurialSiteKind.Cemetery)));
-        var plots = await Import(CsvImportKind.BurialSpace, "施設名,区画番号,種別,使用状況,世帯番号\n架空墓地,Ａ-01,墓地区画,使用中,H01");
-        Assert.False((await Preview(CsvImportKind.BurialSpace, "施設名,区画番号,種別,使用状況\n架空墓地,A-01,墓地区画,空き")).CanApprove);
+        var invalidPlots = await Preview(CsvImportKind.BurialSpace, """
+            施設名,区画番号,種別,使用状況,階層,世帯番号
+            架空墓地,Ａ-1,合葬区画,空き,,H01
+            架空墓地,Ａ-2,納骨壇,使用中,存在しない階層,H01
+            """);
+        Assert.Contains("使用中", string.Join("", invalidPlots.Rows[0].Errors));
+        Assert.Contains("階層", string.Join("", invalidPlots.Rows[1].Errors));
+        var plots = await Import(CsvImportKind.BurialSpace, "施設名,区画番号,種別,使用状況,世帯番号\n架空墓地,Ａ-01,墓所区画,使用中,H01");
+        Assert.False((await Preview(CsvImportKind.BurialSpace, "施設名,区画番号,種別,使用状況\n架空墓地,A-01,墓所区画,空き")).CanApprove);
         using (var db = fixture.Database.OpenContext())
         {
             Assert.Equal(home.Id, db.Set<BurialRight>().Single().HouseholdId);

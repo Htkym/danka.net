@@ -163,6 +163,30 @@ public sealed partial class WorkspaceFileInteraction(Func<IntPtr> getWindowHandl
         return await WorkspaceInteraction.ShowAsync(dialog, result => result == ContentDialogResult.Primary, cancellationToken);
     }
 
+    public async ValueTask<(string Name, byte[] Bytes)?> ChooseCsvAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var picker = new FileOpenPicker(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(getWindowHandle()));
+        picker.FileTypeFilter.Add(".csv");
+        var selected = await picker.PickSingleFileAsync().AsTask(cancellationToken);
+        if (selected is null) return null;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!string.Equals(Path.GetExtension(selected.Path), ".csv", StringComparison.OrdinalIgnoreCase))
+            throw new UseCaseException("CSV_EXTENSION", "拡張子が.csvのファイルを選択してください。");
+        await using var stream = new FileStream(selected.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        if (stream.Length is 0 or > Danka.NET.Application.Import.CsvImportService.MaxFileBytes)
+            throw new UseCaseException("CSV_SIZE", "データのある32 MiB以内のCSVを選択してください。");
+        var bytes = new byte[checked((int)stream.Length)];
+        try
+        {
+            await stream.ReadExactlyAsync(bytes, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            return (Path.GetFileName(selected.Path), bytes);
+        }
+        catch { CryptographicOperations.ZeroMemory(bytes); throw; }
+    }
+
     public async ValueTask<PickedImage?> ChooseImageAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

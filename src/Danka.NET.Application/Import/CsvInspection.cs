@@ -194,12 +194,12 @@ internal sealed class CsvInspection(CsvDocument document, CsvReferences referenc
         if (location is null) Error("施設名と階層に一致する番号範囲を一つに特定できません。");
         var kind = Value("種別") switch
         {
-            "墓地区画" or "墓所" => BurialSpaceKind.GravePlot,
+            "墓所区画" or "墓地区画" or "墓所" => BurialSpaceKind.GravePlot,
             "納骨堂" or "納骨壇" => BurialSpaceKind.ColumbariumSlot,
-            "合祀" or "合葬" => BurialSpaceKind.CollectiveSpace,
+            "合葬区画" or "合祀" or "合葬" => BurialSpaceKind.CollectiveSpace,
             _ => (BurialSpaceKind?)null
         };
-        if (!kind.HasValue) Error("種別は「墓地区画」「納骨堂」「合祀」のいずれかを指定してください。");
+        if (!kind.HasValue) Error("種別は「墓所区画」「納骨壇」「合葬区画」のいずれかを指定してください。");
         var usage = Value("使用状況") switch
         {
             "不明" => UsageStatus.Unknown, "空き" => UsageStatus.Vacant, "使用中" => UsageStatus.InUse,

@@ -22,8 +22,10 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
     private int grouping;
     private Relations? relatives;
     private int generation;
-    protected override bool Dirty => deleting || current?.ChangedFrom(baseline) == true;
-    protected override bool CanSave => Dirty && (deleting ? Allowed(Permission.DeleteOrRestore) : Allowed(Permission.EditLedger)) &&
+    protected override bool Dirty => importing ? importReason.Length > 0 : deleting || current?.ChangedFrom(baseline) == true;
+    protected override bool CanSave => importing
+        ? importBatch is { CancelledAt: null } && Allowed(Permission.DeleteOrRestore) && !string.IsNullOrWhiteSpace(importReason)
+        : Dirty && (deleting ? Allowed(Permission.DeleteOrRestore) : Allowed(Permission.EditLedger)) &&
         (current?.Revision == 0 || !string.IsNullOrWhiteSpace(reason));
 
     protected override async Task LoadAsync(CancellationToken ct)
@@ -114,6 +116,7 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
 
     protected override async Task SaveAsync(CancellationToken ct)
     {
+        if (importing) { await UndoImportAsync(ct); return; }
         if (current is not { } draft || !CanSave) return;
         var why = draft.Revision == 0 ? null : reason;
         var operation = Operation((draft, why, deleting), static (a, b) =>
@@ -161,6 +164,7 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
 
     protected override void Discard()
     {
+        if (importing) { importReason = ""; return; }
         current = baseline;
         deleting = false;
         reason = "";
@@ -168,12 +172,14 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
 
     protected override void Escape()
     {
+        if (importing) { Close(CloseImportDetail); return; }
         if (parent is { } id) Navigate(ct => FamilyByIdAsync(id, ct));
         else if (current is not null) Close(() => Select(null));
     }
 
     protected override void OnUnmount()
     {
+        ClearImport();
         Select(null);
         families = [];
         people = [];

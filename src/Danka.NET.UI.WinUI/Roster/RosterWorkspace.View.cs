@@ -17,11 +17,12 @@ internal sealed partial class RosterWorkspace
     {
         if (!loaded) return Error.Length == 0 ? Label("読み込み中") :
             Empty("名簿を開けませんでした。", Btn("RetryRoster", "再試行", () => Run(LoadAsync)));
+        if (importing) return ImportView();
         var member = filter.People;
         var toolbar = Toolbar(
             Switcher("RosterView", ["世帯ツリー", "全人物"], member ? 1 : 0,
                 i => Navigate(async ct => { await ReadListAsync(filter with { People = i == 1 }, ct); Select(null); })),
-            Search("RosterSearch", filter.Text, text => FilterBy(filter with { Text = text }), member ? "氏名・読み・別名" : "世帯名・読み"),
+            Search("RosterSearch", filter.Text, text => FilterBy(filter with { Text = text }), member ? "氏名・読み・別名" : "世帯名・読み・世帯番号"),
             !member ? Lookup("DistrictFilter", "地区", LookupKind.District, filter.District,
                 id => FilterBy(filter with { District = id }), true).Width(132) : null,
             !member ? Lookup("CategoryFilter", "区分", LookupKind.HouseholdCategory, filter.Category,
@@ -32,6 +33,7 @@ internal sealed partial class RosterWorkspace
             !member ? Choice("GroupBy", "グループ", new[] { 0, 1, 2 }, grouping,
                 i => i switch { 1 => "地区ごと", 2 => "区分ごと", _ => "グループなし" },
                 i => { grouping = i; Changed(); }).Header("").Width(136) : null,
+            Allowed(Permission.PortableExportOrImport) ? Btn("OpenCsvImport", "CSV取込…", () => Close(OpenImport)) : null,
             Allowed(Permission.EditLedger) && !filter.Trash ? Btn(member ? "NewPerson" : "NewHousehold", member ? "人物を追加" : "世帯を追加",
                 () => Close(() =>
                 {

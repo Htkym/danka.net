@@ -42,7 +42,7 @@ internal sealed record AuditFilter(string Time = "", string Actor = "", string E
     public IReadOnlyList<AuditRow> Apply(IReadOnlyList<AuditRow> rows)
     {
         if (Time.Length == 0 && Actor.Length == 0 && Entity.Length == 0 && Action.Length == 0) return rows;
-        var time = SearchText.Normalize(Time).Replace('-', '/');
+        var time = SearchText.Identity(Time).Replace('-', '/');
         return rows.Where(row =>
             row.LocalTime.Contains(time, StringComparison.Ordinal) &&
             (Actor.Length == 0 || row.Actor == Actor) &&

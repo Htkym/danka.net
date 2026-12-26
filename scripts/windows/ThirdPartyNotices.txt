@@ -21,3 +21,8 @@ The licenses directory also contains the original notices for SQLite3
 Multiple Ciphers, Droid Sans Fallback and the notices distributed in the
 runtime packages. The installer was built with Inno Setup by Jordan Russell
 and Martijn Laan (https://jrsoftware.org/).
+
+Postal address suggestions are derived from Japan Post's nationwide UTF-8
+address directory, November 2026. Japan Post allows redistribution of
+the postal code data. Localities are grouped by postal code and simplified
+for address entry. See https://www.post.japanpost.jp/zipcode/dl/utf-zip.html

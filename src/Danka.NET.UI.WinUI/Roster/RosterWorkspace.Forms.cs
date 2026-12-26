@@ -31,10 +31,21 @@ internal sealed partial class RosterWorkspace
                 Lookup("District", "地区", LookupKind.District, input.DistrictId, x => Update(i => i with { DistrictId = x }), enabled: editable),
                 Lookup("Category", "区分", LookupKind.HouseholdCategory, input.CategoryId, x => Update(i => i with { CategoryId = x }), enabled: editable).Grid(column: 2)),
             Field("HouseholdPhone", "電話番号", input.PhoneRaw, x => Update(i => i with { PhoneRaw = Optional(x) }), editable),
-            Field("HouseholdPostal", "郵便番号", input.PostalCodeRaw, x => Update(i => i with { PostalCodeRaw = Optional(x) }), editable),
+            Field("HouseholdPostal", "郵便番号", input.PostalCodeRaw, x => Update(i => i with
+            {
+                PostalCodeRaw = Optional(x), AddressRaw = PostalDirectory.Complete(x, i.AddressRaw)
+            }), editable),
+            editable ? Addresses("Household", input.PostalCodeRaw, input.AddressRaw, address => Update(i => i with { AddressRaw = address })) : null,
             Field("HouseholdAddress", "住所", input.AddressRaw, x => Update(i => i with { AddressRaw = Optional(x) }), editable),
             Field("HouseholdNote", "備考", input.NoteRaw, x => Update(i => i with { NoteRaw = Optional(x) }), editable),
             draft.Value.DeleteReason is { } why ? Label($"削除理由　{why}") : null);
+    }
+
+    private static Element? Addresses(string key, string? code, string? currentAddress, Action<string> apply)
+    {
+        if (!string.IsNullOrWhiteSpace(currentAddress) || PostalDirectory.Find(code) is not { Count: > 0 } addresses) return null;
+        return Choice(key + "PostalChoice", "住所候補", new[] { "" }.Concat(addresses).ToArray(), "",
+            item => item.Length == 0 ? "町域を選択" : item, item => { if (item.Length > 0) apply(item); });
     }
 
     private Element InitialFamily(Family draft, bool editable)
@@ -91,7 +102,11 @@ internal sealed partial class RosterWorkspace
                 Value = member.Value with { Aliases = (SearchAliasInput[])[.. member.Value.Aliases, new(Guid.NewGuid(), AliasKind.SearchAlias, "")] }
             })) : null,
             Field("PersonPhone", "電話番号", input.PhoneRaw, x => Update(i => i with { PhoneRaw = Optional(x) }), editable),
-            Field("PersonPostal", "郵便番号", input.PostalCodeRaw, x => Update(i => i with { PostalCodeRaw = Optional(x) }), editable),
+            Field("PersonPostal", "郵便番号", input.PostalCodeRaw, x => Update(i => i with
+            {
+                PostalCodeRaw = Optional(x), AddressRaw = PostalDirectory.Complete(x, i.AddressRaw)
+            }), editable),
+            editable ? Addresses("Person", input.PostalCodeRaw, input.AddressRaw, address => Update(i => i with { AddressRaw = address })) : null,
             Field("PersonAddress", "住所", input.AddressRaw, x => Update(i => i with { AddressRaw = Optional(x) }), editable),
             Field("PersonNote", "備考", input.NoteRaw, x => Update(i => i with { NoteRaw = Optional(x) }), editable));
     }

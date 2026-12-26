@@ -34,8 +34,8 @@ public sealed class GuidePdfRenderer : IGuidePdfRenderer
 
         using (var graphics = XGraphics.FromPdfPage(page))
         {
-            var regular = new XFont(GuidePdfFontResolver.FamilyName, 16, XFontStyleEx.Regular, new XPdfFontOptions(PdfFontEmbedding.EmbedCompleteFontFile));
-            var title = new XFont(GuidePdfFontResolver.FamilyName, 22, XFontStyleEx.Regular, new XPdfFontOptions(PdfFontEmbedding.EmbedCompleteFontFile));
+            var regular = GuidePdfFontResolver.Font(16);
+            var title = GuidePdfFontResolver.Font(22);
             graphics.DrawString("墓所案内", title, XBrushes.Black, new XPoint(36, 42));
             graphics.DrawString("赤い枠が目的の墓所です", regular, XBrushes.Black, new XPoint(36, 72));
 
@@ -51,7 +51,7 @@ public sealed class GuidePdfRenderer : IGuidePdfRenderer
             if (!IsUsableRectangle(map)) throw new ArgumentException("The guide layout is invalid.", nameof(guide));
 
             cancellationToken.ThrowIfCancellationRequested();
-            DrawBackground(graphics, snapshot.Background, map, scale);
+            DrawBackground(page, graphics, snapshot.Background, map, scale, cancellationToken);
             // Draw the destination last so overlapping ordinary shapes cannot hide its highlight.
             foreach (var shape in snapshot.Shapes.OrderBy(shape => shape.Id == snapshot.SelectedShapeId))
             {
@@ -76,41 +76,39 @@ public sealed class GuidePdfRenderer : IGuidePdfRenderer
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        using var output = new MemoryStream();
+        using var output = new MemoryStream((snapshot.Background?.Png.Length ?? 0) + 65536);
         document.Save(output, false);
         cancellationToken.ThrowIfCancellationRequested();
         return output.ToArray();
     }
 
-    private static void DrawBackground(XGraphics graphics, BackgroundSnapshot? background, XRect map, double canvasScale)
+    private static void DrawBackground(PdfPage page, XGraphics graphics, BackgroundSnapshot? background, XRect map, double canvasScale, CancellationToken token)
     {
         if (background is null) return;
         try
         {
+            var x = map.X + background.Offset.X * canvasScale;
+            var y = map.Y + background.Offset.Y * canvasScale;
+            var width = background.Width * background.Scale * canvasScale;
+            var height = background.Height * background.Scale * canvasScale;
+            var bounds = new XRect(x, y, width, height);
+            if (!IsUsableRectangle(bounds)) throw new InvalidDataException("The guide background is invalid.");
+            if (MapPng.TryDraw(page, background.Png, background.Width, background.Height, bounds, map, token)) return;
             using var stream = new MemoryStream(background.Png, 0, background.Png.Length, writable: false, publiclyVisible: true);
             using var image = XImage.FromStream(stream);
             var state = graphics.Save();
             try
             {
                 graphics.IntersectClip(map);
-                var x = map.X + background.Offset.X * canvasScale;
-                var y = map.Y + background.Offset.Y * canvasScale;
-                var width = image.PixelWidth * background.Scale * canvasScale;
-                var height = image.PixelHeight * background.Scale * canvasScale;
-                if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0 || !double.IsFinite(x + width) || !double.IsFinite(y + height))
-                    throw new InvalidDataException("The guide background is invalid.");
-                graphics.DrawImage(image, x, y, width, height);
+                graphics.DrawImage(image, bounds);
             }
             finally { graphics.Restore(state); }
         }
-        catch (ArgumentException)
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or EndOfStreamException)
         {
             throw new InvalidDataException("The guide background is invalid.");
         }
-        catch (InvalidOperationException)
-        {
-            throw new InvalidDataException("The guide background is invalid.");
-        }
+        finally { Array.Clear(background.Png); }
     }
 
     private static void DrawArrow(XGraphics graphics, XPoint start, XPoint end)
@@ -179,7 +177,7 @@ public sealed class GuidePdfRenderer : IGuidePdfRenderer
         var height = BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(20, 4));
         if (width == 0 || height == 0 || (ulong)width * height > MaxPngPixels)
             throw new InvalidDataException("The guide background is invalid.");
-        return new BackgroundSnapshot(png, background.Scale, background.Offset);
+        return new BackgroundSnapshot(png, (int)width, (int)height, background.Scale, background.Offset);
     }
 
     private static bool IsInside(MapPoint point, double canvasWidth, double canvasHeight) =>
@@ -195,5 +193,5 @@ public sealed class GuidePdfRenderer : IGuidePdfRenderer
         rectangle.X + rectangle.Width > rectangle.X && rectangle.Y + rectangle.Height > rectangle.Y;
 
     private sealed record GuideSnapshot(double CanvasWidth, double CanvasHeight, VisitorGuideShape[] Shapes, Guid SelectedShapeId, BackgroundSnapshot? Background, MapPoint? Entrance, MapPoint? ArrowStart, MapPoint? ArrowEnd);
-    private sealed record BackgroundSnapshot(byte[] Png, double Scale, MapPoint Offset);
+    private sealed record BackgroundSnapshot(byte[] Png, int Width, int Height, double Scale, MapPoint Offset);
 }

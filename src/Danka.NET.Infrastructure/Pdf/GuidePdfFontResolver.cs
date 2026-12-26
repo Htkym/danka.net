@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
+using PdfSharp.Drawing;
 using PdfSharp.Fonts;
+using PdfSharp.Pdf;
 
 namespace Danka.NET.Infrastructure.Pdf;
 
@@ -11,6 +13,9 @@ internal sealed class GuidePdfFontResolver : IFontResolver
     private const string ResourceSha256 = "05D71B179EF97B82CF1BB91CEF290C600A510F77F39B4964359E3EF88378C79D";
     private static readonly object Sync = new();
     private static readonly Lazy<byte[]> FontBytes = new(LoadFontBytes, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    internal static XFont Font(double size) => new(FamilyName, size, XFontStyleEx.Regular,
+        new XPdfFontOptions(PdfFontEncoding.Unicode, PdfFontEmbedding.TryComputeSubset));
 
     internal static void EnsureInstalled()
     {

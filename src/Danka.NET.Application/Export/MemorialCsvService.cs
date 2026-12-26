@@ -43,7 +43,7 @@ public sealed class MemorialCsvService(IWorkspaceTransactionFactory transactions
                 var rule = await read.Memorials.FindAsync(request.RuleSetId, token).ConfigureAwait(false)
                     ?? throw new UseCaseException("RULE_NOT_FOUND", "指定した年忌規則が見つかりません。");
                 var items = await read.Memorials.ItemsAsync(rule.Id, token).ConfigureAwait(false);
-                inputs = await read.Memorials.ReadInputsAsync(token).ConfigureAwait(false);
+                inputs = await read.Memorials.ReadInputsAsync(request.TargetYear, items, token).ConfigureAwait(false);
                 try { batch = MemorialCalculator.Calculate(request.TargetYear, MemorialService.ToSnapshot(rule, items), inputs, read.ContentChangeSequence, clock.GetUtcNow()); }
                 catch (DomainValidationException) { throw new UseCaseException("MEMORIAL_CALCULATION_INVALID", "年忌候補を計算できません。規則と過去帳を確認してください。"); }
             }

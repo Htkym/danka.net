@@ -25,6 +25,8 @@ public static class MemorialCalculator
         if (inputs.Any(item => item is null || !seenRecords.Add(item.DeceasedRecordId)))
             throw DomainValidation.Exception("DECEASED_RECORD_DUPLICATE", nameof(input), "Each deceased record may occur only once.");
 
+        var enabled = rule.Items.Where(candidate => candidate.IsEnabled).OrderBy(candidate => candidate.SortOrder)
+            .ThenBy(candidate => candidate.ItemCode, StringComparer.Ordinal).ToArray();
         var candidates = new List<MemorialCandidate>();
         var unresolved = new List<UnresolvedMemorial>();
         foreach (var item in inputs)
@@ -40,7 +42,7 @@ public static class MemorialCalculator
 
             var households = Snapshot((item.Households ?? []).Where(h => h is not null).GroupBy(h => h.Id).OrderBy(group => group.Key).Select(group => group.First()));
             var calculatedYearOutOfRange = false;
-            foreach (var ruleItem in rule.Items.Where(candidate => candidate.IsEnabled).OrderBy(candidate => candidate.SortOrder).ThenBy(candidate => candidate.ItemCode, StringComparer.Ordinal))
+            foreach (var ruleItem in enabled)
             {
                 var calculatedYear = deathYear + ruleItem.YearOffset;
                 if (calculatedYear is < 1 or > 9999)

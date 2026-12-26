@@ -1,5 +1,6 @@
 using Danka.NET.Application.Memorial;
 using Danka.NET.Domain.Memorial;
+using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Records;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,18 +14,31 @@ internal sealed class SqliteMemorialRepository(DankaDbContext db) : IMemorialRep
         await db.Set<MemorialRuleSet>().AsNoTracking().OrderBy(value => value.RuleSetCode).ThenBy(value => value.Version).ToArrayAsync(cancellationToken).ConfigureAwait(false);
     public async ValueTask<IReadOnlyList<MemorialRuleItem>> ItemsAsync(Guid ruleSetId, CancellationToken cancellationToken) =>
         await db.Set<MemorialRuleItem>().Where(value => value.RuleSetId == ruleSetId).OrderBy(value => value.SortOrder).ThenBy(value => value.ItemCode).ToArrayAsync(cancellationToken).ConfigureAwait(false);
-    public async ValueTask<IReadOnlyList<MemorialInput>> ReadInputsAsync(CancellationToken cancellationToken)
+    public async ValueTask<IReadOnlyList<MemorialInput>> ReadInputsAsync(int targetYear, IReadOnlyList<MemorialRuleItem> items, CancellationToken cancellationToken)
     {
-        // One transaction supplies the entire calculation snapshot, including all associated households.
-        var records = await db.Set<DeceasedRecord>().AsNoTracking().Where(value => !value.IsDeleted).ToArrayAsync(cancellationToken).ConfigureAwait(false);
-        var names = await db.Set<DharmaNameRecord>().AsNoTracking().Where(value => value.Status == CurrentRecordStatus.Current).ToDictionaryAsync(value => value.PersonId, value => value.NameRaw, cancellationToken).ConfigureAwait(false);
+        var offsets = items.Where(item => item.IsEnabled).Select(item => item.YearOffset).ToArray();
+        var years = offsets.Select(offset => targetYear - offset).ToArray();
+        var lastSafeYear = 9999 - offsets.DefaultIfEmpty().Max();
+        var relevant = db.Set<DeceasedRecord>().AsNoTracking().Where(d => !d.IsDeleted &&
+            (d.DeathDate.GregorianYear == null || years.Contains(d.DeathDate.GregorianYear.Value) ||
+             d.DeathDate.GregorianYear > lastSafeYear || d.DeathDate.GregorianBasis != GregorianBasis.ExplicitGregorian ||
+             d.DeathDate.SourceCalendar != CalendarKind.Gregorian ||
+             (d.DeathDate.VerificationStatus == VerificationStatus.Confirmed) != (d.DeathDate.VerifiedByUserId != null) ||
+             (d.DeathDate.VerificationStatus == VerificationStatus.Confirmed) != (d.DeathDate.VerifiedAtUtc != null)));
+        var records = await relevant.Select(d => new
+        {
+            d.Id, d.SecularNameRaw, d.DeathDate,
+            DharmaName = db.Set<DharmaNameRecord>().Where(n => n.PersonId == d.PersonId && n.Status == CurrentRecordStatus.Current)
+                .Select(n => n.NameRaw).FirstOrDefault()
+        }).ToArrayAsync(cancellationToken).ConfigureAwait(false);
         var links = await (from link in db.Set<DeceasedHouseholdLink>()
                            join household in db.Set<Household>() on link.HouseholdId equals household.Id
-                           where !link.IsDeleted && !household.IsDeleted
+                           where !link.IsDeleted && !household.IsDeleted && relevant.Select(d => d.Id).Contains(link.DeceasedRecordId)
                            select new { link.DeceasedRecordId, household.Id, household.DisplayNameRaw }).ToArrayAsync(cancellationToken).ConfigureAwait(false);
         var homes = links.ToLookup(value => value.DeceasedRecordId, value => new RelatedHousehold(value.Id, value.DisplayNameRaw));
-        return records.Select(row => new MemorialInput(row.Id, row.SecularNameRaw, names.GetValueOrDefault(row.PersonId), row.DeathDate, homes[row.Id].ToArray())).ToArray();
+        return records.Select(row => new MemorialInput(row.Id, row.SecularNameRaw, row.DharmaName, row.DeathDate, homes[row.Id].ToArray())).ToArray();
     }
+
     public async ValueTask<IReadOnlyDictionary<Guid, MemorialAddress>> ReadAddressesAsync(IReadOnlyCollection<Guid> householdIds, CancellationToken cancellationToken)
     {
         var representatives = db.Set<Person>().Where(person => !person.IsDeleted &&

@@ -52,7 +52,7 @@ public sealed class MemorialService
             var row = await transaction.Memorials.FindAsync(ruleSetId, token).ConfigureAwait(false)
                 ?? throw new UseCaseException("RULE_NOT_FOUND", "指定した年忌規則が見つかりません。");
             var items = await transaction.Memorials.ItemsAsync(row.Id, token).ConfigureAwait(false);
-            var input = await transaction.Memorials.ReadInputsAsync(token).ConfigureAwait(false);
+            var input = await transaction.Memorials.ReadInputsAsync(targetYear, items, token).ConfigureAwait(false);
             try { return MemorialCalculator.Calculate(targetYear, ToSnapshot(row, items), input, transaction.ContentChangeSequence, clock.GetUtcNow()); }
             catch (DomainValidationException) { throw new UseCaseException("MEMORIAL_CALCULATION_INVALID", "年忌候補を計算できません。規則と過去帳を確認してください。"); }
         }, cancellationToken);

@@ -92,8 +92,9 @@ function Set-Credentials {
     Set-Field PasswordConfirmation $password
 }
 
-function Save-OutputFile([string]$Path) {
-    if (Test-Path -LiteralPath $Path) { throw 'This test only writes new archives.' }
+function Save-OutputFile([string]$Path,[switch]$Existing) {
+    if ($Existing -and !(Test-Path -LiteralPath $Path -PathType Leaf)) { throw 'CSV input is missing.' }
+    if (!$Existing -and (Test-Path -LiteralPath $Path)) { throw 'This test only writes new files.' }
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
         $picker = (Invoke-DankaUI list-windows --json | ConvertFrom-Json | Where-Object className -eq '#32770').hwnd
@@ -581,7 +582,7 @@ function Test-Admin {
     Wait-Enabled RosterSearch
     Invoke-Control (Find-Control '^HouseholdsGrid-[0-9a-f]{32}$')
     Wait-Control HouseholdName
-    Test-UiPage 'viewer' @('HouseholdName','NavMemorial','NavBurial') @('NewHousehold','NavAdmin','NavProtection','Save','AddFamily')
+    Test-UiPage 'viewer' @('HouseholdName','NavMemorial','NavBurial') @('OpenCsvImport','NewHousehold','NavAdmin','NavProtection','Save','AddFamily')
     if ((Get-UiControls | Where-Object automationId -eq 'HouseholdName').isEnabled) { throw 'Viewing must be read only.' }
     Invoke-Control NavMemorial
     Wait-Control DeceasedSearch
@@ -636,6 +637,7 @@ try {
     if ((Get-Field RecoveryCodeValue) -cne $recovery) { throw 'Recovery code changed before acknowledgement.' }
     Invoke-Control PrimaryButton
     Open-Demo
+    . "$PSScriptRoot/Test-Import.ps1"
     Test-Roster
     Test-Memorial
     Test-Burial

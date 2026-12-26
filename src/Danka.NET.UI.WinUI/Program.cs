@@ -62,20 +62,28 @@ internal sealed class WorkspaceRuntime : IAsyncDisposable
     public void RefreshSettings() => SettingsChanged?.Invoke();
     public static readonly Context<SessionLease> Lease = new(null!);
     public static readonly Context<bool> Visible = new(true);
-    private (Area Area, Guid Id)? destination;
+    private (Area Area, Guid Id, bool RegisterDeath)? destination;
     public bool HasTarget => destination.HasValue;
-    public Guid? TakeTarget(Area area)
+    public Guid? TakeTarget(Area area) => TakeTarget(area, out _);
+    public Guid? TakeTarget(Area area, out bool registerDeath)
     {
         var link = destination;
         destination = null;
+        registerDeath = link is { RegisterDeath: true } && area == Area.Memorial;
         return link?.Area == area ? link.Value.Id : null;
     }
     public void ClearTarget() => destination = null;
     public event Action<Area>? Navigated;
     public void Open(Area area, Guid? target = null)
     {
-        destination = target is { } id ? (area, id) : null;
+        destination = target is { } id ? (area, id, false) : null;
         Navigated?.Invoke(area);
+    }
+
+    public void OpenDeath(Guid personId)
+    {
+        destination = (Area.Memorial, personId, true);
+        Navigated?.Invoke(Area.Memorial);
     }
 
     public WorkspaceRuntime(Window window)

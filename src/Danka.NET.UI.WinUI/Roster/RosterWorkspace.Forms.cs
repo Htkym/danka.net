@@ -50,6 +50,7 @@ internal sealed partial class RosterWorkspace
         return VStack(12,
             Field("PersonName", "氏名（必須）", input.NameRaw, x => Update(i => i with { NameRaw = x }), editable),
             Field("PersonReading", "読み", input.ReadingRaw, x => Update(i => i with { ReadingRaw = Optional(x) }), editable),
+            editable && draft.Revision > 0 ? Btn("RegisterDeath", "逝去を登録…", () => Close(() => Runtime.OpenDeath(draft.Id))) : null,
             Label("所属世帯", 16, true),
             VStack(8, person.Households.Select(link => LinkForm(draft, link, editable).WithKey(link.Id.ToString())).ToArray()),
             editable ? EntityLookupPicker("PersonHousehold", "世帯を追加", LookupKindTarget.Household, AddHousehold) : null,

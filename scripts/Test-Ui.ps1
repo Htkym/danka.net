@@ -250,10 +250,13 @@ function Test-Memorial {
     Invoke-Control NewDeceased
     Wait-Control DeceasedSubject
     Select-Relation DeceasedSubject '架空山田太郎'
+    Wait-Enabled SecularName
     if ((Get-Field SecularName) -cne '架空山田太郎') { throw 'Wrong person.' }
     Set-Field DeathDate '2025年'
     Set-Field DharmaName '架空院釋明信'
-    Select-Relation DeceasedHousehold '架空山田家'
+    $inherited = Find-Control '^DeceasedFamily[0-9a-f]{32}Relation$'
+    if ((Get-Field $inherited) -cne '本人') { throw 'Household membership was not inherited.' }
+    $successor = Find-Control '^DeathSuccessor[0-9a-f]{32}$'
     Test-UiPage 'register' @('DeathDateDetails','Save') @('DeathDateDay','ChangeReason')
     Invoke-Control DeathDateDetails
     Wait-Control DeathDateYear
@@ -273,7 +276,11 @@ function Test-Memorial {
     Wait-Closed InlineName
     $relation = Find-Control '^DeceasedPerson[0-9a-f]{32}Relation$'
     Set-Field $relation '姪'
+    if ((Get-UiControls | Where-Object automationId -eq 'Save').isEnabled) { throw 'Representative replacement is required.' }
+    Wait-Enabled $successor
+    Select-Relation $successor '架空親族花子'
     Invoke-Control Save
+    Invoke-Control PrimaryButton
     Wait-Closed Save
     if ((Get-Field $relation) -cne '姪') { throw 'Inline relationship was lost.' }
     Invoke-Control MemorialSections2

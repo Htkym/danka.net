@@ -24,7 +24,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
             Pending.Confirm or Pending.Retire => Allowed(Permission.ConfirmMemorialRules),
             _ => current switch
             {
-                RegisterDraft register => !register.Details.IsDeleted && Allowed(Permission.EditLedger),
+                RegisterDraft register => !register.Details.IsDeleted && Allowed(Permission.EditLedger) && register.Ready,
                 RuleDraft rule => rule.Status == RuleSetStatus.Draft && Allowed(Permission.ConfirmMemorialRules),
                 _ => false
             }
@@ -32,9 +32,15 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
 
     protected override async Task LoadAsync(CancellationToken ct)
     {
-        var id = Runtime.TakeTarget(Area.Memorial);
+        var id = Runtime.TakeTarget(Area.Memorial, out var registerDeath);
         records = await ReadDeceasedAsync(search, trash, ct);
-        if (id.HasValue) await OpenDeceasedAsync(id.Value, ct);
+        if (id is null) return;
+        if (registerDeath)
+        {
+            StartDeceased();
+            await SelectSubjectAsync((RegisterDraft)current!, id.Value, ct);
+        }
+        else await OpenDeceasedAsync(id.Value, ct);
     }
 
     protected override Element View()
@@ -73,6 +79,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
             Pending.Restore => "復元する",
             Pending.Confirm => "規則を確定",
             Pending.Retire => "規則を廃止",
+            _ when current is RegisterDraft { Revision: 0 } => "まとめて登録",
             _ => current is RuleDraft ? "下書きを保存" : "保存"
         };
         var header = pending != Pending.Edit ? Badge(saveLabel, true)
@@ -149,6 +156,14 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
                 _ => throw new InvalidOperationException()
             };
             var confirmed = await Runtime.Interaction.ConfirmAsync("操作の確認", message, ct);
+            EnsureActive(ct);
+            if (!confirmed) throw new OperationCanceledException();
+        }
+
+        else if (draft is RegisterDraft { Revision: 0 } registration &&
+            (registration.Replacements.Count > 0 || registration.Target is not null))
+        {
+            var confirmed = await Runtime.Interaction.ConfirmAsync("逝去の登録", RegistrationSummary(registration), ct);
             EnsureActive(ct);
             if (!confirmed) throw new OperationCanceledException();
         }

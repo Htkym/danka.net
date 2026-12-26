@@ -21,6 +21,7 @@ public sealed class PersonService
         ArgumentNullException.ThrowIfNull(request);
         ValidateInput(request.Input);
         InputValidation.Text(request.Reason, "変更理由", 2048, request.ExpectedRevision != 0);
+        if (request.LivingName is { } name) DharmaNames.Validate(name);
         LedgerValidation.Relations(request.Aliases, alias => alias.Id);
         LedgerValidation.Relations(request.Households, link => link.HouseholdId);
         foreach (var alias in request.Aliases)
@@ -30,7 +31,8 @@ public sealed class PersonService
         }
         if (request.Aliases.Select(alias => (alias.Kind, AliasKey(alias))).Distinct().Count() != request.Aliases.Count) throw LedgerRelations.Invalid();
         foreach (var link in request.Households) { InputValidation.Text(link.RelationshipRaw, "続柄", 512); InputValidation.Text(link.NoteRaw, "関係の備考", 4096); }
-        return executor.ExecuteAsync(request.OperationId, "Person.Save.v1", Permission.EditLedger, request, SaveCoreAsync, cancellationToken);
+        var permission = request.LivingName is { Input: null } ? Permission.DeleteOrRestore : Permission.EditLedger;
+        return executor.ExecuteAsync(request.OperationId, "Person.Save.v1", permission, request, SaveCoreAsync, cancellationToken);
     }
 
     public ValueTask<LedgerSaveResult> SetDeletedAsync(SetPersonDeleted request, CancellationToken cancellationToken = default)
@@ -66,7 +68,12 @@ public sealed class PersonService
         var person = await transaction.People.FindPersonAsync(id, token).ConfigureAwait(false);
         if (person is null || person.IsDeleted != deleted) return null;
         var details = await DetailsAsync(transaction.People, person, token).ConfigureAwait(false);
-        return details with { Death = await transaction.People.DeathForPersonAsync(id, token).ConfigureAwait(false) };
+        var death = await transaction.People.DeathForPersonAsync(id, token).ConfigureAwait(false);
+        return details with
+        {
+            Death = death, HasDeathRecord = death is not null || await transaction.People.HasDeceasedAsync(id, Guid.Empty, token).ConfigureAwait(false),
+            DharmaNames = await DharmaNames.HistoryAsync(transaction.People, id, token).ConfigureAwait(false)
+        };
     }, cancellationToken);
 
     public ValueTask<IReadOnlyList<PersonDetails>> SearchAsync(string? search = null, Guid? householdId = null, bool deleted = false, int skip = 0, int take = 100, CancellationToken cancellationToken = default)
@@ -90,6 +97,8 @@ public sealed class PersonService
         var existing = await repository.FindPersonAsync(request.PersonId, token).ConfigureAwait(false);
         if (request.ExpectedRevision == 0 ? existing is not null : existing is null || existing.Revision != request.ExpectedRevision) throw LedgerValidation.Conflict();
         if (existing?.IsDeleted == true) throw new UseCaseException("RECORD_DELETED", "この人物は削除されています。管理者による復元が必要です。");
+        if (request.LivingName is { } change)
+            await DharmaNames.SaveLivingAsync(operation, request.PersonId, change, request.Reason, token).ConfigureAwait(false);
         var person = Store(operation, request.PersonId, request.Input, request.Reason, existing);
 
         await LedgerRelations.ApplyAsync(operation, request.Aliases, await repository.AliasesAsync(person.Id, token).ConfigureAwait(false), value => value.Id,

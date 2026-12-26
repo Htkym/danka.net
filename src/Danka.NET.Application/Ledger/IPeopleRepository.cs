@@ -18,6 +18,8 @@ public interface IPeopleRepository
     ValueTask<IReadOnlyList<DeceasedHouseholdLink>> DeceasedHouseholdsAsync(Guid deceasedId, CancellationToken token);
     ValueTask<IReadOnlyList<DeceasedPersonLink>> DeceasedPeopleAsync(Guid deceasedId, CancellationToken token);
     ValueTask<DharmaNameRecord?> CurrentDharmaNameAsync(Guid personId, CancellationToken token);
+    ValueTask<IReadOnlyList<DharmaNameRecord>> DharmaNamesAsync(Guid personId, CancellationToken token);
+    ValueTask SupersedeDharmaNameAsync(DharmaNameRecord current, CancellationToken token);
     ValueTask<bool> IsRepresentativeAsync(Guid personId, Guid householdId, CancellationToken token);
     ValueTask<bool> HasPersonDependenciesAsync(Guid personId, CancellationToken token);
     ValueTask<bool> HasDeceasedDependenciesAsync(Guid deceasedId, CancellationToken token);

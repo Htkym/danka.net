@@ -67,7 +67,9 @@ public sealed partial class DeceasedService
     public ValueTask<DeceasedDetails?> GetAsync(Guid id, CancellationToken cancellationToken = default, bool deleted = false) => executor.ReadAsync<DeceasedDetails?>(deleted ? Permission.DeleteOrRestore : Permission.Read, async (transaction, token) =>
     {
         var row = await transaction.People.FindDeceasedAsync(id, token).ConfigureAwait(false);
-        return row is null || row.IsDeleted != deleted ? null : await DetailsAsync(transaction.People, row, token).ConfigureAwait(false);
+        if (row is null || row.IsDeleted != deleted) return null;
+        var details = await DetailsAsync(transaction.People, row, token).ConfigureAwait(false);
+        return details with { DharmaNames = await DharmaNames.HistoryAsync(transaction.People, row.PersonId, token).ConfigureAwait(false) };
     }, cancellationToken);
 
     public ValueTask<IReadOnlyList<DeceasedDetails>> SearchAsync(string? search = null, Guid? householdId = null, bool deleted = false, int skip = 0, int take = 100, CancellationToken cancellationToken = default)
@@ -116,6 +118,7 @@ public sealed partial class DeceasedService
         if (await repository.HasDeceasedAsync(input.PersonId, request.DeceasedId, token).ConfigureAwait(false))
             throw new UseCaseException("DECEASED_ALREADY_EXISTS", "この人物の過去帳はすでにあります。既存の記録を編集または復元してください。");
         var before = existing is null ? null : await DetailsAsync(repository, existing, token).ConfigureAwait(false);
+        input = await DharmaNames.SaveDeceasedAsync(operation, input, existing is null, request.Reason, RequireRemoval, token).ConfigureAwait(false);
         var row = existing ?? new DeceasedRecord { Id = request.DeceasedId, PersonId = input.PersonId };
         row.SecularNameRaw = input.SecularNameRaw; row.SecularReadingRaw = input.SecularReadingRaw;
         row.SecularSearchKey = SearchText.Normalize(input.SecularNameRaw) + "\n" + SearchText.Normalize(input.SecularReadingRaw);
@@ -132,24 +135,6 @@ public sealed partial class DeceasedService
             value => new DeceasedPersonLink { Id = value.Id, DeceasedRecordId = row.Id, RelatedPersonId = value.RelatedPersonId, RelationshipRaw = value.RelationshipRaw, RoleLabelRaw = value.RoleLabelRaw, NoteRaw = value.NoteRaw },
             (link, value) => { if (link.RelatedPersonId != value.RelatedPersonId) throw LedgerRelations.Invalid(); link.RelationshipRaw = value.RelationshipRaw; link.RoleLabelRaw = value.RoleLabelRaw; link.NoteRaw = value.NoteRaw; },
             repository.Add, RequireRemoval, request.Reason, token).ConfigureAwait(false);
-        var name = await repository.CurrentDharmaNameAsync(row.PersonId, token).ConfigureAwait(false);
-        var oldName = name is null ? null : new { name.NameRaw, name.ReadingRaw };
-        if (string.IsNullOrWhiteSpace(input.DharmaNameRaw))
-        {
-            if (name is not null)
-            {
-                RequireRemoval(); InputValidation.Text(request.Reason, "法名の解除理由", 2048, true);
-                name.Status = CurrentRecordStatus.Voided;
-                operation.Audit(nameof(DharmaNameRecord), name.Id, "RemoveName", request.Reason, new { before = oldName });
-            }
-        }
-        else
-        {
-            if (name is null) { name = new DharmaNameRecord { Id = Guid.NewGuid(), PersonId = row.PersonId }; repository.Add(name); }
-            name.NameRaw = input.DharmaNameRaw; name.ReadingRaw = input.DharmaReadingRaw;
-            name.SearchKey = SearchText.Normalize(input.DharmaNameRaw) + "\n" + SearchText.Normalize(input.DharmaReadingRaw);
-            operation.Audit(nameof(DharmaNameRecord), name.Id, "SaveName", request.Reason, new { before = oldName, after = new { name.NameRaw, name.ReadingRaw } });
-        }
         operation.Audit(nameof(DeceasedRecord), row.Id, existing is null ? "Create" : "Update", request.Reason, new { before = before?.Input, after = input with { DeathDate = row.DeathDate } });
         return new(row.Id, checked(request.ExpectedRevision + 1), operation.ResultContentSequence);
     }

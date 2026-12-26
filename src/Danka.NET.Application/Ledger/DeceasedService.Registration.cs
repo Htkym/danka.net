@@ -61,9 +61,6 @@ public sealed partial class DeceasedService
             }
             if (links.Count > 200) throw LedgerRelations.Invalid();
             record = record with { Households = links.Values.ToArray() };
-            if (string.IsNullOrWhiteSpace(record.Input.DharmaNameRaw) &&
-                await repository.CurrentDharmaNameAsync(personId, token).ConfigureAwait(false) is { } current)
-                record = record with { Input = record.Input with { DharmaNameRaw = current.NameRaw, DharmaReadingRaw = current.ReadingRaw } };
         }
         if (replacements.Count != 0) throw LedgerValidation.Conflict();
         var result = await SaveCoreAsync(operation, record, token).ConfigureAwait(false);

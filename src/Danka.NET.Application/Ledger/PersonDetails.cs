@@ -8,5 +8,7 @@ public sealed record PersonDetails(Guid Id, long Revision, PersonInput Input, IR
     IReadOnlyList<HouseholdRelationInput> Households, bool IsDeleted)
 {
     public LinkedDeath? Death { get; init; }
+    public bool HasDeathRecord { get; init; }
+    public IReadOnlyList<DharmaNameVersion> DharmaNames { get; init; } = [];
     public override string ToString() => nameof(PersonDetails);
 }

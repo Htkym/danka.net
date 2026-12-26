@@ -72,7 +72,11 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
              where link.PersonId == p.Id && !link.IsDeleted && !home.IsDeleted group home by link.PersonId into homes
              select string.Join("・", homes.Select(h => h.DisplayNameRaw))).FirstOrDefault() ?? "",
             db.Set<PersonHouseholdLink>().Where(l => !l.IsDeleted && l.PersonId == p.Id && l.HouseholdId == householdId)
-                .Select(l => l.RelationshipRaw).FirstOrDefault())).ToArrayAsync(token).ConfigureAwait(false);
+                .Select(l => l.RelationshipRaw).FirstOrDefault())
+            {
+                DharmaNameRaw = db.Set<DharmaNameRecord>().Where(name => name.PersonId == p.Id && name.Status == CurrentRecordStatus.Current)
+                    .Select(name => name.NameRaw).FirstOrDefault()
+            }).ToArrayAsync(token).ConfigureAwait(false);
     }
 
     public async ValueTask<IReadOnlyList<DeceasedListRow>> ListDeceasedAsync(string key, Guid? householdId, bool deleted, int? take, CancellationToken token)
@@ -136,6 +140,16 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
     public async ValueTask<IReadOnlyList<DeceasedHouseholdLink>> DeceasedHouseholdsAsync(Guid deceasedId, CancellationToken token) => await db.Set<DeceasedHouseholdLink>().Where(value => value.DeceasedRecordId == deceasedId && !value.IsDeleted).OrderBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
     public async ValueTask<IReadOnlyList<DeceasedPersonLink>> DeceasedPeopleAsync(Guid deceasedId, CancellationToken token) => await db.Set<DeceasedPersonLink>().Where(value => value.DeceasedRecordId == deceasedId && !value.IsDeleted).OrderBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
     public async ValueTask<DharmaNameRecord?> CurrentDharmaNameAsync(Guid personId, CancellationToken token) => await db.Set<DharmaNameRecord>().SingleOrDefaultAsync(value => value.PersonId == personId && value.Status == CurrentRecordStatus.Current, token).ConfigureAwait(false);
+
+    public async ValueTask<IReadOnlyList<DharmaNameRecord>> DharmaNamesAsync(Guid personId, CancellationToken token) =>
+        await db.Set<DharmaNameRecord>().AsNoTracking().Where(value => value.PersonId == personId).ToArrayAsync(token).ConfigureAwait(false);
+
+    public async ValueTask SupersedeDharmaNameAsync(DharmaNameRecord current, CancellationToken token)
+    {
+        if (current.Status != CurrentRecordStatus.Current) throw new InvalidOperationException("Only current names may be superseded.");
+        current.Status = CurrentRecordStatus.Historical;
+        await db.SaveChangesAsync(token).ConfigureAwait(false);
+    }
     public async ValueTask<bool> IsRepresentativeAsync(Guid personId, Guid householdId, CancellationToken token) => await db.Set<Household>().AnyAsync(value => value.Id == householdId && !value.IsDeleted && value.RepresentativePersonId == personId, token).ConfigureAwait(false);
 
     public async ValueTask<bool> HasPersonDependenciesAsync(Guid personId, CancellationToken token) =>

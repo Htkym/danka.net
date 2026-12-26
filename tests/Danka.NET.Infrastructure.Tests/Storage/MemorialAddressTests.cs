@@ -33,8 +33,19 @@ public sealed class MemorialAddressTests
             Assert.Equal(new MemorialAddress(home, "架空世帯", "架空代表者", "123-4567", "架空町", "000", district.Id, "東地区", "檀家"), address);
             Assert.True(address.CanMail);
         }
-        await new DeceasedService(workspace.Transactions, workspace.Session, workspace.Clock)
-            .SaveAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, new(person, "架空故人", new HistoricalDate { RawText = "不詳" })));
+        var deathId = Guid.NewGuid();
+        await using (var legacy = workspace.Database.OpenContext())
+        {
+            legacy.Add(new DeceasedRecord
+            {
+                Id = deathId, PersonId = person, SecularNameRaw = "架空故人", SecularSearchKey = "架空故人",
+                DeathDate = new HistoricalDate { RawText = "不詳" }
+            });
+            await legacy.SaveChangesAsync();
+        }
+        var entry = await new PersonService(workspace.Transactions, workspace.Session, workspace.Clock).GetAsync(person);
+        Assert.Equal(deathId, entry!.Death!.Id);
+        Assert.Equal("不詳", entry.Death.DeathDate.RawText);
         await using var after = await workspace.Transactions.BeginAsync(default);
         var retired = Assert.Single(await after.Memorials.ReadAddressesAsync([home], default)).Value;
         Assert.False(retired.CanMail);

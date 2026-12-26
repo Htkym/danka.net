@@ -81,7 +81,7 @@ internal static class SearchIndex
                 CREATE TRIGGER {table}_search_delete AFTER DELETE ON {table} BEGIN
                     DELETE FROM SearchIndex WHERE Kind='{table}' AND EntityId=old.Id;
                 END;
-                """;
+                """.ReplaceLineEndings("\n");
             command.ExecuteNonQuery();
         }
     }

@@ -144,13 +144,16 @@ function Select-Option([string]$Id,[int]$Index) {
     Send-Keys ('alt+down home ' + ('down ' * $Index) + 'enter')
 }
 
-function Select-Relation([string]$Id,[string]$Value) {
+function Select-Relation([string]$Id,[string]$Value,[string]$HitId) {
     Invoke-DankaUI focus TextBox --root $Id | Out-Null
     Invoke-DankaUI send-keys $Value --via send-input --verbatim | Out-Null
-    Wait-Control $Value
-    $hit = Find-Control "^$Id-[0-9a-f]{32}$"
+    if (!$HitId) {
+        Wait-Control $Value
+        $HitId = Find-Control "^$Id-[0-9a-f]{32}$"
+    }
+    Wait-Control $HitId
     Send-Keys 'down enter'
-    Wait-Closed $hit
+    Wait-Closed $HitId
 }
 
 function Test-JapaneseInput {
@@ -347,6 +350,89 @@ function Test-BurialRecord($Kind,$Lookup,$Target,$DateField,$Date,$NoteField) {
     if ((Find-Control "^Actions$Kind-") -eq $actions) { throw "No correction recorded for $Kind" }
 }
 
+function Test-BurialHistory {
+    $rowPattern = '^BurialSpacesGrid-[0-9a-f-]{36}$'
+    $source = Find-Control $rowPattern
+    $split = Find-Control '^SplitInterment-'
+    $previous = Find-Control '^SucceedRight-'
+    Invoke-Control $previous
+    Wait-Enabled RightHolder
+    Select-Relation RightHolder '架空親族花子'
+    Set-Field KnownSince '2026年'
+    Set-Field ChangeReason '架空の名義承継'
+    Test-UiPage 'succession' @('RightContactNote','KnownSince','ChangeReason','Save')
+    Invoke-Control Save
+    Invoke-Control PrimaryButton
+    Wait-Closed Save
+    Wait-Enabled $split
+    if ((Find-Control '^SucceedRight-') -eq $previous) { throw 'Missing successor.' }
+    $release = Find-Control '^RelinquishRight-'
+    Invoke-Control $release
+    Wait-Enabled RelinquishedOn
+    Set-Field RelinquishedOn '2026年'
+    Set-Field ChangeReason '納骨中の返還を禁止'
+    Invoke-DankaUI wait-for Save -p IsEnabled --value False -t 3000 | Out-Null
+    Invoke-Control CancelEdit
+    Wait-Enabled $split
+    foreach ($code in 'B-02','C-03') {
+        $rows = (Get-UiControls).automationId -match $rowPattern
+        Invoke-Control BurialNewSpace
+        Wait-Closed NewBurialRight
+        Wait-Enabled BurialCode
+        Set-Field BurialCode $code
+        Select-Option BurialUsage 1
+        if ($code -eq 'C-03') { Select-Option BurialKind 2 }
+        Invoke-Control Save
+        Wait-Closed Save
+        Wait-Control NewInterment
+        $new = @((Get-UiControls).automationId -match $rowPattern | Where-Object { $_ -notin $rows })
+        if ($new.Count -ne 1) { throw "Missing new plot $code." }
+        $target = [guid]($new[0] -replace '^BurialSpacesGrid-','')
+        Invoke-Control $source
+        $action = if ($code -eq 'B-02') { $split } else { $split -replace '^SplitInterment-','Rebury-' }
+        Invoke-Control $action
+        Wait-Enabled TransferSpace
+        Select-Relation TransferSpace $code ('TransferSpace-' + $target.ToString('N'))
+        Wait-Enabled TransferSpaceClear
+        Set-Field TransferDate '2026年'
+        Set-Field ChangeReason "架空記録の移動先 $code"
+        Test-UiPage "transfer-$code" @('TransferSpaceClear','TransferDate','TransferNote','ChangeReason','Save')
+        Invoke-Control Save
+        Invoke-Control PrimaryButton
+        Wait-Closed Save
+        Wait-Enabled NewInterment
+        if ((Get-Field BurialCode) -cne $code) { throw "Wrong destination after transfer to $code." }
+        if ($code -eq 'B-02') {
+            $script:activeBurialRow = $new[0]
+            Invoke-Control NewBurialRight
+            Wait-Enabled RightHousehold
+            Select-Relation RightHousehold '架空山田家'
+            Set-Field KnownSince '2026年'
+            Invoke-Control Save
+            Wait-Closed Save
+            Wait-Enabled NewInterment
+        }
+    }
+    Invoke-Control (Find-Control '^IntermentHistory-')
+    $originalLink = $split -replace '^SplitInterment-','HistorySpace-'
+    Wait-Enabled $originalLink
+    Test-UiPage 'reburial-history' @($originalLink,'NewInterment')
+    Invoke-Control $originalLink
+    Invoke-Control $release
+    Wait-Enabled RelinquishedOn
+    Set-Field RelinquishedOn '2026年'
+    Select-Option AfterReturn 1
+    Set-Field ChangeReason '架空の区画を返還'
+    Test-UiPage 'relinquish' @('RelinquishedOn','AfterReturn','ChangeReason','Save')
+    Invoke-Control Save
+    Invoke-Control PrimaryButton
+    Wait-Closed Save
+    Invoke-DankaUI wait-for NewInterment -p IsEnabled --value False -t 12000 | Out-Null
+    if ((Get-Field BurialCode) -cne 'A-01' -or (Get-UiControls).automationId -match '^(SucceedRight|Rebury)-') {
+        throw 'The returned plot still has current records.'
+    }
+}
+
 function Get-MapNumber([string]$Id) {
     [double](Invoke-DankaUI get-value InputBox --root $Id --json | ConvertFrom-Json).text
 }
@@ -423,6 +509,7 @@ function Test-Burial {
     Invoke-Control BurialSurface0
     Wait-Enabled BurialCode
     if ((Get-Field BurialCode) -cne 'A-01') { throw 'Map selection was lost.' }
+    Test-BurialHistory
 }
 
 function Test-Admin {
@@ -474,10 +561,12 @@ function Test-Admin {
     Test-UiPage 'viewer-register' @('DeathDate','SecularName') @('NewDeceased','Save','DeceasedTrashAction','DeceasedRelated')
     Invoke-Control NavBurial
     Wait-Control BurialSurface0
-    Invoke-Control (Find-Control '^BurialSpacesGrid-[0-9a-f-]{36}$')
+    Invoke-Control $script:activeBurialRow
     Wait-Control BurialCode
     Test-UiPage 'viewer-burial' @('BurialCode','BurialSurface1') @('NewBurialRight','NewInterment','BurialNewSpace','Save')
-    if ((Get-UiControls).automationId -match '^Actions(Right|Interment)-') { throw 'Correction actions exposed to viewer.' }
+    if ((Get-UiControls).automationId -match '^(Actions(Right|Interment)|SplitInterment|Rebury|SucceedRight|RelinquishRight)-') {
+        throw 'Burial editing actions exposed to viewer.'
+    }
 }
 
 if (!$ExerciseDemo) {

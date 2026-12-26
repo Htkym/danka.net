@@ -1,4 +1,5 @@
 using Danka.NET.Domain.Records;
+using Danka.NET.Domain.Text;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -24,6 +25,9 @@ internal static class DatasetSchemaUpgrade
                     case 1:
                         Rebuild(connection, transaction, nameof(MapVerificationRecord), 2, token);
                         break;
+                    case 2:
+                        UpgradeToVersion3(connection, transaction, token);
+                        break;
                     default:
                         throw new InvalidDataException("Missing schema upgrade.");
                 }
@@ -33,6 +37,38 @@ internal static class DatasetSchemaUpgrade
             }
             finally { Execute(connection, null, "PRAGMA foreign_keys=ON"); }
         }
+    }
+
+    private static void UpgradeToVersion3(SqliteConnection connection, SqliteTransaction transaction, CancellationToken token)
+    {
+        connection.CreateFunction<string?, string>("danka_key", SearchText.Normalize);
+        try
+        {
+            foreach (var table in PortableTableCodec.Tables.Where(name => name != nameof(DatasetMetadata)))
+            {
+                var before = DatasetSchemaValidator.TableStatements(table, 2);
+                var after = DatasetSchemaValidator.TableStatements(table, 3);
+                if (before.Count == 0)
+                {
+                    foreach (var statement in after) Execute(connection, transaction, statement);
+                }
+                else if (!before.SequenceEqual(after)) Rebuild(connection, transaction, table, 3, token);
+            }
+            Execute(connection, transaction, """
+                UPDATE Household SET SearchKey=danka_key(DisplayNameRaw)||char(10)||danka_key(ReadingRaw), PhoneKey=danka_key(PhoneRaw);
+                UPDATE Person SET SearchKey=danka_key(NameRaw)||char(10)||danka_key(ReadingRaw), PhoneKey=danka_key(PhoneRaw);
+                UPDATE PersonSearchAlias SET SearchKey=danka_key(TextRaw)||char(10)||danka_key(ReadingRaw);
+                UPDATE DeceasedRecord SET SecularSearchKey=danka_key(SecularNameRaw)||char(10)||danka_key(SecularReadingRaw);
+                UPDATE DharmaNameRecord SET SearchKey=danka_key(NameRaw)||char(10)||danka_key(ReadingRaw);
+                UPDATE BurialSpace SET CodeSearchKey=danka_key(CodeRaw);
+                """);
+            using var current = new DankaDbContext(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options);
+            current.Database.UseTransaction(transaction);
+            current.AddRange(GuideTemplateSettings.CreateDefaults().Where(profile => profile.TemplateId != "visitor-guide"));
+            current.SaveChanges();
+            SearchIndex.Create(connection, transaction);
+        }
+        finally { connection.CreateFunction<string?, string>("danka_key", null); }
     }
 
     private static void Rebuild(SqliteConnection connection, SqliteTransaction transaction, string table, int version, CancellationToken token)
@@ -50,9 +86,20 @@ internal static class DatasetSchemaUpgrade
             using var reader = command.ExecuteReader();
             while (reader.Read()) columns.Add(reader.GetString(1));
         }
-        var names = string.Join(", ", columns.Select(value => $"\"{value}\""));
-        var values = string.Join(", ", columns.Select(value => table == nameof(DatasetMetadata) && value == nameof(DatasetMetadata.SchemaVersion)
-            ? version.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"\"{value}\""));
+        var fields = columns.ToDictionary(column => column, column => $"\"{column}\"");
+        if (table == nameof(DatasetMetadata))
+        {
+            fields["SchemaVersion"] = version.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (version == 3) fields["SearchNormalizationVersion"] = "2";
+        }
+        if (version == 3)
+        {
+            if (table is nameof(Household) or nameof(Person)) fields["PhoneKey"] = "''";
+            if (table == nameof(PersonSearchAlias)) fields["IdentityKey"] = "SearchKey";
+            if (table == nameof(BurialSpace)) fields["CodeSearchKey"] = "CodeKey";
+        }
+        var names = string.Join(", ", fields.Keys.Select(value => $"\"{value}\""));
+        var values = string.Join(", ", fields.Values);
         Execute(connection, transaction, $"INSERT INTO \"{temporary}\" ({names}) SELECT {values} FROM \"{table}\"");
         token.ThrowIfCancellationRequested();
         Execute(connection, transaction, $"DROP TABLE \"{table}\"");

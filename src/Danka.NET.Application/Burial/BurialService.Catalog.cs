@@ -81,7 +81,7 @@ public sealed partial class BurialService
             var before = row is null ? null : ToInput(row);
             if (row is null) { row = new BurialSpace { Id = input.SpaceId }; repository.Add(row); } else repository.Update(row);
             row.BurialSiteId = data.BurialSiteId; row.NumberingScopeNodeId = data.NumberingScopeNodeId;
-            row.CodeRaw = data.CodeRaw; row.CodeKey = SearchText.Normalize(data.CodeRaw); row.Kind = data.Kind; row.UsageStatus = data.UsageStatus;
+            row.CodeRaw = data.CodeRaw; row.CodeKey = SearchText.Identity(data.CodeRaw); row.Kind = data.Kind; row.UsageStatus = data.UsageStatus;
             if (before?.CheckStatus != data.CheckStatus || before?.CheckReasonRaw != data.CheckReasonRaw || before?.CodeRaw != data.CodeRaw)
             {
                 row.CheckedByUserId = data.CheckStatus == VerificationStatus.Confirmed ? operation.ActorId : null;

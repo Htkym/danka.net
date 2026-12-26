@@ -39,7 +39,7 @@ public sealed class SqliteWorkspaceTransactionFactory(EncryptedDatasetDatabase d
                 actor = row.Actor;
             }
             else metadata = await db.Set<DatasetMetadata>().SingleAsync(token).ConfigureAwait(false);
-            if (metadata.DatasetId != database.DatasetId || metadata.SchemaVersion != database.SchemaVersion || metadata.SearchNormalizationVersion != 1)
+            if (metadata.DatasetId != database.DatasetId || metadata.SchemaVersion != database.SchemaVersion || metadata.SearchNormalizationVersion != (database.SchemaVersion < 3 ? 1 : 2))
                 throw new UseCaseException("DATASET_INVALID", "保存データの識別または形式を確認できません。");
             return new(db, transaction, metadata, reader, actor, () => database.Return(connection, owner), release);
         }

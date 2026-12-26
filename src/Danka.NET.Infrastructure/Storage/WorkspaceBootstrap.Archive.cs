@@ -35,13 +35,13 @@ public sealed partial class WorkspaceBootstrap
                     if (portable)
                     {
                         await using var db = DankaDbContext.ForVersion(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection!).Options, manifest.DatabaseSchemaVersion, clock);
-                        await db.Database.EnsureCreatedAsync(cancellation).ConfigureAwait(false);
+                        db.CreateSchema();
                         transaction = connection!.BeginTransaction();
                         using var defer = connection.CreateCommand();
                         defer.Transaction = transaction;
                         defer.CommandText = "PRAGMA defer_foreign_keys=ON";
                         defer.ExecuteNonQuery();
-                        foreach (var table in PortableTableCodec.Tables) remaining.Add("data/" + table.ToLowerInvariant() + ".jsonl");
+                        foreach (var table in PortableTableCodec.TablesFor(manifest.DatabaseSchemaVersion)) remaining.Add("data/" + table.ToLowerInvariant() + ".jsonl");
                         remaining.UnionWith(["csv/households.csv", "csv/deceased-records.csv", "csv/burial-spaces.csv", "schema/portable-v1.json", "readme.txt"]);
                     }
                     return;
@@ -49,7 +49,7 @@ public sealed partial class WorkspaceBootstrap
                 if (!remaining.Remove(name)) throw new InvalidDataException("Unexpected or duplicate dataset entry.");
                 if (portable && name.StartsWith("data/", StringComparison.Ordinal))
                 {
-                    await PortableTableCodec.ImportTableAsync(connection!, name, content, cancellation).ConfigureAwait(false);
+                    await PortableTableCodec.ImportTableAsync(connection!, name, content, cancellation, manifest.DatabaseSchemaVersion).ConfigureAwait(false);
                     return;
                 }
                 if (portable && (name.StartsWith("csv/", StringComparison.Ordinal) || name == "readme.txt" || name == "schema/portable-v1.json"))
@@ -105,12 +105,13 @@ public sealed partial class WorkspaceBootstrap
 
     private static void ValidateArchiveManifest(ArchiveDatasetManifest manifest, ArchiveHeader header)
     {
+        var tables = PortableTableCodec.TablesFor(manifest.DatabaseSchemaVersion);
         if (manifest.FormatVersion != 1 || manifest.Kind != header.Kind || manifest.ArchiveId != header.ArchiveId || manifest.DatasetId != header.DatasetId ||
             manifest.DatabaseSchemaVersion is < 1 or > DatasetMetadata.CurrentSchemaVersion || manifest.MapSchemaVersion != "1" || manifest.DatabaseProfile != EncryptedSqlite.CryptoProfile ||
             manifest.CompletenessStatus != "Complete" || manifest.CreatedAtUtc.Offset != TimeSpan.Zero || manifest.SnapshotContentSequence < 0 || manifest.SnapshotAuditSequence < 0 ||
             manifest.Entities is null || manifest.Files is null || manifest.RetainedRevisions is null || manifest.TemplateVersions is null || manifest.OmittedSecrets is null ||
-            manifest.Entities.Count != PortableTableCodec.Tables.Count || manifest.Entities.Select(row => row.Table).Distinct(StringComparer.Ordinal).Count() != PortableTableCodec.Tables.Count ||
-            manifest.Entities.Any(row => !PortableTableCodec.Tables.Contains(row.Table) || row.Rows < 0 || row.DeletedRows < 0 || row.DeletedRows > row.Rows || row.States is null || row.States.Values.Any(count => count < 0)))
+            manifest.Entities.Count != tables.Count || manifest.Entities.Select(row => row.Table).Distinct(StringComparer.Ordinal).Count() != tables.Count ||
+            manifest.Entities.Any(row => !tables.Contains(row.Table) || row.Rows < 0 || row.DeletedRows < 0 || row.DeletedRows > row.Rows || row.States is null || row.States.Values.Any(count => count < 0)))
             throw new InvalidDataException("Unsupported dataset manifest.");
         var paths = new HashSet<string>(StringComparer.Ordinal);
         var assetIds = new HashSet<Guid>();

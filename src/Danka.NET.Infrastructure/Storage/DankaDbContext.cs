@@ -1,4 +1,5 @@
 using Danka.NET.Domain.Records;
+using Danka.NET.Domain.Text;
 using Microsoft.EntityFrameworkCore;
 
 namespace Danka.NET.Infrastructure.Storage;
@@ -11,11 +12,18 @@ public class DankaDbContext(DbContextOptions<DankaDbContext> options, TimeProvid
         version switch
         {
             1 => new Version1DatasetContext(options),
+            2 => new Version2DatasetContext(options),
             DatasetMetadata.CurrentSchemaVersion => new DankaDbContext(options, clock),
             _ => throw new ArgumentOutOfRangeException(nameof(version))
         };
 
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
+
+    internal void CreateSchema()
+    {
+        if (Database.EnsureCreated() && ModelVersion >= 3)
+            SearchIndex.Create((Microsoft.Data.Sqlite.SqliteConnection)Database.GetDbConnection(), null);
+    }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -62,6 +70,16 @@ public class DankaDbContext(DbContextOptions<DankaDbContext> options, TimeProvid
         var now = clock.GetUtcNow();
         foreach (var parent in parents.Values)
         {
+            if (ModelVersion >= 3 && parent.State is EntityState.Added or EntityState.Modified)
+            {
+                switch (parent.Entity)
+                {
+                    case Household home: home.PhoneKey = SearchText.Normalize(home.PhoneRaw); break;
+                    case Person person: person.PhoneKey = SearchText.Normalize(person.PhoneRaw); break;
+                    case BurialSpace space: space.CodeSearchKey = SearchText.Normalize(space.CodeRaw); break;
+                    case PersonSearchAlias alias: alias.IdentityKey = SearchText.Identity(alias.TextRaw) + "\n" + SearchText.Identity(alias.ReadingRaw); break;
+                }
+            }
             if (parent.State == EntityState.Added)
             {
                 parent.Entity.Revision = 1;
@@ -88,10 +106,10 @@ public class DankaDbContext(DbContextOptions<DankaDbContext> options, TimeProvid
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        LedgerSchema.Configure(modelBuilder);
-        BurialSchema.Configure(modelBuilder);
+        LedgerSchema.Configure(modelBuilder, ModelVersion);
+        BurialSchema.Configure(modelBuilder, ModelVersion);
         MapSchema.Configure(modelBuilder, ModelVersion);
         SystemSchema.Configure(modelBuilder, ModelVersion);
-        DatasetSchema.ConfigureCommon(modelBuilder);
+        DatasetSchema.ConfigureCommon(modelBuilder, ModelVersion);
     }
 }

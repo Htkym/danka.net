@@ -5,7 +5,7 @@ namespace Danka.NET.Infrastructure.Storage;
 
 internal static class BurialSchema
 {
-    internal static void Configure(ModelBuilder model)
+    internal static void Configure(ModelBuilder model, int version)
     {
         var sites = DatasetSchema.Row<BurialSite>(model);
         DatasetSchema.Check(sites, "Name", "length(trim(NameRaw)) > 0");
@@ -17,6 +17,8 @@ internal static class BurialSchema
         DatasetSchema.Check(locations, "Root", "(Kind = 'Root' AND ParentId IS NULL) OR (Kind <> 'Root' AND ParentId IS NOT NULL AND ParentId <> Id)");
         DatasetSchema.Check(locations, "Name", "length(trim(NameRaw)) > 0");
         var spaces = DatasetSchema.Row<BurialSpace>(model);
+        if (version < 3) spaces.Ignore(value => value.CodeSearchKey);
+        else spaces.HasIndex(value => new { value.IsDeleted, value.CodeKey });
         spaces.HasOne<BurialSite>().WithMany().HasForeignKey(value => value.BurialSiteId);
         spaces.HasOne<LocationNode>().WithMany().HasForeignKey(value => value.NumberingScopeNodeId);
         spaces.HasOne<AppUser>().WithMany().HasForeignKey(value => value.CheckedByUserId);

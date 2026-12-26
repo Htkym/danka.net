@@ -94,7 +94,7 @@ public sealed partial class WorkspaceBootstrap
         await using var db = database.OpenContext();
         if ((await db.Set<DatasetMetadata>().SingleAsync(token).ConfigureAwait(false)).DatasetId != journal.NewPointer.DatasetId) throw InvalidWorkspace();
         var connection = (SqliteConnection)db.Database.GetDbConnection();
-        await PortableTableCodec.ValidateLogicalRowsAsync(connection, token).ConfigureAwait(false);
+        await PortableTableCodec.ValidateLogicalRowsAsync(connection, token, database.SchemaVersion).ConfigureAwait(false);
         await ValidateArchiveRelationsAsync(connection, token).ConfigureAwait(false);
         var store = new EncryptedAssetStore(Path.Combine(generation, "assets"), keys);
         foreach (var asset in await db.Set<AssetDescriptor>().AsNoTracking().ToArrayAsync(token).ConfigureAwait(false))

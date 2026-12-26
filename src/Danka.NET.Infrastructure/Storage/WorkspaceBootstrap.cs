@@ -55,18 +55,18 @@ public sealed partial class WorkspaceBootstrap(PasswordCredentials passwords, Ti
             using (var connection = EncryptedSqlite.Open(databasePath, keys.DatabaseKey, create: true))
             await using (var db = new DankaDbContext(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options, clock))
             {
-                await db.Database.EnsureCreatedAsync(cancellationToken).ConfigureAwait(false);
+                db.CreateSchema();
                 await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
                 db.AddRange(administrator,
                     new DatasetMetadata { DatasetId = keys.DatasetId, TempleNameRaw = setup.TempleNameRaw, IsDemo = setup.IsDemo, ContentChangeSequence = 1 },
                     new ProtectionSettings { Id = Guid.NewGuid(), RecoveryKeyId = keys.KeyId },
-                    new GuideTemplateSettings { Id = Guid.NewGuid() },
                     new AuditEvent
                     {
                         Id = Guid.NewGuid(), OperationId = Guid.NewGuid(), ActorKind = ActorKind.User, ActorUserId = administrator.Id,
                         OccurredAtUtc = clock.GetUtcNow(), EntityType = nameof(DatasetMetadata), EntityId = keys.DatasetId, Action = "CreateWorkspace",
                         BeforeAfterJson = JsonSerializer.Serialize(new { formatVersion = 1, setup.IsDemo, administratorId = administrator.Id })
                     });
+                db.AddRange(GuideTemplateSettings.CreateDefaults());
                 await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
@@ -151,7 +151,7 @@ public sealed partial class WorkspaceBootstrap(PasswordCredentials passwords, Ti
             if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) throw InvalidWorkspace();
         if (!await db.Set<AppUser>().AnyAsync(user => user.Role == UserRole.Administrator && user.Status == UserStatus.Active, cancellationToken).ConfigureAwait(false) ||
             await db.Set<ProtectionSettings>().CountAsync(value => value.RecoveryKeyId == expectedKeyId, cancellationToken).ConfigureAwait(false) != 1 ||
-            await db.Set<GuideTemplateSettings>().CountAsync(cancellationToken).ConfigureAwait(false) != 1)
+            await db.Set<GuideTemplateSettings>().CountAsync(cancellationToken).ConfigureAwait(false) != (database.SchemaVersion < 3 ? 1 : GuideTemplateSettings.Profiles.Count))
             throw InvalidWorkspace();
     }
 

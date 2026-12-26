@@ -9,6 +9,7 @@ public sealed class Person : SoftDeletableEntity
     public string SearchKey { get; set; } = "";
     public string? PostalCodeRaw { get; set; }
     public string? AddressRaw { get; set; }
+    public string PhoneKey { get; set; } = "";
     public string? PhoneRaw { get; set; }
     public HistoricalDate? BirthDate { get; set; }
     public string? NoteRaw { get; set; }

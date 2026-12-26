@@ -5,9 +5,11 @@ namespace Danka.NET.Infrastructure.Storage;
 
 internal static class LedgerSchema
 {
-    internal static void Configure(ModelBuilder model)
+    internal static void Configure(ModelBuilder model, int version)
     {
         var households = DatasetSchema.Row<Household>(model);
+        if (version < 3) households.Ignore(value => value.PhoneKey);
+        else households.HasIndex(value => value.PhoneKey);
         households.HasIndex(value => value.SearchKey);
         households.HasIndex(value => new { value.DistrictId, value.CategoryId });
         households.HasOne<BasicLookup>().WithMany().HasForeignKey(value => value.DistrictId);
@@ -16,6 +18,8 @@ internal static class LedgerSchema
         DatasetSchema.Check(households, "Name", "length(trim(DisplayNameRaw)) > 0");
 
         var people = DatasetSchema.Row<Person>(model);
+        if (version < 3) people.Ignore(value => value.PhoneKey);
+        else people.HasIndex(value => value.PhoneKey);
         people.HasIndex(value => value.SearchKey);
         DatasetSchema.Check(people, "Name", "length(trim(NameRaw)) > 0");
         DatasetSchema.Date(people, value => value.BirthDate, "BirthDate");
@@ -23,7 +27,12 @@ internal static class LedgerSchema
         var aliases = DatasetSchema.Row<PersonSearchAlias>(model);
         aliases.HasOne<Person>().WithMany().HasForeignKey(value => value.PersonId);
         aliases.HasIndex(value => value.SearchKey);
-        aliases.HasIndex(value => new { value.PersonId, value.Kind, value.SearchKey }).IsUnique().HasFilter("IsDeleted = 0");
+        if (version < 3)
+        {
+            aliases.Ignore(value => value.IdentityKey);
+            aliases.HasIndex(value => new { value.PersonId, value.Kind, value.SearchKey }).IsUnique().HasFilter("IsDeleted = 0");
+        }
+        else aliases.HasIndex(value => new { value.PersonId, value.Kind, value.IdentityKey }).IsUnique().HasFilter("IsDeleted = 0");
         DatasetSchema.Check(aliases, "Name", "length(trim(TextRaw)) > 0");
 
         var peopleHouseholds = DatasetSchema.Row<PersonHouseholdLink>(model);

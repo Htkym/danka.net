@@ -9,5 +9,6 @@ public sealed class MaintenanceRun : Entity
     public DateTimeOffset? FinishedAtUtc { get; set; }
     public MaintenanceStatus Status { get; set; }
     public string? OutputReference { get; set; }
+    public string? VerificationJson { get; set; }
     public string? ErrorCode { get; set; }
 }

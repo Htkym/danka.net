@@ -28,7 +28,7 @@ public sealed class WorkspaceUpgradeTests : IDisposable
         Directory.CreateDirectory(Path.Combine(generation, "assets"));
         using var connection = EncryptedSqlite.Open(Path.Combine(generation, "dataset.db"), keys.DatabaseKey, create: true);
         using var db = new Version1DatasetContext(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options);
-        db.Database.EnsureCreated();
+        db.CreateSchema();
         var admin = new AppUser { Id = Guid.NewGuid(), LoginName = "admin", NormalizedLoginName = "ADMIN", DisplayNameRaw = "架空管理者", Role = UserRole.Administrator };
         admin.CredentialHash = passwords.Hash(admin, Password);
         var site = new BurialSite { Id = Guid.NewGuid(), NameRaw = "架空墓地" };
@@ -39,7 +39,7 @@ public sealed class WorkspaceUpgradeTests : IDisposable
         var shape = new MapShape { MapRevisionId = draftId, ShapeId = shapeId, BurialSpaceId = space.Id, Width = 10, Height = 10 };
         db.AddRange(admin, site, node, space, map, draft, shape,
             new Person { Id = Guid.NewGuid(), NameRaw = "髙﨑辻\U000E0100", BirthDate = new HistoricalDate { RawText = "旧暦某月" } },
-            new DatasetMetadata { DatasetId = keys.DatasetId, SchemaVersion = 1, TempleNameRaw = "架空寺院", ContentChangeSequence = 1 },
+            new DatasetMetadata { DatasetId = keys.DatasetId, SchemaVersion = 1, SearchNormalizationVersion = 1, TempleNameRaw = "架空寺院", ContentChangeSequence = 1 },
             new ProtectionSettings { Id = Guid.NewGuid(), RecoveryKeyId = keys.KeyId }, new GuideTemplateSettings { Id = Guid.NewGuid() });
         db.SaveChanges();
         var verification = new MapVerificationRecord { Id = Guid.NewGuid(), MapDocumentId = map.Id, SourceRevisionId = draftId, ShapeId = shapeId, BurialSpaceId = space.Id, ContentDigest = new('A', 64), Result = VerificationStatus.Confirmed, CheckedByUserId = admin.Id, CheckedAtUtc = DateTimeOffset.UtcNow };
@@ -54,7 +54,7 @@ public sealed class WorkspaceUpgradeTests : IDisposable
     public async Task UpgradePreservesOriginalsAndHistoryWhileAllowingDraftShapeRemoval()
     {
         var bootstrap = new WorkspaceBootstrap(passwords);
-        Assert.Contains("SchemaVersion = 2", DatasetSchemaValidator.TableStatements(nameof(DatasetMetadata))[0]);
+        Assert.Contains("SchemaVersion = 3", DatasetSchemaValidator.TableStatements(nameof(DatasetMetadata))[0]);
         Assert.Equal("WORKSPACE_UPGRADE_REQUIRED", (await Assert.ThrowsAsync<UseCaseException>(() => bootstrap.OpenAsync(root).AsTask())).Code);
         using var original = new EncryptedDatasetDatabase(Path.Combine(generation, "dataset.db"), keys, null, 1).OpenContext();
         var person = original.Set<Person>().AsNoTracking().Single();
@@ -65,7 +65,11 @@ public sealed class WorkspaceUpgradeTests : IDisposable
             Assert.NotEqual(pointer.GenerationId, upgraded.GenerationId);
             using var db = upgraded.Database.OpenContext();
             var copied = db.Set<Person>().Single();
-            Assert.Equal(JsonSerializer.Serialize(person), JsonSerializer.Serialize(copied));
+            Assert.Equal(person.NameRaw, copied.NameRaw);
+            Assert.Equal(person.Revision, copied.Revision);
+            Assert.Equal(person.Id, copied.Id);
+            Assert.Equal(person.BirthDate!.RawText, copied.BirthDate!.RawText);
+            Assert.Equal("高崎辻\U000E0100\n", copied.SearchKey);
             Assert.Equal(JsonSerializer.Serialize(evidence), JsonSerializer.Serialize(db.Set<MapVerificationRecord>().Single()));
             Assert.Equal(DatasetMetadata.CurrentSchemaVersion, db.Set<DatasetMetadata>().Single().SchemaVersion);
             var oldReader = new EncryptedDatasetDatabase(Path.Combine(root, "generations", upgraded.GenerationId.ToString("N"), "dataset.db"), keys, null, 1);

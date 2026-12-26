@@ -23,7 +23,7 @@ internal static class DatasetSchemaValidator
     }
 
     internal static IReadOnlyList<string> TableStatements(string tableName, int version = DatasetMetadata.CurrentSchemaVersion) => Expected(version).Select(row => row.Split('\0'))
-        .Where(row => row[2] == tableName).OrderByDescending(row => row[0] == "table").Select(row => row[3]).ToArray();
+        .Where(row => row[2] == tableName && row[0] != "trigger" && row[1] != "IX_DeathCalendar").OrderByDescending(row => row[0] == "table").Select(row => row[3]).ToArray();
 
     private static string[] CreateExpected(int version)
     {
@@ -32,7 +32,7 @@ internal static class DatasetSchemaValidator
         connection.Open();
         var options = new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options;
         using DankaDbContext db = DankaDbContext.ForVersion(options, version);
-        db.Database.EnsureCreated();
+        db.CreateSchema();
         return ReadSchema(connection);
     }
 

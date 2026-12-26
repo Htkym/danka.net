@@ -204,7 +204,7 @@ public sealed class PortableTableCodecTests : IDisposable
         var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
         using var db = Context(connection);
-        await db.Database.EnsureCreatedAsync();
+        db.CreateSchema();
         return connection;
     }
 

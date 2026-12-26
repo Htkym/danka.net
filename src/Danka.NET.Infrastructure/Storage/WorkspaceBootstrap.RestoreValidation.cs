@@ -18,8 +18,8 @@ public sealed partial class WorkspaceBootstrap
         if (header.Kind == ArchiveKind.Backup && protection.RecoveryKeyId != header.KeyId) throw InvalidWorkspace();
         await ValidateDatabaseAsync(database, protection.RecoveryKeyId, token).ConfigureAwait(false);
         var connection = (SqliteConnection)db.Database.GetDbConnection();
-        await PortableTableCodec.ValidateLogicalRowsAsync(connection, token).ConfigureAwait(false);
-        var inventory = await PortableTableCodec.InspectAsync(connection, token).ConfigureAwait(false);
+        await PortableTableCodec.ValidateLogicalRowsAsync(connection, token, database.SchemaVersion).ConfigureAwait(false);
+        var inventory = await PortableTableCodec.InspectAsync(connection, token, database.SchemaVersion).ConfigureAwait(false);
         foreach (var table in inventory)
         {
             var expected = manifest.Entities.Single(row => row.Table == table.Table);

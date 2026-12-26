@@ -31,7 +31,7 @@ internal sealed partial class SqliteBurialRepository
                 db.Set<DeceasedHouseholdLink>().Any(link => !link.IsDeleted && link.DeceasedRecordId == record.Id && households.Contains(link.HouseholdId)) ||
                 db.Set<DeceasedPersonLink>().Any(link => !link.IsDeleted && link.DeceasedRecordId == record.Id && people.Contains(link.RelatedPersonId))))
                 .Select(record => record.Id);
-            spaces = spaces.Where(space => space.CodeKey.Contains(key) ||
+            spaces = spaces.Where(space => space.CodeSearchKey.Contains(key) ||
                 db.Set<BurialRight>().Any(right => right.BurialSpaceId == space.Id && right.Status == CurrentRecordStatus.Current &&
                     ((right.HolderPersonId != null && people.Contains(right.HolderPersonId.Value)) ||
                      (right.ContactPersonId != null && people.Contains(right.ContactPersonId.Value)) ||

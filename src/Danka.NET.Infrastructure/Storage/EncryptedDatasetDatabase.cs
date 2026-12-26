@@ -79,7 +79,7 @@ public sealed class EncryptedDatasetDatabase
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT DatasetId, SchemaVersion, SearchNormalizationVersion FROM DatasetMetadata WHERE Singleton = 1";
             using (var reader = command.ExecuteReader())
-                if (!reader.Read() || !Guid.TryParse(reader.GetString(0), out var id) || id != keys.DatasetId || reader.GetInt32(1) != SchemaVersion || reader.GetInt32(2) != 1 || reader.Read())
+                if (!reader.Read() || !Guid.TryParse(reader.GetString(0), out var id) || id != keys.DatasetId || reader.GetInt32(1) != SchemaVersion || reader.GetInt32(2) != (SchemaVersion < 3 ? 1 : 2) || reader.Read())
                     throw new UseCaseException("DATASET_INVALID", "保存データの識別または形式を確認できません。元のデータは変更していません。");
             return DankaDbContext.ForVersion(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection, contextOwnsConnection: true).Options, SchemaVersion, clock);
         }

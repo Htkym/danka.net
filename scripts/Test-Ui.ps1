@@ -69,12 +69,13 @@ function Start-Demo {
     if ($LASTEXITCODE -or !$instance.ProcessId) { throw "The packaged application did not start ($LASTEXITCODE) $($instance | ConvertTo-Json -Compress)" }
     $script:AppPid = $instance.ProcessId
     $script:owned = Get-Process -Id $AppPid
-    Wait-Control HubCreate
+    Invoke-DankaUI wait-for HubCreate -t 60000 | Out-Null
 }
 
 function Close-Demo {
     if ($owned -and !$owned.HasExited) {
-        if (!$owned.CloseMainWindow() -or !$owned.WaitForExit(12000)) { throw 'The demo did not close.' }
+        if (!$owned.CloseMainWindow()) { throw "Cannot request window close for the demo (PID $AppPid)." }
+        if (!$owned.WaitForExit(12000)) { throw "The demo did not close within 12 seconds (PID $AppPid)." }
     }
 }
 
@@ -593,6 +594,7 @@ function Test-Admin {
     Wait-Control BurialSurface0
     Invoke-Control $script:activeBurialRow
     Wait-Control BurialCode
+    Wait-Enabled BurialSurface1
     Test-UiPage 'viewer-burial' @('BurialCode','BurialSurface1') @('NewBurialRight','NewInterment','BurialNewSpace','Save')
     if ((Get-UiControls).automationId -match '^(Actions(Right|Interment)|SplitInterment|Rebury|SucceedRight|RelinquishRight)-') {
         throw 'Burial editing actions exposed to viewer.'

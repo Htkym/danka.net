@@ -2,6 +2,7 @@ using Danka.NET.Application.Ledger;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Reactor.Animation;
+using Microsoft.UI.Reactor.Hosting;
 using Windows.System;
 
 namespace Danka.NET.UI.WinUI;
@@ -14,6 +15,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
     private PendingOperation operation = null!;
     private Action changed = null!;
     private Action? detailChanged;
+    private Func<Element>? detailContent;
     private double width;
     private double? draggedWidth;
     private double MaxPaneWidth => Math.Max(440, width / 2);
@@ -22,7 +24,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
     private bool reducedMotion, visible;
     protected string? ContrastScheme { get; private set; }
     protected bool Narrow => width < 1024;
-    private bool showingPane, awaitingDecision;
+    private bool awaitingDecision;
     private (double X, double Width)? resizing;
     private bool dragged;
     private Guid inlineId;
@@ -55,11 +57,11 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
         guard = UseProtectedQuery();
         operation = UseIdempotentMutation();
         UseUnsavedGuard();
-        showingPane = false;
+        detailContent = null;
         var view = View().Margin(16);
         var working = Busy && !awaitingDecision;
         var content = Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()],
-            showingPane ? null : Feedback(), view.Grid(row: 1),
+            detailContent is null ? Feedback() : null, view.Grid(row: 1),
             working ? ProgressIndeterminate().Grid(rowSpan: 2).VAlign(VerticalAlignment.Top) : null);
         return SplitView(content: content).IsEnabled(!working) with { IsPaneOpen = false };
     }
@@ -183,45 +185,55 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
         ? Label(Error).AutomationId("WorkspaceError").Foreground(Theme.SystemCritical).Margin(12, 8)
         : Status.Length != 0 ? Badge(Status).AutomationId("WorkspaceStatus").Margin(12, 8) : null;
 
-    private sealed class DetailProps(WorkspaceComponent owner, Func<Element> content)
-    {
-        public WorkspaceComponent Owner => owner;
-        public Element Render() => content();
-    }
-
-    private sealed class DetailPane : Component<DetailProps>
+    private sealed class DetailPane(WorkspaceComponent workspace) : Component
     {
         public override Element Render()
         {
             var (_, update) = UseReducer(0);
             UseEffect(() =>
             {
-                var owner = Props.Owner;
                 void Refresh() => update(n => n + 1);
-                owner.detailChanged = Refresh;
-                return () => { if (owner.detailChanged == Refresh) owner.detailChanged = null; };
+                workspace.detailChanged = Refresh;
+                return () => { if (workspace.detailChanged == Refresh) workspace.detailChanged = null; };
             });
-            return Props.Render();
+            if (workspace.SessionToken.IsCancellationRequested || workspace.detailContent is not { } build) return Border(null);
+            return build().Provide(WorkspaceRuntime.Lease, workspace.owner)
+                .Provide(WorkspaceRuntime.Context, workspace.Runtime)
+                .Provide(WorkspaceRuntime.Visible, workspace.visible)
+                .Provide(TablePreferences, workspace.Runtime.Preferences);
         }
+    }
+
+    private ReactorHostControl CreateDetailHost()
+    {
+        var host = new ReactorHostControl
+        {
+            ComponentFactory = () => new DetailPane(this),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Stretch
+        };
+        host.Reconciler.Pool.Enabled = true;
+        return host;
     }
 
     protected Element Split(Element main, Func<Element>? detail)
     {
-        showingPane = detail is not null;
-        var pane = detail is null ? null : Component<DetailPane, DetailProps>(new(this, detail));
+        detailContent = detail;
+        var pane = detail is null ? null : XamlHost(CreateDetailHost, _ => detailChanged?.Invoke(), nameof(DetailPane))
+            .OnUnmount(element => ((ReactorHostControl)element).Dispose());
         return SplitView(pane, main).PaneBackground(Theme.SolidBackground)
             .Set(view => view.PanePlacement = Microsoft.UI.Xaml.Controls.SplitViewPanePlacement.Right)
             .OnMount(element => ((Microsoft.UI.Xaml.Controls.SplitView)element).PaneClosing += KeepPaneOpen)
             .OnUnmount(element => ((Microsoft.UI.Xaml.Controls.SplitView)element).PaneClosing -= KeepPaneOpen) with
         {
-            IsPaneOpen = showingPane,
+            IsPaneOpen = detail is not null,
             DisplayMode = Narrow ? Microsoft.UI.Xaml.Controls.SplitViewDisplayMode.Overlay : Microsoft.UI.Xaml.Controls.SplitViewDisplayMode.Inline,
             OpenPaneLength = Math.Min(PaneWidth, Math.Max(240, width - 88))
         };
     }
 
     private void KeepPaneOpen(Microsoft.UI.Xaml.Controls.SplitView sender, Microsoft.UI.Xaml.Controls.SplitViewPaneClosingEventArgs args) =>
-        args.Cancel = showingPane && Active;
+        args.Cancel = detailContent is not null && Active;
 
     protected Element Detail(string title, Element body, Action close, string saveLabel = "保存",
         string? reason = null, Action<string>? setReason = null, Element? header = null, Element? footer = null)

@@ -1,0 +1,142 @@
+function Test-MapEditing {
+    if (!$ExerciseDemo -or !$owned -or $owned.Id -ne $script:AppPid -or $owned.HasExited -or $workspace -ne (Join-Path $run 'demo')) {
+        throw 'Use Test-Ui.ps1 -ExerciseDemo with its own demo process and workspace.'
+    }
+
+    function Set-MapTestNumber([string]$Id, [int]$Value) {
+        Wait-Enabled $Id
+        Invoke-DankaUI scroll-into-view $Id | Out-Null
+        Invoke-DankaUI focus InputBox --root $Id | Out-Null
+        Invoke-DankaUI set-value InputBox $Value --root $Id | Out-Null
+        Send-Keys 'enter'
+        Invoke-DankaUI wait-for InputBox --root $Id -p Value --value $Value -t 5000 | Out-Null
+    }
+
+    function Wait-MapTestCount([string]$Id, [int]$Count) {
+        $label = if ($Id -eq 'MapUnlinked') { "◇ 未紐付け $Count" } else { "⚠ 未確認 $Count" }
+        Invoke-DankaUI wait-for $Id -p Name --value $label -t 30000 | Out-Null
+    }
+
+    function Select-MapTestRange {
+        Invoke-Control MapFit
+        Invoke-Control MapRangeSelect
+        Wait-Closed MapRangeSelect
+        $tree = Invoke-DankaUI inspect -d 64 --json | ConvertFrom-Json -Depth 128
+        $canvas = @(Get-UiElements $tree.windows.elements | Where-Object automationId -eq 'BurialMapWin2DCanvas')
+        if ($canvas.Count -ne 1 -or $canvas[0].width -lt 150 -or $canvas[0].height -lt 150) { throw 'Missing map drawing surface.' }
+        $bounds = $canvas[0]
+        $left = $bounds.x ?? $bounds.left
+        $top = $bounds.y ?? $bounds.top
+        if ($null -eq $left -or $null -eq $top) { throw 'Map bounds unavailable.' }
+        $points = foreach ($fraction in 0.36,0.64) {
+            $x = [int]($left + $bounds.width * $fraction)
+            $y = [int]($top + $bounds.height * $fraction)
+            "$x,$y"
+        }
+        Invoke-DankaUI drag $points[0] $points[1] | Out-Null
+        Wait-Enabled MapAlignLeft
+        Test-UiPage 'map-range' @('MapAlignLeft','MapAlignRight','MapAlignTop','MapAlignBottom','MapAlignHorizontalSpacing','MapAlignVerticalSpacing')
+        Invoke-Control MapAlignLeft
+        Invoke-Control MapUndo
+    }
+
+    Wait-Enabled BurialCode
+    if ((Get-Field BurialCode) -cne 'A-01') { throw 'Run map editing after Test-Burial.' }
+    Invoke-Control ClosePane
+    Wait-Closed BurialCode
+    $previous = (Get-UiControls | Where-Object {
+        $_.automationId -match '^BurialSpacesGrid-[0-9a-f-]{36}$' -and $_.name -eq 'A-01　選択中'
+    } | Select-Object -First 1).automationId
+    if (!$previous) { throw 'Expected the selected A-01 row.' }
+    if ('BurialNewSite' -notin (Get-UiControls).automationId) { Invoke-Control BurialTreeToggle }
+    Invoke-Control BurialNewSite
+    Wait-Enabled BurialSiteName
+    Set-Field BurialSiteName '試験用格子墓地'
+    Invoke-Control Save
+    Wait-Closed BurialSiteName
+    Invoke-Control BurialNewSeries
+    Wait-Enabled BurialSeriesPrefix
+    Set-Field BurialSeriesPrefix '東-B-'
+    Set-Field BurialSeriesDigits '３'
+    Set-Field BurialSeriesCount '３００'
+    Invoke-DankaUI invoke BurialSeriesConfirmed --action toggle-on | Out-Null
+    Wait-Enabled BurialSeriesEvidence
+    Invoke-DankaUI wait-for Save -p IsEnabled --value False -t 3000 | Out-Null
+    Set-Field BurialSeriesEvidence '架空台帳で全区画の所在を確認'
+    Select-Option BurialSeriesRestriction 0
+    Test-UiPage 'map-series' @('BurialSeriesScope','BurialSeriesKind','BurialSeriesFirst','BurialSeriesEvidence','Save')
+    Invoke-Control Save
+    Invoke-Control PrimaryButton
+    Invoke-DankaUI wait-for BurialSeriesCount --gone -t 30000 | Out-Null
+    Invoke-Control BurialSurface1
+    Invoke-Control MapNewDocument
+    Wait-Enabled MapName
+    Set-Field MapName '架空格子図'
+    Invoke-Control MapLayoutOpen
+    Wait-Enabled MapGridPlace
+    if ((Get-Field MapGridPrefix) -cne '東-B-' -or (Get-Field MapGridDigits) -ne '3') { throw 'The registered series was lost.' }
+    Set-Field MapGridRows '１５'
+    Set-Field MapGridColumns '２０'
+    Set-Field MapGridGap '８'
+    Invoke-Control MapGridPlace
+    Wait-MapTestCount MapNeedsReview 300
+    Wait-MapTestCount MapUnlinked 0
+    Wait-Enabled MapDuplicateSelection
+    Invoke-DankaUI focus BurialMapWin2DCanvas | Out-Null
+    Send-Keys 'ctrl+d'
+    Wait-MapTestCount MapUnlinked 300
+    Invoke-DankaUI focus BurialMapWin2DCanvas | Out-Null
+    Send-Keys 'delete'
+    Wait-MapTestCount MapUnlinked 0
+    Wait-MapTestCount MapNeedsReview 300
+    Select-MapTestRange
+
+    $first = Find-Control '^MapShape_[0-9a-f]{32}$'
+    Invoke-Control $first
+    Set-MapTestNumber MapRotation 12
+    Invoke-Control MapPolygonL
+    Set-MapTestNumber MapVertexX 20
+    Invoke-Control MapVertexAdd
+    Invoke-Control MapVertexRemove
+    Test-UiPage 'map-vertices' @('MapRotation','MapVertex','MapVertexX','MapVertexY','MapRectangle')
+    Invoke-Control MapSections4
+    Invoke-Control MapLayoutTools1
+    Invoke-Control MapFacilityPlace
+    Wait-Closed MapFacilityPlace
+    Invoke-DankaUI click BurialMapWin2DCanvas | Out-Null
+    Set-MapTestNumber MapFacilityX 320
+    Set-MapTestNumber MapFacilityY 410
+    Invoke-Control MapSave
+    Wait-Enabled MapPublish
+    if ((Get-MapNumber MapFacilityX) -ne 320 -or (Get-MapNumber MapFacilityY) -ne 410) { throw 'Facility placement did not survive saving.' }
+    Test-UiPage 'map-facilities' @('MapFacilitySelection','MapFacilityX','MapFacilityY','MapFacilityDelete')
+    Invoke-Control MapSections0
+    Invoke-Control MapVertexToggle
+    if ((Get-MapNumber MapRotation) -ne 12 -or (Get-MapNumber MapVertexX) -ne 20) { throw 'Contour did not survive saving.' }
+    Invoke-Control MapSelectAll
+    Wait-Enabled MapBatchVerify
+    Test-UiPage 'map-grid' @('MapBatchVerify','MapBatchFlag','MapAlignLeft','MapDuplicateSelection','MapDeleteSelection')
+    Invoke-Control MapBatchVerify
+    Wait-Enabled ChangeReason
+    Set-Field ChangeReason '架空の300区画すべてを現地と照合'
+    Invoke-Control Save
+    Invoke-Control PrimaryButton
+    Wait-MapTestCount MapNeedsReview 0
+    Wait-MapTestCount MapUnlinked 0
+    Invoke-Control MapPublish
+    Wait-Enabled ChangeReason
+    Set-Field ChangeReason '全区画の照合後に公開'
+    Invoke-Control Save
+    Invoke-Control PrimaryButton
+    Wait-Enabled MapCopyDraft
+    Invoke-Control MapSections3
+    Invoke-Control MapGuideArea1
+    Wait-Enabled MapPreviewGuide
+    Test-UiPage 'map-grid-guide' @('MapGuideArea0','MapGuideArea1','MapPreviewGuide') @('MapAddShape','MapSave')
+    Invoke-Control BurialSurface0
+    Wait-Enabled BurialCode
+    Select-Option BurialSite 0
+    Wait-Closed BurialCode
+    Invoke-Control $previous
+    Invoke-DankaUI wait-for BurialCode -p Value --value 'A-01' -t 12000 | Out-Null
+}

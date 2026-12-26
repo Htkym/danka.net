@@ -1,3 +1,4 @@
+using CsCheck;
 using Danka.NET.UI.WinUI;
 
 namespace Danka.NET.Tests;
@@ -67,6 +68,34 @@ public sealed class LocalAppPreferencesTests
             Assert.Equal("区画", reopened.Table("sites").Sort);
         }
         finally { folder.Delete(true); }
+    }
+
+    [Fact]
+    public void LastValidWidthWinsPerColumnWhenEitherWindowWritesAfterLoginRevocation()
+    {
+        var update = Gen.Select(Gen.Bool, Gen.Bool, Gen.Int[0, 2600]);
+        update.Array[1, 12].Sample(updates =>
+        {
+            var folder = Directory.CreateTempSubdirectory("danka-columns-");
+            try
+            {
+                var path = Path.Combine(folder.FullName, "preferences.json");
+                var first = new LocalAppPreferences(path);
+                Assert.True(first.TrySetSkipSignIn(true));
+                var second = new LocalAppPreferences(path);
+                Assert.True(first.TrySetSkipSignIn(false));
+                foreach (var (window, name, width) in updates)
+                    (window ? first : second).RememberColumn("ledger", name ? "氏名" : "電話", width);
+
+                var reopened = new LocalAppPreferences(path);
+                Assert.False(reopened.SkipSignIn);
+                double Expected(bool name) => updates.Where(u => u.Item2 == name && u.Item3 is >= 64 and <= 2048)
+                    .Select(u => u.Item3).LastOrDefault(144);
+                Assert.Equal(Expected(true), reopened.Table("ledger").Width("氏名", 144));
+                Assert.Equal(Expected(false), reopened.Table("ledger").Width("電話", 144));
+            }
+            finally { folder.Delete(true); }
+        }, iter: 32);
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Numerics;
+using CsCheck;
 using Danka.NET.Domain.Maps;
 using Danka.NET.UI.WinUI;
 
@@ -40,6 +41,36 @@ public sealed class MapGeometryTests
         Assert.Equal([back, front, peer], index.InView(camera, new(140), null).ToArray());
         Assert.Equal([back, other, front, peer], index.InView(camera, new(140), other.ShapeId).ToArray());
         Assert.Equal([other], index.InView(camera with { Pan = new(-480, -420) }, new(10), null).ToArray());
+    }
+
+    [Fact]
+    public void SpatialIndexPreservesEveryVisibleOrDraggedShapeInPaintOrderAcrossCameraChanges()
+    {
+        var box = Gen.Select(Gen.Int[0, 960], Gen.Int[0, 960], Gen.Int[1, 64], Gen.Int[1, 64], Gen.Int[0, 8]);
+        var view = Gen.Select(Gen.Int[-2048, 64], Gen.Int[-2048, 64], Gen.Int[-1, 2], Gen.Int[1, 800], Gen.Int[1, 800]);
+        Gen.Select(box.Array[1, 80], view.Array[2, 6]).Sample((boxes, views) =>
+        {
+            var shapes = boxes.Select((item, i) =>
+            {
+                var (x, y, w, h, z) = item;
+                return new MapShapeDraft(new Guid(i + 1, 0, 0, new byte[8]), new(x, y, w, h), null, null, z);
+            }).ToArray();
+            var index = new MapShapeIndex(shapes, 1024, 1024);
+            foreach (var (x, y, scale, width, height) in views)
+            {
+                var zoom = MathF.Pow(2, scale);
+                var drag = shapes[^1].ShapeId;
+                bool Visible(MapShapeDraft shape)
+                {
+                    var b = shape.Bounds;
+                    return shape.ShapeId == drag || b.X * zoom + x <= width && (b.X + b.Width) * zoom + x >= 0
+                        && b.Y * zoom + y <= height && (b.Y + b.Height) * zoom + y >= 0;
+                }
+
+                var visible = index.InView(new(zoom, new(x, y)), new(width, height), drag).ToArray();
+                Assert.Equal(shapes.Where(Visible).OrderBy(s => s.ZIndex), visible.Where(Visible));
+            }
+        }, iter: 250);
     }
 
     [Fact]

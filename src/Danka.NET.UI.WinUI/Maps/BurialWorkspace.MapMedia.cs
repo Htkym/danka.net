@@ -130,7 +130,7 @@ internal sealed partial class BurialWorkspace
             MapEditable ? Toolbar(
                 Btn("MapImportInternal", "内部用を取り込む", () => Run(ct => ImportMapImageAsync(false, ct))),
                 Btn("MapImportVisitor", "来訪者用を取り込む", () => Run(ct => ImportMapImageAsync(true, ct)))) : null,
-            MapEditable ? Label("PNG / JPEG、64 MiB 以下。来訪者用に個人情報を含めないでください。", 12) : null,
+            MapEditable ? Label("PNG / JPEG / PDF、64 MiB 以下。来訪者用に個人情報を含めないでください。", 12) : null,
             layer is { } image ? VStack(8,
                 Label(visitor ? "来訪者用の配置" : "内部用の配置", 16, true),
                 MapNumber("MapScale", "倍率", image.Scale, scale => EditPlacement(current => current with { Scale = scale })),

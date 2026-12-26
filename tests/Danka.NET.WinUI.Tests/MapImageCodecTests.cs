@@ -1,6 +1,7 @@
 using Danka.NET.Application.Common;
 using Danka.NET.UI.WinUI;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using PdfSharp.Drawing;
 using Windows.Foundation;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
@@ -11,6 +12,41 @@ namespace Danka.NET.WinUI.Tests;
 [DoNotParallelize]
 public sealed class MapImageCodecTests
 {
+    [TestMethod]
+    public async Task SelectedPdfPageBecomesOnlyPixelsAtPrintResolution()
+    {
+        using var memory = new MemoryStream();
+        using (var source = new PdfSharp.Pdf.PdfDocument())
+        {
+            source.Info.Author = "PRIVATE_FIXTURE_AUTHOR";
+            source.AddPage();
+            var page = source.AddPage();
+            page.Width = XUnit.FromPoint(288);
+            page.Height = XUnit.FromPoint(432);
+            using (var graphics = XGraphics.FromPdfPage(page)) graphics.DrawRectangle(XBrushes.Red, 20, 20, 50, 50);
+            source.Save(memory, false);
+        }
+        memory.Position = 0;
+        using var stream = memory.AsRandomAccessStream();
+        var pdf = await MapPdfPage.OpenAsync(stream, default);
+        Assert.AreEqual(2u, pdf.PageCount);
+        var preview = await MapPdfPage.RenderAsync(pdf, 2, true, default);
+        var codec = new MapImageCodec();
+        Assert.IsTrue((await codec.DecodeAsync(preview, default)).Height is >= 895 and <= 900);
+        var png = await MapPdfPage.RenderAsync(pdf, 2, false, default);
+        var decoded = await codec.DecodeAsync(png, default);
+        Assert.AreEqual("image/png", decoded.OriginalMediaType);
+        Assert.IsTrue(decoded.Width is >= 1195 and <= 1200);
+        Assert.IsTrue(decoded.Height is >= 1795 and <= 1800);
+        Assert.AreEqual(-1, png.AsSpan().IndexOf("PRIVATE_FIXTURE_AUTHOR"u8));
+        try { await MapPdfPage.RenderAsync(pdf, 3, false, default); Assert.Fail("Unexpected page accepted."); }
+        catch (UseCaseException error) { Assert.AreEqual("MAP_PDF_INVALID", error.Code); }
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        try { await MapPdfPage.RenderAsync(pdf, 2, false, cancelled.Token); Assert.Fail("Cancelled page converted."); }
+        catch (OperationCanceledException) { }
+    }
+
     [TestMethod]
     public async Task NativePngAndJpegConversionRemovesHiddenPixelsMetadataAndAppliesOrientation()
     {

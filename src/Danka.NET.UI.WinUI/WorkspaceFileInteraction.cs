@@ -13,7 +13,7 @@ using Windows.Storage.Streams;
 
 namespace Danka.NET.UI.WinUI;
 
-public sealed class WorkspaceFileInteraction(Func<IntPtr> getWindowHandle, WorkspaceInteraction interaction)
+public sealed partial class WorkspaceFileInteraction(Func<IntPtr> getWindowHandle, WorkspaceInteraction interaction)
 {
     public async ValueTask OfferOutputActionsAsync(string path, CancellationToken cancellationToken)
     {
@@ -168,10 +168,13 @@ public sealed class WorkspaceFileInteraction(Func<IntPtr> getWindowHandle, Works
         cancellationToken.ThrowIfCancellationRequested();
         var picker = new FileOpenPicker(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(getWindowHandle()));
         picker.FileTypeFilter.Add(".png"); picker.FileTypeFilter.Add(".jpg"); picker.FileTypeFilter.Add(".jpeg");
+        picker.FileTypeFilter.Add(".pdf");
         var selected = await picker.PickSingleFileAsync().AsTask(cancellationToken);
         if (selected is null) return null;
         await using var stream = new FileStream(selected.Path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        if (stream.Length is 0 or > MapImageService.MaxFileBytes) throw new UseCaseException("MAP_IMAGE_INVALID", "64MiB以下のPNGまたはJPEGを選択してください。");
+        if (stream.Length is 0 or > MapImageService.MaxFileBytes) throw new UseCaseException("MAP_IMAGE_INVALID", "64MiB以下のPNG、JPEG、PDFを選択してください。");
+        if (Path.GetExtension(selected.Path).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+            return await PickMapPageAsync(stream, Path.GetFileNameWithoutExtension(selected.Path), cancellationToken);
         var bytes = new byte[(int)stream.Length];
         try
         {

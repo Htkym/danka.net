@@ -4,7 +4,7 @@ using Microsoft.UI.Xaml;
 
 namespace Danka.NET.UI.WinUI;
 
-internal sealed class AuthenticatedShell : Component<SessionLease>
+internal sealed partial class AuthenticatedShell : Component<SessionLease>
 {
     private WorkspaceRuntime runtime = null!;
     private string temple = "";
@@ -65,10 +65,15 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
         };
         var user = DropDownButton(Props.User.DisplayName, ContentFlyout(VStack(8,
                 Label(DisplayText.Of(Props.User.Role), 16, true),
+                Btn("ChangeOwnPassword", "自分のパスワードを変更", () => _ = ChangePasswordAsync()).SubtleButton(),
                 Guide(),
                 admin ? Check("SkipSignIn", "ログインを省略する", runtime.Preferences.SkipSignIn, ToggleSkip) : null,
                 admin ? Label("共用PCでは使用禁止。次回から管理者として自動ログインします。", 12).MaxWidth(256) : null)))
                 .AutomationId("Account").AutomationName("利用者とログイン設定").WithKey($"Account-{preferenceFailures}");
+        var backup = Badge(label, warning);
+        var backupStatus = admin && warning
+            ? (Element)Button(backup, () => _ = SwitchAsync(Area.Protection)).SubtleButton().AutomationName($"{label}　保全を開く")
+            : backup;
         var title = TitleBar(temple.Length == 0 ? "Danka.NET" : $"Danka.NET　{temple}").AutoRefreshDragRegions()
             .Content(HStack(8, width >= 1200 ? Badge(runtime.Lifecycle.IsDemo ? "試用台帳" : "保存先").ToolTip(path).AutomationName(path) : null,
                 width >= 1530 ? TextBlock(path).MaxWidth(172).TextTrimming(TextTrimming.CharacterEllipsis)
@@ -76,16 +81,16 @@ internal sealed class AuthenticatedShell : Component<SessionLease>
                 EntityLookupPicker("GlobalSearch", "台帳を横断検索", LookupKindTarget.All,
                     hit => _ = SwitchAsync(hit.Target, hit.Id)).Provide(WorkspaceRuntime.Lease, Props)
                     .Width(Math.Clamp(width - 838, 160, 384)),
-                Badge(label, warning).AutomationId("BackupStatus").ToolTip(status.LastSuccessfulAtUtc is { } at
+                backupStatus.AutomationId("BackupStatus").ToolTip(status.LastSuccessfulAtUtc is { } at
                     ? $"最終成功　{at.ToLocalTime():yyyy/MM/dd HH:mm}" : "バックアップ成功の記録がありません")))
             .RightHeader(HStack(8, user, Btn("Lock", "ロック", () => _ = LockAsync()).SubtleButton()));
-        return Grid([GridSize.Px(wide ? 220 : 88), GridSize.Star()], [GridSize.Auto, GridSize.Star()],
-            title.Grid(columnSpan: 2), navigation.Grid(row: 1),
+        return Grid([GridSize.Px(wide ? 220 : 88), GridSize.Star()], [GridSize.Auto, GridSize.Auto, GridSize.Star()],
+            title.Grid(columnSpan: 2), LockWarning().Grid(row: 1, columnSpan: 2), navigation.Grid(row: 2),
             Border(Grid([GridSize.Star()], [GridSize.Star()], mounted.Select(item =>
                 Border(Workspace(item.Key).Provide(WorkspaceRuntime.Visible, item.Key == area))
                     .IsVisible(item.Key == area).WithKey($"{item.Key}-{item.Value}")).ToArray())
                 .Provide(WorkspaceRuntime.Lease, Props)).Background(Theme.LayerFill).CornerRadius(8)
-                .Grid(row: 1, column: 1));
+                .Grid(row: 2, column: 1));
 
         Element Destination(Area target, string name, string shortName, string glyph)
         {

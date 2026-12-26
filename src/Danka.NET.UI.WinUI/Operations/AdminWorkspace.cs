@@ -172,7 +172,7 @@ internal sealed class AdminWorkspace : WorkspaceComponent
                 ("表示名", 200, user => user.DisplayName),
                 ("利用者名", 180, user => user.LoginName),
                 ("役割", 124, user => DisplayText.Of(user.Role)),
-                ("状態", 112, user => Enabled(user.Status == UserStatus.Active))));
+                ("状態", 128, user => user.LockoutUntilUtc > DateTimeOffset.UtcNow ? "ロックアウト中" : Enabled(user.Status == UserStatus.Active))));
     }
 
     private Element UserForm(Account account)
@@ -185,6 +185,9 @@ internal sealed class AdminWorkspace : WorkspaceComponent
             if (Active() && draft is Account current) Edit(new Account(update(current.User)));
         }
         return VStack(12,
+            user.LockoutUntilUtc is { } until && until > DateTimeOffset.UtcNow ?
+                Toolbar(Badge($"{until.ToLocalTime():HH:mm} までロックアウト", true),
+                    Btn("UnlockAppUser", "ロック解除…", () => Run(ct => UnlockAsync(user, ct)), !Dirty)) : null,
             Field("AppUserLogin", "利用者名", user.LoginName, value => Change(current => current with { LoginName = value })),
             Field("AppUserDisplayName", "表示名", user.DisplayName, value => Change(current => current with { DisplayName = value })),
             Choice("AppUserRole", "役割", Enum.GetValues<UserRole>(), user.Role, role => DisplayText.Of(role),
@@ -196,6 +199,18 @@ internal sealed class AdminWorkspace : WorkspaceComponent
             pending?.HasPassword == true ? Badge("保存結果を確認するには同じパスワードを再入力してください。", true) : null,
             self ? Label("利用者名・役割・ログイン許可・パスワードを変更すると、保存後に再ログインが必要です。", 12) : null)
             .WithKey($"account-{user.Id}");
+    }
+
+    private async Task UnlockAsync(AppUserDetails user, CancellationToken ct)
+    {
+        if (Dirty || !await Runtime.Interaction.ConfirmAsync("ロックアウトを解除しますか。",
+            $"{user.DisplayName}（{user.LoginName}）がパスワードを再入力できるようになります。", ct)) return;
+        EnsureActive(ct);
+        if (draft is not Account active || active.User != user || Dirty) return;
+        var command = new UnlockAppUser(Operation(user), user.Id, user.Revision, "管理者による手動解除");
+        await Send(Permission.ManageUsers, (bus, token) => bus.SendAsync(command, token), ct);
+        await OpenAsync(Page.Users, ct);
+        Status = "ロックアウトを解除しました。";
     }
 
     private Element DirectoryGrid()

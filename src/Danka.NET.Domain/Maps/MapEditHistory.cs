@@ -2,7 +2,7 @@ using Danka.NET.Domain.Common;
 
 namespace Danka.NET.Domain.Maps;
 
-public sealed class MapEditHistory
+public sealed partial class MapEditHistory
 {
     private const int HistoryLimit = 100;
     private readonly double canvasWidth;

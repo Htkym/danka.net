@@ -6,6 +6,7 @@ public interface IBurialRepository
     ValueTask<BurialSite?> FindSiteAsync(Guid id, CancellationToken token);
     ValueTask<LocationNode?> FindLocationAsync(Guid id, CancellationToken token);
     ValueTask<BurialSpace?> FindSpaceAsync(Guid id, CancellationToken token);
+    ValueTask<bool> HasSpaceCodesAsync(Guid scopeId, string[] keys, CancellationToken token);
     ValueTask<BurialRight?> FindRightAsync(Guid id, CancellationToken token);
     ValueTask<IntermentRecord?> FindIntermentAsync(Guid id, CancellationToken token);
     ValueTask<IReadOnlyList<BurialSite>> SitesAsync(CancellationToken token);

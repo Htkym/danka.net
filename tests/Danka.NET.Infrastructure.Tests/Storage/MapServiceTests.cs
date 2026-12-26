@@ -2,6 +2,7 @@ using Danka.NET.Application.Burial;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Maps;
 using Danka.NET.Application.Storage;
+using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Maps;
 using Danka.NET.Domain.Records;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,50 @@ public sealed class MapServiceTests : IDisposable
 {
     private readonly WorkspaceFixture fixture = new();
     private MapService Service => new(fixture.Transactions, fixture.Session, new UnusedAssetStore(), fixture.Clock);
+
+    [Fact]
+    public async Task ThreeHundredPlotsLinkByScopedCodeAndVerifyInOneRevision()
+    {
+        await fixture.SignInAsync();
+        var burial = new BurialService(fixture.Transactions, fixture.Session, fixture.Clock);
+        var site = Guid.NewGuid();
+        await burial.SaveSiteAsync(new(Guid.NewGuid(), site, 0, new("架空墓地", BurialSiteKind.Cemetery)));
+        var scope = Assert.Single(await burial.LocationsAsync(site)).Id;
+        var series = new BurialSeries("東-A-", 1, 3, 300);
+        var request = new RegisterBurialSpaces(Guid.NewGuid(), Guid.NewGuid(), site, scope, BurialSpaceKind.GravePlot, series,
+            "全区画の所在を台帳と現地で確認", RestrictionStatus.None);
+        var result = await burial.RegisterSpacesAsync(request);
+        Assert.Equal(result, await burial.RegisterSpacesAsync(request));
+        var duplicate = request with { OperationId = Guid.NewGuid(), FirstSpaceId = Guid.NewGuid(), Series = new("東-Ａ-", 300, 3, 50) };
+        Assert.Equal("SPACE_CODE_EXISTS", (await Assert.ThrowsAsync<UseCaseException>(() => burial.RegisterSpacesAsync(duplicate).AsTask())).Code);
+        var spaces = await burial.ListAsync(site, scope);
+        Assert.Equal(300, spaces.Count);
+        Assert.All(spaces, value => Assert.Equal(UsageStatus.Unknown, value.Input.UsageStatus));
+        var ids = series.Resolve(spaces.Reverse().ToList(), site, scope);
+        Assert.Equal(request.FirstSpaceId, ids[0]);
+        Assert.Equal("東-A-300", spaces.Single(value => value.Id == ids[^1]).Input.CodeRaw);
+        var history = new MapEditHistory(1600, 1200, []);
+        history.AddGrid(15, 20, 4, ids);
+        var revision = Guid.NewGuid();
+        var saved = await Service.SaveDraftAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, revision, 0, site, "東区画", new(1600, 1200, history.Current)));
+        var shapes = history.Current.Select(shape => shape.ShapeId).ToArray();
+        var check = new VerifyMapShapes(Guid.NewGuid(), revision, saved.Revision, shapes, VerificationStatus.Confirmed, "全区画と地図を現地照合した");
+        var missing = check with { OperationId = Guid.NewGuid(), ShapeIds = [shapes[0], Guid.NewGuid()] };
+        await Assert.ThrowsAsync<UseCaseException>(() => Service.VerifyShapesAsync(missing).AsTask());
+        var verified = await Service.VerifyShapesAsync(check);
+        Assert.Equal(verified, await Service.VerifyShapesAsync(check));
+        Assert.Equal(saved.Revision + 1, verified.Revision);
+        Assert.Empty(await Service.DiagnosticsAsync(revision));
+        await Service.PublishAsync(new(Guid.NewGuid(), revision, verified.Revision, ""));
+        var published = (await Service.RevisionAsync(revision))!;
+        Assert.Equal(ids, published.Content.Shapes.Select(shape => shape.BurialSpaceId!.Value));
+        Assert.All(published.Content.Shapes, shape => Assert.NotNull(shape.VerificationRecordId));
+        using var db = fixture.Database.OpenContext();
+        Assert.Equal(300, db.Set<MapVerificationRecord>().Count());
+        var next = request with { OperationId = Guid.NewGuid(), FirstSpaceId = Guid.NewGuid(), Series = new("東-B-", 1, 2, 1), LocationEvidence = null };
+        await burial.RegisterSpacesAsync(next);
+        Assert.Equal(VerificationStatus.Unverified, Assert.Single(await burial.ListAsync(site, scope, "東-B-01")).Input.CheckStatus);
+    }
 
     [Fact]
     public async Task MapRevisionsPreserveFacilitiesAndInvalidateEvidenceForChangedContoursOnly()

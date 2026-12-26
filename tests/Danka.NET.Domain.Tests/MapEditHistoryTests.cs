@@ -5,6 +5,52 @@ namespace Danka.NET.Domain.Tests;
 
 public sealed class MapEditHistoryTests
 {
+    [Fact]
+    public void GridIsOneUndoStepAndRefusesInconsistentLinksOrSpacing()
+    {
+        var history = new MapEditHistory(100, 80, []);
+        var ids = Enumerable.Range(0, 6).Select(_ => Guid.NewGuid()).ToArray();
+        Assert.Throws<DomainValidationException>(() => history.AddGrid(2, 3, 25, ids));
+        Assert.Throws<DomainValidationException>(() => history.AddGrid(2, 3, 5, ids[..5]));
+        history.AddGrid(2, 3, 5, ids);
+        Assert.Equal(6, history.Current.Count);
+        Assert.Equal(ids[3], history.Current[3].BurialSpaceId);
+        Assert.Equal(new MapRectangle(5, 42.5, 80d / 3, 32.5), history.Current[3].Bounds);
+        Assert.True(history.Undo());
+        Assert.Empty(history.Current);
+        Assert.False(history.CanUndo);
+    }
+
+    [Fact]
+    public void AlignmentUsesVisibleExtentsAndOnlyInvalidatesMovedShapes()
+    {
+        var shapes = new[]
+        {
+            new MapShapeDraft(Guid.NewGuid(), new(10, 10, 10, 20), null, Guid.NewGuid(), 0, 90),
+            new MapShapeDraft(Guid.NewGuid(), new(40, 40, 10, 10), null, Guid.NewGuid(), 1),
+            new MapShapeDraft(Guid.NewGuid(), new(80, 75, 15, 15), null, Guid.NewGuid(), 2)
+        };
+        var history = new MapEditHistory(100, 100, shapes);
+        var ids = shapes.Select(shape => shape.ShapeId).ToHashSet();
+        foreach (var direction in Enum.GetValues<MapAlignment>())
+        {
+            history.Align(ids, direction);
+            var bounds = history.Current.Select(shape => shape.VisualBounds()).ToArray();
+            switch (direction)
+            {
+                case MapAlignment.Left: Assert.All(bounds, box => Assert.Equal(5, box.X, 8)); break;
+                case MapAlignment.Top: Assert.All(bounds, box => Assert.Equal(15, box.Y, 8)); break;
+                case MapAlignment.Right: Assert.All(bounds, box => Assert.Equal(95, box.X + box.Width, 8)); break;
+                case MapAlignment.Bottom: Assert.All(bounds, box => Assert.Equal(90, box.Y + box.Height, 8)); break;
+                case MapAlignment.HorizontalSpacing: Assert.Equal(47.5, bounds[1].X, 8); break;
+                case MapAlignment.VerticalSpacing: Assert.Equal(45, bounds[1].Y, 8); break;
+            }
+            Assert.Null(history.Current[1].VerificationRecordId);
+            Assert.Contains(history.Current, item => item.VerificationRecordId is not null);
+            Assert.True(history.Undo());
+        }
+    }
+
     [Fact, Trait("Acceptance", "T-MAP-09")]
     public void Replacing_a_shape_id_cannot_transfer_its_verification()
     {

@@ -15,7 +15,19 @@ public sealed partial class MapService
         ArgumentNullException.ThrowIfNull(request);
         if (request.RevisionId == Guid.Empty || request.ShapeId == Guid.Empty || request.ExpectedRevision < 1 || request.Result is not (VerificationStatus.Confirmed or VerificationStatus.NeedsReview)) throw Invalid();
         InputValidation.Text(request.Reason, "照合理由", 4096, required: true);
-        return executor.ExecuteAsync(request.OperationId, "MapShape.Verify.v1", Permission.EditDraftMap, request, VerifyCoreAsync, cancellationToken);
+        return executor.ExecuteAsync(request.OperationId, "MapShape.Verify.v1", Permission.EditDraftMap, request,
+            (operation, input, token) => VerifyCoreAsync(operation, new(input.OperationId, input.RevisionId, input.ExpectedRevision,
+                [input.ShapeId], input.Result, input.Reason), token), cancellationToken);
+    }
+
+    public ValueTask<MapSaveResult> VerifyShapesAsync(VerifyMapShapes request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.RevisionId == Guid.Empty || request.ExpectedRevision < 1 || request.ShapeIds is not { Count: >= 1 and <= 1000 } ||
+            request.Result is not (VerificationStatus.Confirmed or VerificationStatus.NeedsReview)) throw Invalid();
+        InputValidation.Text(request.Reason, "照合理由", 4096, required: true);
+        return executor.ExecuteAsync(request.OperationId, "MapShapes.Verify.v1", Permission.EditDraftMap,
+            request with { ShapeIds = request.ShapeIds.ToArray() }, VerifyCoreAsync, cancellationToken);
     }
 
     public ValueTask<MapSaveResult> PublishAsync(PublishMap request, CancellationToken cancellationToken = default)
@@ -50,29 +62,38 @@ public sealed partial class MapService
         return executor.ExecuteAsync(request.OperationId, "MapVisitorBackground.Revoke.v1", Permission.ApproveVisitorBackground, request, RevokeCoreAsync, cancellationToken);
     }
 
-    private static async ValueTask<MapSaveResult> VerifyCoreAsync(WorkspaceOperation operation, VerifyMapShape request, CancellationToken token)
+    private static async ValueTask<MapSaveResult> VerifyCoreAsync(WorkspaceOperation operation, VerifyMapShapes request, CancellationToken token)
     {
         var repository = operation.Transaction.Maps;
         var revision = await repository.FindRevisionAsync(request.RevisionId, token).ConfigureAwait(false);
         CheckRevision(request.RevisionId, request.ExpectedRevision, revision);
         if (revision!.Status != MapRevisionStatus.Draft) throw new UseCaseException("MAP_REVISION_IMMUTABLE", "公開済みまたは過去の地図版は照合できません。");
         var document = await repository.FindDocumentAsync(revision.MapDocumentId, token).ConfigureAwait(false) ?? throw Invalid();
-        var shape = (await repository.ShapesAsync(revision.Id, token).ConfigureAwait(false)).SingleOrDefault(value => value.ShapeId == request.ShapeId);
-        if (shape?.BurialSpaceId is not { } spaceId) throw new UseCaseException("MAP_SHAPE_UNLINKED", "紐付け済みの図形だけを照合できます。");
-        var space = await operation.Transaction.Burials.FindSpaceAsync(spaceId, token).ConfigureAwait(false);
-        if (space is null || space.IsDeleted || space.BurialSiteId != document.BurialSiteId) throw new UseCaseException("MAP_SPACE_INVALID", "紐付け先の区画を確認してください。");
+        var selected = request.ShapeIds.ToHashSet();
+        if (selected.Count != request.ShapeIds.Count || selected.Contains(Guid.Empty)) throw Invalid();
+        var shapes = await repository.ShapesAsync(revision.Id, token).ConfigureAwait(false);
+        var content = ToContent(revision, shapes);
+        var checks = await repository.SiteChecksAsync(document.BurialSiteId, token).ConfigureAwait(false);
         var internalAsset = await ResolveAssetAsync(repository, revision.InternalBackgroundAssetId is { } id ? new(id, revision.InternalBackgroundScale, revision.InternalBackgroundOffsetX, revision.InternalBackgroundOffsetY) : null, AssetKind.InternalMapImage, null, token).ConfigureAwait(false);
-        var content = ToContent(revision, await repository.ShapesAsync(revision.Id, token).ConfigureAwait(false));
-        var evidence = new MapVerificationRecord
+        for (var index = 0; index < shapes.Count; index++)
         {
-            Id = Guid.NewGuid(), MapDocumentId = document.Id, SourceRevisionId = revision.Id, ShapeId = shape.ShapeId, BurialSpaceId = spaceId,
-            ContentDigest = MapContentDigest.Evidence(content, content.Shapes.Single(value => value.ShapeId == shape.ShapeId), internalAsset), Result = request.Result,
-            CheckedByUserId = operation.ActorId, CheckedAtUtc = operation.Time, ReasonRaw = request.Reason
-        };
-        repository.Add(evidence);
-        shape.VerificationRecordId = evidence.Id;
+            var shape = shapes[index];
+            if (!selected.Remove(shape.ShapeId)) continue;
+            token.ThrowIfCancellationRequested();
+            if (shape.BurialSpaceId is not { } spaceId) throw new UseCaseException("MAP_SHAPE_UNLINKED", "紐付け済みの図形だけを照合できます。");
+            if (!checks.ContainsKey(spaceId)) throw new UseCaseException("MAP_SPACE_INVALID", "紐付け先の区画を確認してください。");
+            var evidence = new MapVerificationRecord
+            {
+                Id = Guid.NewGuid(), MapDocumentId = document.Id, SourceRevisionId = revision.Id, ShapeId = shape.ShapeId, BurialSpaceId = spaceId,
+                ContentDigest = MapContentDigest.Evidence(content, content.Shapes[index], internalAsset), Result = request.Result,
+                CheckedByUserId = operation.ActorId, CheckedAtUtc = operation.Time, ReasonRaw = request.Reason
+            };
+            repository.Add(evidence);
+            shape.VerificationRecordId = evidence.Id;
+            operation.Audit(nameof(MapVerificationRecord), evidence.Id, "Verify", request.Reason, new { revision.Id, shape.ShapeId, spaceId, request.Result, evidence.ContentDigest });
+        }
+        if (selected.Count != 0) throw new UseCaseException("MAP_SHAPE_UNLINKED", "対象の図形を確認してください。");
         repository.Update(revision);
-        operation.Audit(nameof(MapVerificationRecord), evidence.Id, "Verify", request.Reason, new { revision.Id, shape.ShapeId, spaceId, request.Result, evidence.ContentDigest });
         return new(document.Id, document.Revision, revision.Id, checked(request.ExpectedRevision + 1), operation.ResultContentSequence);
     }
 

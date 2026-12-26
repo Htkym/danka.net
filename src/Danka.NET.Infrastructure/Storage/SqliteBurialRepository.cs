@@ -9,6 +9,8 @@ internal sealed partial class SqliteBurialRepository(DankaDbContext db) : IBuria
     public async ValueTask<BurialSite?> FindSiteAsync(Guid id, CancellationToken token) => await db.Set<BurialSite>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
     public async ValueTask<LocationNode?> FindLocationAsync(Guid id, CancellationToken token) => await db.Set<LocationNode>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
     public async ValueTask<BurialSpace?> FindSpaceAsync(Guid id, CancellationToken token) => await db.Set<BurialSpace>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
+    public async ValueTask<bool> HasSpaceCodesAsync(Guid scopeId, string[] keys, CancellationToken token) =>
+        await db.Set<BurialSpace>().AnyAsync(row => row.NumberingScopeNodeId == scopeId && keys.Contains(row.CodeKey), token).ConfigureAwait(false);
     public async ValueTask<BurialRight?> FindRightAsync(Guid id, CancellationToken token) => await db.Set<BurialRight>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
     public async ValueTask<IntermentRecord?> FindIntermentAsync(Guid id, CancellationToken token) => await db.Set<IntermentRecord>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
     public async ValueTask<IReadOnlyList<BurialSite>> SitesAsync(CancellationToken token) => await db.Set<BurialSite>().AsNoTracking().OrderBy(value => value.NameRaw).ThenBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);

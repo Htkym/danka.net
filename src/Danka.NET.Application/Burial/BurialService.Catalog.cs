@@ -1,6 +1,7 @@
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Ledger;
 using Danka.NET.Application.Security;
+using Danka.NET.Application.Storage;
 using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Records;
 using Danka.NET.Domain.Text;
@@ -80,18 +81,51 @@ public sealed partial class BurialService
                 throw new UseCaseException("SPACE_OCCUPIED", "現在使用者または納骨記録がある区画を空きや整備中にはできません。");
             var before = row is null ? null : ToInput(row);
             if (row is null) { row = new BurialSpace { Id = input.SpaceId }; repository.Add(row); } else repository.Update(row);
-            row.BurialSiteId = data.BurialSiteId; row.NumberingScopeNodeId = data.NumberingScopeNodeId;
-            row.CodeRaw = data.CodeRaw; row.CodeKey = SearchText.Identity(data.CodeRaw); row.Kind = data.Kind; row.UsageStatus = data.UsageStatus;
-            if (before?.CheckStatus != data.CheckStatus || before?.CheckReasonRaw != data.CheckReasonRaw || before?.CodeRaw != data.CodeRaw)
-            {
-                row.CheckedByUserId = data.CheckStatus == VerificationStatus.Confirmed ? operation.ActorId : null;
-                row.CheckedAtUtc = data.CheckStatus == VerificationStatus.Confirmed ? operation.Time : null;
-            }
-            row.CheckStatus = data.CheckStatus; row.CheckReasonRaw = data.CheckReasonRaw;
-            row.RestrictionStatus = data.RestrictionStatus; row.RestrictionNoteRaw = data.RestrictionNoteRaw; row.NoteRaw = data.NoteRaw;
-            operation.Audit(nameof(BurialSpace), row.Id, before is null ? "Create" : "Update", input.Reason, new { before, after = data, row.CheckedByUserId, row.CheckedAtUtc });
+            ApplySpace(operation, row, data, before, input.Reason);
             return new LedgerSaveResult(row.Id, checked(input.ExpectedRevision + 1), operation.ResultContentSequence);
         }, cancellationToken);
+    }
+
+    public ValueTask<LedgerSaveResult> RegisterSpacesAsync(RegisterBurialSpaces request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.FirstSpaceId == Guid.Empty || request.SiteId == Guid.Empty || request.ScopeId == Guid.Empty ||
+            request.Series is null || !Enum.IsDefined(request.Kind) || !Enum.IsDefined(request.Restriction)) throw Invalid();
+        InputValidation.Text(request.LocationEvidence, "確認根拠", 4096, request.LocationEvidence is not null);
+        var codes = request.Series.Codes();
+        return executor.ExecuteAsync(request.OperationId, "BurialSpace.RegisterSeries.v1", Permission.EditLedger, request, async (operation, input, token) =>
+        {
+            var repository = operation.Transaction.Burials;
+            var location = await repository.FindLocationAsync(input.ScopeId, token).ConfigureAwait(false);
+            if (location?.BurialSiteId != input.SiteId) throw Invalid();
+            if (await repository.HasSpaceCodesAsync(input.ScopeId, codes.Select(SearchText.Identity).ToArray(), token).ConfigureAwait(false))
+                throw new UseCaseException("SPACE_CODE_EXISTS", "同じ階層に登録済みの番号が含まれています。ごみ箱と番号範囲を確認してください。");
+            for (var i = 0; i < codes.Length; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                var row = new BurialSpace { Id = i == 0 ? input.FirstSpaceId : Guid.NewGuid() };
+                repository.Add(row);
+                var data = new BurialSpaceInput(input.SiteId, input.ScopeId, codes[i], input.Kind,
+                    CheckStatus: input.LocationEvidence is null ? VerificationStatus.Unverified : VerificationStatus.Confirmed,
+                    CheckReasonRaw: input.LocationEvidence, RestrictionStatus: input.Restriction);
+                ApplySpace(operation, row, data, null, null);
+            }
+            return new LedgerSaveResult(input.FirstSpaceId, 1, operation.ResultContentSequence);
+        }, cancellationToken);
+    }
+
+    private static void ApplySpace(WorkspaceOperation operation, BurialSpace row, BurialSpaceInput data, BurialSpaceInput? before, string? reason)
+    {
+        row.BurialSiteId = data.BurialSiteId; row.NumberingScopeNodeId = data.NumberingScopeNodeId;
+        row.CodeRaw = data.CodeRaw; row.CodeKey = SearchText.Identity(data.CodeRaw); row.Kind = data.Kind; row.UsageStatus = data.UsageStatus;
+        if (before?.CheckStatus != data.CheckStatus || before?.CheckReasonRaw != data.CheckReasonRaw || before?.CodeRaw != data.CodeRaw)
+        {
+            row.CheckedByUserId = data.CheckStatus == VerificationStatus.Confirmed ? operation.ActorId : null;
+            row.CheckedAtUtc = data.CheckStatus == VerificationStatus.Confirmed ? operation.Time : null;
+        }
+        row.CheckStatus = data.CheckStatus; row.CheckReasonRaw = data.CheckReasonRaw;
+        row.RestrictionStatus = data.RestrictionStatus; row.RestrictionNoteRaw = data.RestrictionNoteRaw; row.NoteRaw = data.NoteRaw;
+        operation.Audit(nameof(BurialSpace), row.Id, before is null ? "Create" : "Update", reason, new { before, after = data, row.CheckedByUserId, row.CheckedAtUtc });
     }
 
     public ValueTask<LedgerSaveResult> SetDeletedAsync(SetBurialSpaceDeleted request, CancellationToken cancellationToken = default)

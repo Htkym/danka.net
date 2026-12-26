@@ -16,7 +16,8 @@ public sealed class VisitorGuideService(IWorkspaceTransactionFactory transaction
         var lease = session.Capture(Permission.ExportVisitorGuide);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lease.CancellationToken);
         var token = linked.Token;
-        var selection = new ExportVisitorGuide(request.RevisionId, request.ShapeId, string.Empty, request.IncludeApprovedBackground, request.Entrance, request.ArrowStart, request.ArrowEnd);
+        var selection = new ExportVisitorGuide(request.RevisionId, request.ShapeId, string.Empty, request.IncludeApprovedBackground,
+            request.Entrance, request.ArrowStart, request.ArrowEnd, ZoomToSelection: request.ZoomToSelection);
         GuideSnapshot? snapshot = null;
         byte[]? pdf = null;
         try
@@ -142,11 +143,11 @@ public sealed class VisitorGuideService(IWorkspaceTransactionFactory transaction
             {
                 var id = Guid.NewGuid();
                 if (shape.ShapeId == selected.ShapeId) selectedId = id;
-                return new VisitorGuideShape(id, new(shape.X, shape.Y, shape.Width, shape.Height));
+                return new VisitorGuideShape(id, new(shape.X, shape.Y, shape.Width, shape.Height), shape.RotationDegrees, shape.Polygon);
             }).ToArray();
             guide = new(revision.CanvasWidth, revision.CanvasHeight, safeShapes, selectedId,
                 image is null ? null : new([], revision.VisitorBackgroundScale, new(revision.VisitorBackgroundOffsetX, revision.VisitorBackgroundOffsetY)),
-                request.Entrance, request.ArrowStart, request.ArrowEnd);
+                request.Entrance, request.ArrowStart, request.ArrowEnd, FacilityMarker.From(content.Markers), request.ZoomToSelection);
         }
         return new(identity, guide);
     }

@@ -1,4 +1,6 @@
 using Danka.NET.Application.Memorial;
+using Danka.NET.Application.Maps;
+using Danka.NET.Application.Storage;
 using Danka.NET.Domain.Maps;
 
 namespace Danka.NET.Application.Export;
@@ -24,10 +26,16 @@ public sealed record MemorialListPdf(int TargetYear, int RuleVersion, IReadOnlyL
 
 public sealed record AddressLabelsPdf(IReadOnlyList<MemorialAddress> Addresses) : ReportPdf("address-label", Addresses.Count);
 
-public sealed record NumberedPlot(MapRectangle Bounds, string Code);
+public sealed record NumberedPlot(MapRectangle Bounds, string Code, double RotationDegrees = 0, MapPolygon? Polygon = null);
 
-public sealed record InternalMapPdf(string Name, int Version, bool Draft, double Width, double Height, IReadOnlyList<NumberedPlot> Plots)
-    : ReportPdf("internal-map", Plots.Count);
+public sealed record InternalMapBackground(byte[] Png, double Scale, MapPoint Offset);
+
+public sealed record InternalMapPdf(string Name, int Version, bool Draft, double Width, double Height, IReadOnlyList<NumberedPlot> Plots,
+    IReadOnlyList<FacilityMarker>? Markers = null, MapRectangle? Area = null, InternalMapBackground? Background = null)
+    : ReportPdf("internal-map", Plots.Count)
+{
+    internal StoredAsset? Image { get; init; }
+}
 
 public interface IReportPdfRenderer
 {

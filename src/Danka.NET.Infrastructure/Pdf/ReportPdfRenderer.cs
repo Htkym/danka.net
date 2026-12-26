@@ -4,6 +4,7 @@ using Danka.NET.Application.Common;
 using Danka.NET.Application.Export;
 using Danka.NET.Application.Memorial;
 using Danka.NET.Domain.Dates;
+using Danka.NET.Domain.Maps;
 using Danka.NET.Domain.Records;
 using PdfSharp;
 using PdfSharp.Drawing;
@@ -258,20 +259,25 @@ public sealed class ReportPdfRenderer : IReportPdfRenderer
         using var graphics = XGraphics.FromPdfPage(page);
         var width = page.Width.Point - 2 * Margin;
         var height = page.Height.Point - 120;
-        Heading(graphics, document, $"{map.Name}　第{map.Version}版（{(map.Draft ? "下書き" : "公開済み")}）", width);
-        var scale = Math.Min(width / map.Width, height / map.Height);
-        var x = Margin + (width - map.Width * scale) / 2;
-        var y = 84 + (height - map.Height * scale) / 2;
+        var area = map.Area ?? new MapRectangle(0, 0, map.Width, map.Height);
+        if (area.Validate(map.Width, map.Height).Count != 0) throw new UseCaseException("MAP_AREA_INVALID", "図面の範囲を確認してください。");
+        var label = map.Area.HasValue ? "　エリア拡大図" : "";
+        Heading(graphics, document, $"{map.Name}　第{map.Version}版（{(map.Draft ? "下書き" : "公開済み")}）{label}", width);
+        var layout = new PdfMap(new(Margin, 84, width, height), area);
+        graphics.IntersectClip(layout.Clip);
+        if (map.Background is { } image) layout.Background(page, graphics, image.Png, image.Scale, image.Offset, token);
         var pen = new XPen(Ink.Color, 0.6);
+        var fill = new XSolidBrush(XColor.FromArgb(200, XColors.White));
         foreach (var plot in map.Plots)
         {
             token.ThrowIfCancellationRequested();
             var bounds = plot.Bounds;
-            if (bounds.Validate(map.Width, map.Height).Count != 0) throw new UseCaseException("MAP_SHAPE_INVALID", "図形の位置を確認してください。");
-            var rectangle = new XRect(x + bounds.X * scale, y + bounds.Y * scale, bounds.Width * scale, bounds.Height * scale);
-            graphics.DrawRectangle(pen, rectangle);
-            DrawPlotCode(graphics, plot.Code, rectangle);
+            if (!bounds.Fits(map.Width, map.Height, plot.RotationDegrees, plot.Polygon))
+                throw new UseCaseException("MAP_SHAPE_INVALID", "図形の位置を確認してください。");
+            layout.Plot(graphics, bounds, plot.RotationDegrees, plot.Polygon, pen, fill);
+            DrawPlotCode(graphics, plot.Code, layout.Rectangle(bounds.VisualBounds(plot.RotationDegrees, plot.Polygon)));
         }
+        layout.Facilities(graphics, Font(12), map.Markers);
     }
 
     private static void DrawPlotCode(XGraphics graphics, string code, XRect bounds)

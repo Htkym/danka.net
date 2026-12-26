@@ -5,6 +5,7 @@ using Danka.NET.Application.Export;
 using Danka.NET.Application.Maps;
 using Danka.NET.Application.Storage;
 using Danka.NET.Domain.Dates;
+using Danka.NET.Domain.Maps;
 using Danka.NET.Domain.Records;
 using Danka.NET.Infrastructure.Pdf;
 using Danka.NET.Infrastructure.Storage;
@@ -14,6 +15,51 @@ namespace Danka.NET.Infrastructure.Tests.Storage;
 
 public sealed class VisitorGuideServiceTests
 {
+    [Fact]
+    public async Task AreaUsesTheRotatedDestinationAndOnlyTheChosenAudienceBackground()
+    {
+        using var data = await GuideFixture.CreateAsync();
+        var workspace = data.Workspace;
+        var service = new VisitorGuideService(workspace.Transactions, workspace.Session, data.Assets, new GuidePdfRenderer(), new OutputFileStore());
+        using var whole = await service.PreviewAsync(new(data.RevisionId, data.ShapeId));
+        using var full = UglyToad.PdfPig.PdfDocument.Open(whole.PdfBytes.ToArray());
+        var page = full.GetPage(1);
+        Assert.Equal(0, page.NumberOfImages);
+        Assert.Contains("入口", page.Text);
+        Assert.Contains("駐車場", page.Text);
+        var wholeWidth = DestinationWidth(page);
+        using var preview = await service.PreviewAsync(new(data.RevisionId, data.ShapeId, true, ZoomToSelection: true));
+        await service.ExportAsync(new(data.RevisionId, data.ShapeId, data.Path, true, GuideConfirmed: true, ZoomToSelection: true));
+        foreach (var pdf in new[] { preview.PdfBytes.ToArray(), await File.ReadAllBytesAsync(data.Path) })
+        {
+            using var detail = UglyToad.PdfPig.PdfDocument.Open(pdf);
+            var area = detail.GetPage(1);
+            Assert.True(DestinationWidth(area) > wholeWidth * 1.2);
+            Assert.Equal("墓所案内赤い枠が目的の墓所ですエリア拡大図入口", area.Text);
+            Assert.True(Assert.Single(area.GetImages()).TryGetBytesAsMemory(out var pixels));
+            Assert.Equal(2, pixels.Span[0]);
+        }
+        var path = Path.Combine(data.Directory, "area.pdf");
+        var version = await new MapService(workspace.Transactions, workspace.Session, data.Assets, workspace.Clock).RevisionAsync(data.RevisionId);
+        var reports = new ReportPdfService(workspace.Transactions, workspace.Session, new ReportPdfRenderer(), new OutputFileStore(), workspace.Clock, data.Assets);
+        await reports.ExportAsync(new(new ReportSelection.InternalMap(data.RevisionId, version!.Revision, data.ShapeId, true), path, true));
+        using var internalMap = UglyToad.PdfPig.PdfDocument.Open(path);
+        var internalPage = internalMap.GetPage(1);
+        Assert.Contains("個人情報を含む内部番号", internalPage.Text);
+        Assert.Contains("エリア拡大図", internalPage.Text);
+        Assert.Contains("入口", internalPage.Text);
+        Assert.DoesNotContain("駐車場", internalPage.Text);
+        Assert.True(Assert.Single(internalPage.GetImages()).TryGetBytesAsMemory(out var inside));
+        Assert.Equal(1, inside.Span[0]);
+
+        static double DestinationWidth(UglyToad.PdfPig.Content.Page page)
+        {
+            var path = Assert.Single(page.Paths, path => path.IsStroked && path.StrokeColor?.ToRGBValues() == (1d, 0d, 0d));
+            Assert.True(path.Single().Commands.Count >= 6);
+            return path.GetBoundingRectangle()!.Value.Width;
+        }
+    }
+
     [Fact]
     public async Task InternalMapIsAdminOnlyAndTheVisitorDocumentStillContainsNoPlotCodes()
     {
@@ -107,6 +153,9 @@ public sealed class VisitorGuideServiceTests
             WasCalled = true;
             Assert.Null(guide.Background);
             Assert.DoesNotContain(guide.Shapes, shape => shape.Id == businessShapeId);
+            Assert.Equal(6, guide.Shapes.Single().Polygon!.Vertices.Count);
+            Assert.Equal(20, guide.Shapes.Single().RotationDegrees);
+            Assert.Equal(2, guide.Markers!.Count);
             return new GuidePdfRenderer().Render(guide, cancellationToken);
         }
     }
@@ -138,7 +187,10 @@ public sealed class VisitorGuideServiceTests
                 var map = new MapService(data.Workspace.Transactions, data.Workspace.Session, data.Assets, data.Workspace.Clock);
                 data.RevisionId = Guid.NewGuid(); data.ShapeId = Guid.NewGuid();
                 var saved = await map.SaveDraftAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, data.RevisionId, 0, siteId, "内部専用の図名",
-                    new(100, 100, [new(data.ShapeId, new(10, 10, 20, 20), spaceId, null, 0)], new(original.ImageAssetId, 1, 0, 0), new(visitor.ImageAssetId, 1, 0, 0))));
+                    new(100, 100, [new(data.ShapeId, new(10, 10, 20, 20), spaceId, null, 0, 20,
+                        new([new(0, 0), new(1, 0), new(1, 0.5), new(0.5, 0.5), new(0.5, 1), new(0, 1)]))],
+                        new(original.ImageAssetId, 100, 0, 0), new(visitor.ImageAssetId, 100, 0, 0),
+                        Markers: [new(Guid.NewGuid(), FacilityKind.Entrance, new(10, 40)), new(Guid.NewGuid(), FacilityKind.Parking, new(90, 90))])));
                 var verified = await map.VerifyShapeAsync(new(Guid.NewGuid(), data.RevisionId, saved.Revision, data.ShapeId, VerificationStatus.Confirmed, "架空位置確認"));
                 var approved = await map.ApproveVisitorBackgroundAsync(new(Guid.NewGuid(), data.RevisionId, verified.Revision, "架空の背景確認"));
                 await map.PublishAsync(new(Guid.NewGuid(), data.RevisionId, approved.Revision, "架空公開"));
@@ -156,6 +208,6 @@ public sealed class VisitorGuideServiceTests
     private sealed class PngCodec : IMapImageCodec
     {
         public ValueTask<DecodedMapImage> DecodeAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken) => new(new DecodedMapImage("image/png", 1, 1, 1, 1,
-            Danka.NET.Infrastructure.Tests.Pdf.GuidePdfRendererTests.CreatePngWithText("fixture")));
+            Danka.NET.Infrastructure.Tests.Pdf.GuidePdfRendererTests.CreatePngWithText("fixture", red: bytes.Span[0])));
     }
 }

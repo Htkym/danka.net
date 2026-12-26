@@ -170,7 +170,7 @@ public sealed class GuidePdfRendererTests
             Entrance: new MapPoint(2, 70), ArrowStart: new MapPoint(5, 65), ArrowEnd: new MapPoint(35, 45));
     }
 
-    internal static byte[] CreatePngWithText(string text, bool extraRow = false)
+    internal static byte[] CreatePngWithText(string text, bool extraRow = false, byte red = 0x20)
     {
         using var output = new MemoryStream();
         output.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
@@ -180,7 +180,7 @@ public sealed class GuidePdfRendererTests
         {
             using (var stream = new ZLibStream(compressed, CompressionLevel.SmallestSize, leaveOpen: true))
             {
-                stream.Write([0, 0x20, 0x80, 0xC0]);
+                stream.Write([0, red, 0x80, 0xC0]);
                 if (extraRow) stream.Write([0, 0x20, 0x80, 0xC0]);
             }
             AppendChunk(output, "IDAT"u8, compressed.ToArray());

@@ -26,6 +26,14 @@ public readonly record struct MapRectangle(double X, double Y, double Width, dou
 
     public bool Contains(MapPoint point) => point.X >= X && point.X <= X + Width && point.Y >= Y && point.Y <= Y + Height;
 
+    public MapRectangle Surroundings(double canvasWidth, double canvasHeight)
+    {
+        var width = Math.Clamp(Width * 3, canvasWidth / 5, canvasWidth);
+        var height = Math.Clamp(Height * 3, canvasHeight / 5, canvasHeight);
+        return new(Math.Clamp(X + (Width - width) / 2, 0, canvasWidth - width),
+            Math.Clamp(Y + (Height - height) / 2, 0, canvasHeight - height), width, height);
+    }
+
     public MapRectangle VisualBounds(double degrees, MapPolygon? polygon)
     {
         if (degrees == 0 && polygon is null) return this;

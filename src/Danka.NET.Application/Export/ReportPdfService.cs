@@ -5,13 +5,14 @@ using Danka.NET.Application.Memorial;
 using Danka.NET.Application.Security;
 using Danka.NET.Application.Storage;
 using Danka.NET.Domain.Common;
+using Danka.NET.Domain.Maps;
 using Danka.NET.Domain.Memorial;
 using Danka.NET.Domain.Records;
 
 namespace Danka.NET.Application.Export;
 
 public sealed partial class ReportPdfService(IWorkspaceTransactionFactory transactions, AuthenticationSession session,
-    IReportPdfRenderer renderer, IOutputFileStore output, TimeProvider? timeProvider = null)
+    IReportPdfRenderer renderer, IOutputFileStore output, TimeProvider? timeProvider = null, IAssetStore? assets = null)
 {
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
 
@@ -56,7 +57,7 @@ public sealed partial class ReportPdfService(IWorkspaceTransactionFactory transa
             report = await read(transaction, token).ConfigureAwait(false);
         }
         session.EnsureCurrent(lease);
-        var bytes = await Task.Run(() => renderer.Render(report, token), token).ConfigureAwait(false);
+        var bytes = await RenderAsync(report, token).ConfigureAwait(false);
         try
         {
             session.EnsureCurrent(lease);
@@ -75,6 +76,21 @@ public sealed partial class ReportPdfService(IWorkspaceTransactionFactory transa
             });
         }
         finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    private async Task<byte[]> RenderAsync(ReportPdf report, CancellationToken token)
+    {
+        byte[]? png = null;
+        try
+        {
+            if (report is InternalMapPdf { Image: { } image, Background: { } placement } map)
+            {
+                png = await (assets ?? throw Changed()).ReadAsync(image, token).ConfigureAwait(false);
+                report = map with { Background = placement with { Png = png }, Image = null };
+            }
+            return await Task.Run(() => renderer.Render(report, token), token).ConfigureAwait(false);
+        }
+        finally { if (png is not null) CryptographicOperations.ZeroMemory(png); }
     }
 
     private static async ValueTask<ReportPdf> RegisterAsync(IReadOnlyWorkspaceTransaction transaction, ReportSelection.Register selection, CancellationToken token)
@@ -142,10 +158,32 @@ public sealed partial class ReportPdfService(IWorkspaceTransactionFactory transa
         if (revision.ContentDigest != MapContentDigest.Revision(content, internalAsset, visitorAsset)) throw Changed();
         var spaces = await transaction.Burials.SpacesAsync(document.BurialSiteId, null, "", false, 0, int.MaxValue, token).ConfigureAwait(false);
         var codes = spaces.ToDictionary(space => space.Id, space => space.CodeRaw);
-        var plots = content.Shapes.Select(shape => new NumberedPlot(shape.Bounds, shape.BurialSpaceId is not { } id
-            ? "未紐付け" : codes.GetValueOrDefault(id) ?? throw Changed())).ToArray();
+        MapRectangle? area = null;
+        if (selection.FocusShapeId is { } focus)
+        {
+            var selected = content.Shapes.SingleOrDefault(shape => shape.ShapeId == focus) ?? throw Changed();
+            area = selected.VisualBounds().Surroundings(content.CanvasWidth, content.CanvasHeight);
+        }
+        var plots = content.Shapes.Where(shape =>
+            {
+                if (area is null) return true;
+                var box = shape.VisualBounds();
+                return area.Value.Contains(new(box.X + box.Width / 2, box.Y + box.Height / 2));
+            })
+            .Select(shape => new NumberedPlot(shape.Bounds, shape.BurialSpaceId is not { } id
+                ? "未紐付け" : codes.GetValueOrDefault(id) ?? throw Changed(), shape.RotationDegrees, shape.Polygon)).ToArray();
+        InternalMapBackground? background = null;
+        StoredAsset? image = null;
+        if (selection.IncludeInternalBackground)
+        {
+            MapService.RequireAsset(internalAsset, AssetKind.InternalMapImage, MetadataPolicy.ReencodedWithoutMetadata);
+            if (content.InternalBackground is not { } placement || internalAsset.MediaType != "image/png") throw Changed();
+            image = new(internalAsset.Id, internalAsset.KeyId, internalAsset.CryptoProfileId, internalAsset.PlaintextLength,
+                internalAsset.StoredLength, internalAsset.PlaintextSha256, internalAsset.CiphertextSha256);
+            background = new([], placement.Scale, new(placement.OffsetX, placement.OffsetY));
+        }
         return new InternalMapPdf(document.InternalNameRaw, revision.Version, revision.Status == MapRevisionStatus.Draft,
-            content.CanvasWidth, content.CanvasHeight, plots);
+            content.CanvasWidth, content.CanvasHeight, plots, FacilityMarker.From(content.Markers), area, background) { Image = image };
     }
 
     private static UseCaseException Changed() => new("REPORT_SOURCE_CHANGED", "出力対象が変わりました。一覧や図面を開き直して内容を確認してください。");

@@ -8,7 +8,7 @@ public abstract record ReportSelection
     public sealed record Register(bool Vertical, IReadOnlyList<(Guid Id, long Revision)> Rows) : ReportSelection;
     public sealed record Memorial(Guid RuleId, int TargetYear, long ContentSequence, IReadOnlyList<(Guid Id, Guid? Item)> Rows,
         bool AddressLabels) : ReportSelection;
-    public sealed record InternalMap(Guid RevisionId, long Revision) : ReportSelection;
+    public sealed record InternalMap(Guid RevisionId, long Revision, Guid? FocusShapeId = null, bool IncludeInternalBackground = false) : ReportSelection;
     public Permission Permission => this is InternalMap ? Permission.ExportInternalMap : Permission.ExportLedgerPdf;
 }
 

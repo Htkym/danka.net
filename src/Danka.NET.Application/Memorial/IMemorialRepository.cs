@@ -10,6 +10,7 @@ public interface IMemorialRepository
     ValueTask<IReadOnlyList<MemorialRuleItem>> ItemsAsync(Guid ruleSetId, CancellationToken cancellationToken);
     ValueTask<IReadOnlyList<MemorialInput>> ReadInputsAsync(int targetYear, IReadOnlyList<MemorialRuleItem> items, CancellationToken cancellationToken);
     ValueTask<IReadOnlyDictionary<Guid, MemorialAddress>> ReadAddressesAsync(IReadOnlyCollection<Guid> householdIds, CancellationToken cancellationToken);
+    ValueTask<IReadOnlyDictionary<Guid, RegisterEntry>> ReadRegisterAsync(IReadOnlyCollection<Guid> ids, CancellationToken token);
     void Add(MemorialRuleSet value);
     void Add(MemorialRuleItem value);
     void Remove(MemorialRuleItem value);

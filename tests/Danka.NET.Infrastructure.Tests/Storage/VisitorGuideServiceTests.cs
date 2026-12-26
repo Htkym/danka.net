@@ -1,6 +1,7 @@
 using Danka.NET.Application.Assets;
 using Danka.NET.Application.Burial;
 using Danka.NET.Application.Common;
+using Danka.NET.Application.Export;
 using Danka.NET.Application.Maps;
 using Danka.NET.Application.Storage;
 using Danka.NET.Domain.Dates;
@@ -13,6 +14,32 @@ namespace Danka.NET.Infrastructure.Tests.Storage;
 
 public sealed class VisitorGuideServiceTests
 {
+    [Fact]
+    public async Task InternalMapIsAdminOnlyAndTheVisitorDocumentStillContainsNoPlotCodes()
+    {
+        using var data = await GuideFixture.CreateAsync();
+        var workspace = data.Workspace;
+        var internalPath = Path.Combine(data.Directory, "internal.pdf");
+        var revision = await new MapService(workspace.Transactions, workspace.Session, data.Assets, workspace.Clock).RevisionAsync(data.RevisionId);
+        var request = new ExportReportPdf(new ReportSelection.InternalMap(data.RevisionId, revision!.Revision), internalPath, true);
+        var reports = new ReportPdfService(workspace.Transactions, workspace.Session, new ReportPdfRenderer(), new OutputFileStore(), workspace.Clock);
+        await workspace.SignInAsync("editor");
+        var denied = await Assert.ThrowsAsync<UseCaseException>(() => reports.ExportAsync(request).AsTask());
+        Assert.Equal("ACCESS_DENIED", denied.Code);
+        Assert.False(File.Exists(internalPath));
+        var visitors = new VisitorGuideService(workspace.Transactions, workspace.Session, data.Assets, new GuidePdfRenderer(), new OutputFileStore());
+        await visitors.ExportAsync(new(data.RevisionId, data.ShapeId, data.Path, GuideConfirmed: true));
+        using var guide = UglyToad.PdfPig.PdfDocument.Open(data.Path);
+        Assert.DoesNotContain("個人情報を含む内部番号", guide.GetPage(1).Text);
+        Assert.DoesNotContain("内部専用の図名", guide.GetPage(1).Text);
+        await workspace.SignInAsync("admin");
+        await reports.ExportAsync(request);
+        using var map = UglyToad.PdfPig.PdfDocument.Open(internalPath);
+        Assert.Contains("寺務内部用", map.GetPage(1).Text);
+        Assert.Contains("内部専用の図名", map.GetPage(1).Text);
+        Assert.Contains("個人情報を含む内部番号", map.GetPage(1).Text);
+    }
+
     [Fact, Trait("Acceptance", "T-PDF-01"), Trait("Acceptance", "T-PDF-02")]
     public async Task SafeGeometryHasNoBusinessIdsOrInternalBackgroundAndExistingOutputSurvives()
     {
@@ -81,16 +108,6 @@ public sealed class VisitorGuideServiceTests
             Assert.Null(guide.Background);
             Assert.DoesNotContain(guide.Shapes, shape => shape.Id == businessShapeId);
             return new GuidePdfRenderer().Render(guide, cancellationToken);
-        }
-    }
-
-    private sealed class AfterStageStore(Func<Task> action) : IOutputFileStore
-    {
-        public async ValueTask<IStagedOutputFile> StageAsync(string destination, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken)
-        {
-            var file = await new OutputFileStore().StageAsync(destination, bytes, cancellationToken);
-            try { await action(); return file; }
-            catch { await file.DisposeAsync(); throw; }
         }
     }
 

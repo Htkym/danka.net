@@ -57,6 +57,18 @@ internal sealed class SqliteMemorialRepository(DankaDbContext db) : IMemorialRep
         return await addresses.ToDictionaryAsync(value => value.HouseholdId, cancellationToken).ConfigureAwait(false);
     }
 
+    public async ValueTask<IReadOnlyDictionary<Guid, RegisterEntry>> ReadRegisterAsync(IReadOnlyCollection<Guid> ids, CancellationToken token)
+    {
+        var names = db.Set<DharmaNameRecord>().Where(name => name.Status == CurrentRecordStatus.Current);
+        var records = from record in db.Set<DeceasedRecord>().AsNoTracking()
+                      where !record.IsDeleted && ids.Contains(record.Id)
+                      join name in names on record.PersonId equals name.PersonId into active
+                      from name in active.DefaultIfEmpty()
+                      select new RegisterEntry(record.Id, record.Revision, record.SecularNameRaw, name == null ? null : name.NameRaw,
+                          record.DeathDate, record.RecordedAgeLabel, record.RecordedAgeText);
+        return await records.ToDictionaryAsync(value => value.Id, token).ConfigureAwait(false);
+    }
+
     public void Add(MemorialRuleSet value) => db.Add(value);
     public void Add(MemorialRuleItem value) => db.Add(value);
     public void Remove(MemorialRuleItem value) => db.Remove(value);

@@ -6,7 +6,7 @@ using Windows.System;
 
 namespace Danka.NET.UI.WinUI;
 
-internal abstract class WorkspaceComponent : Component, IWorkspaceGuard
+internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
 {
     private readonly CancellationTokenSource lifetime = new();
     private SessionGuard guard = null!;

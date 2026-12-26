@@ -1,0 +1,152 @@
+using System.Security.Cryptography;
+using Danka.NET.Application.Common;
+using Danka.NET.Application.Maps;
+using Danka.NET.Application.Memorial;
+using Danka.NET.Application.Security;
+using Danka.NET.Application.Storage;
+using Danka.NET.Domain.Common;
+using Danka.NET.Domain.Memorial;
+using Danka.NET.Domain.Records;
+
+namespace Danka.NET.Application.Export;
+
+public sealed partial class ReportPdfService(IWorkspaceTransactionFactory transactions, AuthenticationSession session,
+    IReportPdfRenderer renderer, IOutputFileStore output, TimeProvider? timeProvider = null)
+{
+    private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
+
+    public ValueTask<ReportPdfResult> ExportAsync(ExportReportPdf request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ReportSelection selection = request.Selection switch
+        {
+            ReportSelection.Register { Rows.Count: > 0 } register => register with { Rows = register.Rows.ToArray() },
+            ReportSelection.Memorial { Rows.Count: > 0 } memorial => memorial with { Rows = memorial.Rows.ToArray() },
+            ReportSelection.InternalMap map => map,
+            _ => throw new UseCaseException("REPORT_EMPTY", "出力する記録を選んでください。")
+        };
+        return ExportAsync(request.Destination, request.PersonalDataExportConfirmed, selection.Permission,
+            (read, token) => selection switch
+            {
+                ReportSelection.Register register => RegisterAsync(read, register, token),
+                ReportSelection.Memorial memorial => MemorialAsync(read, memorial, token),
+                ReportSelection.InternalMap map => MapAsync(read, map, token),
+                _ => throw new InvalidOperationException()
+            }, cancellationToken);
+    }
+
+    private async ValueTask<ReportPdfResult> ExportAsync(string destination, bool confirmed, Permission permission,
+        Func<IReadOnlyWorkspaceTransaction, CancellationToken, ValueTask<ReportPdf>> read, CancellationToken cancellationToken)
+    {
+        var lease = session.Capture(permission);
+        if (!confirmed) throw new UseCaseException("PERSONAL_DATA_EXPORT_NOT_CONFIRMED", "帳票の内容と保存先を確認してください。");
+        if (!string.Equals(Path.GetExtension(destination), ".pdf", StringComparison.OrdinalIgnoreCase))
+            throw new UseCaseException("REPORT_PATH_INVALID", "PDFの保存先を確認してください。");
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lease.CancellationToken);
+        var token = linked.Token;
+        ReportPdf report;
+        long sequence;
+        Guid dataset;
+        await using (var transaction = await transactions.BeginReadAsync(lease.User.UserId, token).ConfigureAwait(false))
+        {
+            var user = transaction.Actor;
+            session.Commit(lease, permission, user, static () => true);
+            sequence = transaction.ContentChangeSequence;
+            dataset = transaction.DatasetId;
+            report = await read(transaction, token).ConfigureAwait(false);
+        }
+        session.EnsureCurrent(lease);
+        var bytes = await Task.Run(() => renderer.Render(report, token), token).ConfigureAwait(false);
+        try
+        {
+            session.EnsureCurrent(lease);
+            await using var file = await output.StageAsync(destination, bytes, token).ConfigureAwait(false);
+            await using var final = await transactions.BeginAsync(token).ConfigureAwait(false);
+            if (final.DatasetId != dataset || final.ContentChangeSequence != sequence) throw Changed();
+            var latest = await final.ReadUserAccessAsync(lease.User.UserId, token).ConfigureAwait(false);
+            return session.Commit(lease, permission, latest, () =>
+            {
+                token.ThrowIfCancellationRequested();
+                var result = new ReportPdfResult(report.TemplateId, report.RowCount, bytes.LongLength);
+                var operation = new WorkspaceOperation(final, lease.User.UserId, Guid.NewGuid(), clock.GetUtcNow());
+                operation.Audit(nameof(DatasetMetadata), dataset, "ExportPdf", null, new { sequence, result });
+                file.Complete(() => final.CommitMaintenance(operation.Audits, CancellationToken.None));
+                return result;
+            });
+        }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+    }
+
+    private static async ValueTask<ReportPdf> RegisterAsync(IReadOnlyWorkspaceTransaction transaction, ReportSelection.Register selection, CancellationToken token)
+    {
+        var ids = selection.Rows.Select(row => row.Id).ToArray();
+        var records = await transaction.Memorials.ReadRegisterAsync(ids, token).ConfigureAwait(false);
+        if (records.Count != ids.Length || selection.Rows.Any(row => records[row.Id].Revision != row.Revision)) throw Changed();
+        return new DeathRegisterPdf(selection.Vertical, ids.Select(id => records[id]).ToArray());
+    }
+
+    private async ValueTask<ReportPdf> MemorialAsync(IReadOnlyWorkspaceTransaction transaction, ReportSelection.Memorial selection, CancellationToken token)
+    {
+        if (transaction.ContentChangeSequence != selection.ContentSequence) throw Changed();
+        var repository = transaction.Memorials;
+        var rule = await repository.FindAsync(selection.RuleId, token).ConfigureAwait(false);
+        if (rule is not { Status: RuleSetStatus.Confirmed }) throw Changed();
+        var items = await repository.ItemsAsync(rule.Id, token).ConfigureAwait(false);
+        var inputs = await repository.ReadInputsAsync(selection.TargetYear, items, token).ConfigureAwait(false);
+        MemorialCandidateBatch batch;
+        try
+        {
+            batch = MemorialCalculator.Calculate(selection.TargetYear, MemorialService.ToSnapshot(rule, items), inputs,
+                selection.ContentSequence, clock.GetUtcNow());
+        }
+        catch (DomainValidationException) { throw Changed(); }
+        var selected = selection.Rows.ToHashSet();
+        if (selection.Rows.Count != selected.Count) throw Changed();
+        var candidates = batch.Candidates.Where(row => selected.Contains((row.DeceasedRecordId, row.RuleItemId))).ToArray();
+        if (selection.AddressLabels)
+        {
+            if (candidates.Length != selected.Count || candidates.Any(row => row.ReviewReasons.Count > 0 || row.Households.Count != 1))
+                throw new UseCaseException("MAILING_REVIEW_REQUIRED", "要確認事項がなく、関連世帯が1つの候補に絞ってください。");
+            var ids = candidates.Select(row => row.Households[0].Id).Distinct().ToArray();
+            var addresses = await repository.ReadAddressesAsync(ids, token).ConfigureAwait(false);
+            if (addresses.Count != ids.Length || addresses.Values.Any(value => !value.CanMail))
+                throw new UseCaseException("MAILING_ADDRESS_INCOMPLETE", "代表者・郵便番号・住所が揃っていない世帯があります。名簿を確認してください。");
+            return new AddressLabelsPdf(ids.Select(id => addresses[id]).ToArray());
+        }
+        var lines = candidates.Select(row => new MemorialLine(row.SecularName, row.DharmaName, Families(row.Households),
+            row.MemorialLabel, row.TheoreticalDate, MemorialText.ReviewReasons(row.ReviewReasons))).ToList();
+        var known = inputs.ToDictionary(input => input.DeceasedRecordId);
+        foreach (var row in batch.UnresolvedRecords.Where(row => selected.Contains((row.DeceasedRecordId, null))))
+        {
+            var input = known[row.DeceasedRecordId];
+            lines.Add(new(input.SecularName, input.DharmaName, Families(input.Households), "算定不能", null, MemorialText.ReviewReasons(row.Reasons)));
+        }
+        if (lines.Count != selected.Count) throw Changed();
+        return new MemorialListPdf(batch.TargetYear, batch.RuleVersion, lines);
+
+        static string Families(IReadOnlyList<RelatedHousehold> households) => string.Join("・", households.Select(home => home.DisplayName));
+    }
+
+    private static async ValueTask<ReportPdf> MapAsync(IReadOnlyWorkspaceTransaction transaction, ReportSelection.InternalMap selection, CancellationToken token)
+    {
+        var maps = transaction.Maps;
+        var revision = await maps.FindRevisionAsync(selection.RevisionId, token).ConfigureAwait(false);
+        if (revision is null || revision.Revision != selection.Revision || revision.Status is not (MapRevisionStatus.Draft or MapRevisionStatus.Published)) throw Changed();
+        var document = await maps.FindDocumentAsync(revision.MapDocumentId, token).ConfigureAwait(false);
+        if (document is not { Status: MapDocumentStatus.Active } ||
+            revision.Status == MapRevisionStatus.Published && document.PublishedRevisionId != revision.Id) throw Changed();
+        var shapes = await maps.ShapesAsync(revision.Id, token).ConfigureAwait(false);
+        var content = MapService.ToContent(revision, shapes);
+        var internalAsset = revision.InternalBackgroundAssetId is { } internalId ? await maps.FindAssetAsync(internalId, token).ConfigureAwait(false) : null;
+        var visitorAsset = revision.VisitorBackgroundAssetId is { } visitorId ? await maps.FindAssetAsync(visitorId, token).ConfigureAwait(false) : null;
+        if (revision.ContentDigest != MapContentDigest.Revision(content, internalAsset, visitorAsset)) throw Changed();
+        var spaces = await transaction.Burials.SpacesAsync(document.BurialSiteId, null, "", false, 0, int.MaxValue, token).ConfigureAwait(false);
+        var codes = spaces.ToDictionary(space => space.Id, space => space.CodeRaw);
+        var plots = content.Shapes.Select(shape => new NumberedPlot(shape.Bounds, shape.BurialSpaceId is not { } id
+            ? "未紐付け" : codes.GetValueOrDefault(id) ?? throw Changed())).ToArray();
+        return new InternalMapPdf(document.InternalNameRaw, revision.Version, revision.Status == MapRevisionStatus.Draft,
+            content.CanvasWidth, content.CanvasHeight, plots);
+    }
+
+    private static UseCaseException Changed() => new("REPORT_SOURCE_CHANGED", "出力対象が変わりました。一覧や図面を開き直して内容を確認してください。");
+}

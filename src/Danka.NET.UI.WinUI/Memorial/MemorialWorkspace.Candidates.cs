@@ -37,7 +37,8 @@ internal sealed partial class MemorialWorkspace
             Field("CandidateYear", "対象年", year, x => { year = x; ClearResults(); Changed(); }, !Dirty).Width(100),
             Btn("CalculateCandidates", "候補を算定", () => Run(CalculateAsync), !Dirty && selectedRuleId != Guid.Empty, primary: true),
             Allowed(Permission.ExportMemorialCsv) ? Btn("ExportMemorialCsv", "全件をCSVに保存", () => Run(ExportAsync),
-                !Dirty && batch is not null && MatchesBatch(batch)) : null);
+                !Dirty && batch is not null && MatchesBatch(batch)) : null,
+            CandidatePdfButton(false), CandidatePdfButton(true));
         if (batch is null)
             return ListArea(conditions, Empty("確定規則版と対象年を指定して候補を算定してください。"));
 
@@ -104,7 +105,7 @@ internal sealed partial class MemorialWorkspace
         var result = await Send(Permission.Read, (bus, token) => bus.SendAsync(request, token), ct);
         var rows = result.Candidates.Select(c => new CandidateRow(c.DeceasedRecordId, c.RuleItemId, c.SecularName, c.DharmaName,
             string.Join("・", c.Households.Select(h => h.DisplayName)), c.MemorialLabel, c.TheoreticalDate?.ToString("yyyy/MM/dd") ?? "未定",
-            $"{c.DeathYear}年 ＋ {c.YearOffset}年", ReviewReasons(c.ReviewReasons))).ToList();
+            $"{c.DeathYear}年 ＋ {c.YearOffset}年", MemorialText.ReviewReasons(c.ReviewReasons))).ToList();
         if (result.UnresolvedRecords.Count != 0)
         {
             var known = (trash || search.Length > 0 ? await ReadDeceasedAsync("", false, ct) : records).ToDictionary(d => d.Id);
@@ -112,7 +113,7 @@ internal sealed partial class MemorialWorkspace
             {
                 var details = known.GetValueOrDefault(unresolved.DeceasedRecordId);
                 rows.Add(new CandidateRow(unresolved.DeceasedRecordId, null, details?.SecularNameRaw ?? "名称不明", details?.DharmaNameRaw,
-                    "", "", "未定", details?.DeathDateRaw ?? "", ReviewReasons(unresolved.Reasons)));
+                    "", "", "未定", details?.DeathDateRaw ?? "", MemorialText.ReviewReasons(unresolved.Reasons)));
             }
         }
 
@@ -140,16 +141,4 @@ internal sealed partial class MemorialWorkspace
 
         static UseCaseException Recalculate() => new("MEMORIAL_CALCULATION_REQUIRED", "現在の条件でもう一度算定してください。");
     }
-
-    private static string ReviewReasons(IReadOnlyList<string> reasons) => string.Join("・", reasons.Select(reason => reason switch
-    {
-        "DeathYearUnknown" => "没年不明",
-        "DeathDateNotConfirmed" => "没年月日が未確認",
-        "DeathDateInvalid" => "没年月日が無効",
-        "DeathDateYearOnly" => "月日不明",
-        "DeathDateYearMonthOnly" => "日不明",
-        "LeapDayAdjustmentRequired" => "閏日の扱いを確認",
-        "CalculatedTargetYearOutOfRange" => "対象年の範囲外",
-        _ => "要確認"
-    }));
 }

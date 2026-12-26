@@ -1,5 +1,6 @@
 using Danka.NET.Application.Burial;
 using Danka.NET.Application.Common;
+using Danka.NET.Application.Export;
 using Danka.NET.Application.Maps;
 using Danka.NET.Domain.Maps;
 using static Microsoft.UI.Reactor.GridSize;
@@ -120,6 +121,11 @@ internal sealed partial class BurialWorkspace
                 MapNumber("MapWidth", "図面の幅", mapContent.CanvasWidth, width => ResizeMap(width, mapContent.CanvasHeight)),
                 MapNumber("MapHeight", "図面の高さ", mapContent.CanvasHeight, height => ResizeMap(mapContent.CanvasWidth, height))),
             Allowed(Permission.EditDraftMap) ? Btn("MapNewDocument", "新しい区画図", () => Close(() => CreateMap(false))) : null,
+            Allowed(Permission.ExportInternalMap) ? Btn("ExportInternalMap", "寺務内部用の区画図PDF…", () => Run(ct =>
+                ExportReportAsync(new ReportSelection.InternalMap(source.Version.Id, source.Version.Revision), "内部用区画図",
+                    "区画図名と区画番号を含みます。来訪者には渡さないでください。", () => source == mapSource && !MapDirty, ct)),
+                source.Version is { Revision: > 0, Status: MapRevisionStatus.Published or MapRevisionStatus.Draft }
+                    && !MapDirty && mapHistory.Current.Count > 0) : null,
             Label("保存済みの版の診断", 16, true),
             source.Version.Revision == 0 ? Label("保存後に区画と素材を診断します。") :
             issues.Length == 0 ? Badge("図形以外の問題なし") :

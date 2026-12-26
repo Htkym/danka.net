@@ -34,7 +34,8 @@ internal sealed partial class MemorialWorkspace
                     trash = next;
                     SetDraft(null);
                 })) : null,
-            Allowed(Permission.EditLedger) && !trash ? Btn("NewDeceased", "故人を追加", () => Close(StartDeceased), primary: true) : null);
+            Allowed(Permission.EditLedger) && !trash ? Btn("NewDeceased", "故人を追加", () => Close(StartDeceased), primary: true) : null,
+            RegisterPdfButton(false), RegisterPdfButton(true));
         if (records.Count == 0)
             return ListArea(toolbar, Empty(search.Length != 0 ? "該当する過去帳がありません" : trash
                 ? "ごみ箱は空です" : "名簿から人物を選んで、最初の故人を登録できます。"));

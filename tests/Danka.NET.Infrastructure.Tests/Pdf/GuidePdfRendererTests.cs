@@ -225,7 +225,7 @@ public sealed class GuidePdfRendererTests
     private static object ReadProperty(object value, string name) =>
         value.GetType().GetProperty(name)?.GetValue(value) ?? throw new InvalidOperationException("PDF structure was incomplete.");
 
-    private static string CreateArtifactDirectory()
+    internal static string CreateArtifactDirectory()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(root.FullName, "danka.net.slnx")))

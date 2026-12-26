@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using CsCheck;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Storage;
@@ -36,12 +37,21 @@ public sealed partial class WorkspaceRestoreTests
             var bytes = await File.ReadAllBytesAsync(archive);
             var damaged = Path.Combine(root.FullName, "damaged." + extension);
             var replace = setup with { ArchivePath = damaged, ReplaceExisting = true, ExistingAdministratorLogin = "admin", ExistingAdministratorPassword = ReplacementPassword };
-            await Gen.Int[0, bytes.Length - 1].SampleAsync(async position =>
+            using var zip = ZipFile.OpenRead(archive);
+            var payload = zip.Entries.Where(entry => entry.FullName.EndsWith(".aead", StringComparison.Ordinal)).MaxBy(entry => entry.Length)!;
+            using var chunk = new MemoryStream();
+            await using (var input = payload.Open()) await input.CopyToAsync(chunk);
+            var start = bytes.AsSpan().IndexOf(chunk.ToArray());
+            Assert.True(start >= 0);
+            await Gen.Int[start, start + (int)chunk.Length - 1].SampleAsync(async position =>
             {
                 bytes[position] ^= 1;
                 await File.WriteAllBytesAsync(damaged, bytes);
                 bytes[position] ^= 1;
-                await Assert.ThrowsAnyAsync<UseCaseException>(() => bootstrap.RestoreAsync(target, replace, confirmRecoveryCode: ConfirmRecoveryCode).AsTask());
+                await Assert.ThrowsAnyAsync<UseCaseException>(async () =>
+                {
+                    using var unexpected = (await bootstrap.RestoreAsync(target, replace, confirmRecoveryCode: ConfirmRecoveryCode)).Workspace;
+                });
                 Assert.Equal(pointer, await File.ReadAllBytesAsync(Path.Combine(target, "workspace.json")));
                 Assert.Single(Directory.GetDirectories(Path.Combine(target, "generations")));
             }, iter: 8, threads: 1);

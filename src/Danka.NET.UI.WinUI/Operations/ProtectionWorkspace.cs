@@ -275,6 +275,7 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
         {
             var result = await Send(Permission.BackupOrRestore, (bus, token) => bus.SendAsync(new CreateBackup(destination), token), ct);
             ShowArchive("暗号化バックアップ", result);
+            await Runtime.Files.OfferOutputActionsAsync(destination, ct);
         }
         finally { await UpdateHistoryAsync(ct); }
     }
@@ -297,7 +298,9 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
             {
                 var result = await Send(Permission.PortableExportOrImport, (bus, token) => bus.SendAsync(request, token), ct);
                 exporting = false;
+                recoveryCode = "";
                 ShowArchive("可搬形式のファイル", result);
+                await Runtime.Files.OfferOutputActionsAsync(destination, ct);
             }
             finally { await UpdateHistoryAsync(ct); }
         }

@@ -1,7 +1,10 @@
+using System.Diagnostics;
+using System.Drawing.Printing;
 using System.Security.Cryptography;
 using Danka.NET.Application.Assets;
 using Danka.NET.Application.Common;
 using Microsoft.Windows.Storage.Pickers;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -12,6 +15,79 @@ namespace Danka.NET.UI.WinUI;
 
 public sealed class WorkspaceFileInteraction(Func<IntPtr> getWindowHandle, WorkspaceInteraction interaction)
 {
+    public async ValueTask OfferOutputActionsAsync(string path, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var extension = Path.GetExtension(path).ToLowerInvariant();
+        if (!Path.IsPathFullyQualified(path) || extension is not (".pdf" or ".csv" or ".dankabackup" or ".dankaexport"))
+            throw new ArgumentException("Unsupported output path.", nameof(path));
+        var dialog = interaction.Dialog("ファイルを保存しました", path);
+        var folder = new Button { Content = "フォルダーを表示" };
+        AutomationProperties.SetAutomationId(folder, "ShowOutputFolder");
+        var showFolder = false;
+        folder.Click += (_, _) => { showFolder = true; dialog.Hide(); };
+        dialog.Content = new StackPanel { Spacing = 12, Children =
+        {
+            new TextBlock { Text = path, TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap, IsTextSelectionEnabled = true }, folder
+        }};
+        if (extension is ".pdf" or ".csv")
+        {
+            dialog.PrimaryButtonText = "ファイルを開く";
+            dialog.SecondaryButtonText = "このまま印刷";
+        }
+        dialog.CloseButtonText = "閉じる";
+        dialog.DefaultButton = ContentDialogButton.Close;
+        var action = await WorkspaceInteraction.ShowAsync(dialog, value => value, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!showFolder && action == ContentDialogResult.None) return;
+        var printing = action == ContentDialogResult.Secondary;
+        try
+        {
+            if (printing && extension == ".pdf")
+            {
+                await PrintPdfAsync(path, cancellationToken);
+                return;
+            }
+            var target = showFolder ? Path.GetDirectoryName(path)! : path;
+            if ((File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0) throw new IOException();
+            cancellationToken.ThrowIfCancellationRequested();
+            using var process = Process.Start(new ProcessStartInfo(target) { UseShellExecute = true, Verb = printing ? "print" : "open" });
+        }
+        catch (Exception error) when (error is not (OperationCanceledException or UseCaseException or OutOfMemoryException))
+        {
+            throw new UseCaseException("OUTPUT_ACTION_FAILED", printing
+                ? "ファイルは保存済みです。印刷を開始できませんでした。プリンターと関連付けを確認してください。"
+                : "ファイルは保存済みです。保存先とファイルの関連付けを確認してください。");
+        }
+    }
+
+    private async Task PrintPdfAsync(string path, CancellationToken token)
+    {
+        var printers = await Task.Run(() => (Names: PrinterSettings.InstalledPrinters.Cast<string>().ToArray(),
+            Default: new PrinterSettings().PrinterName), token);
+        token.ThrowIfCancellationRequested();
+        if (printers.Names.Length == 0) throw new UseCaseException("NO_PRINTER", "PDFは保存済みです。印刷できるプリンターがありません。");
+        var printer = new ComboBox { Header = "プリンター", ItemsSource = printers.Names, SelectedItem = printers.Default };
+        AutomationProperties.SetAutomationId(printer, "OutputPrinter");
+        var dialog = interaction.Dialog("PDFを全ページ印刷", string.Empty);
+        dialog.Content = new StackPanel { Spacing = 12, Children =
+        {
+            new TextBlock { Text = Path.GetFileName(path), TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap }, printer
+        }};
+        dialog.PrimaryButtonText = "印刷";
+        dialog.CloseButtonText = "キャンセル";
+        dialog.IsPrimaryButtonEnabled = printer.SelectedIndex >= 0;
+        printer.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = printer.SelectedIndex >= 0;
+        if (!await WorkspaceInteraction.ShowAsync(dialog, result => result == ContentDialogResult.Primary, token)
+            || printer.SelectedItem is not string name) return;
+        await Task.Run(async () =>
+        {
+            using var job = new PrintDocument { DocumentName = "Danka.NET" };
+            job.PrinterSettings.PrinterName = name;
+            await ReportPrinter.PrintAsync(job, path, token);
+        }, token);
+    }
+
     public async ValueTask<bool> ConfirmVisitorBackgroundAsync(ReadOnlyMemory<byte> png, CancellationToken cancellationToken)
     {
         using var input = new InMemoryRandomAccessStream();

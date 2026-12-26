@@ -136,6 +136,7 @@ internal sealed partial class MemorialWorkspace
         var request = new ExportMemorialCsv(result.RuleSetId, result.TargetYear, result.InputContentSequence, path, true);
         var saved = await Send(Permission.ExportMemorialCsv, (bus, token) => bus.SendAsync(request, token), ct);
         Status = $"候補{saved.CandidateRows}件と算定不能{saved.UnresolvedRows}件をCSVに保存しました。";
+        await Runtime.Files.OfferOutputActionsAsync(path, ct);
 
         static UseCaseException Recalculate() => new("MEMORIAL_CALCULATION_REQUIRED", "現在の条件でもう一度算定してください。");
     }

@@ -273,5 +273,6 @@ internal sealed partial class BurialWorkspace
             guide.Entrance, guide.Start, guide.End, GuideConfirmed: true);
         var result = await Send(Permission.ExportVisitorGuide, (bus, token) => bus.SendAsync(export, token), ct);
         Status = $"案内PDFを保存しました（{result.BytesWritten:N0} バイト）。";
+        await Runtime.Files.OfferOutputActionsAsync(path, ct);
     }
 }

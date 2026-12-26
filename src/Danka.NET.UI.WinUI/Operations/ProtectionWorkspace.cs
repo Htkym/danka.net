@@ -10,7 +10,7 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
     private ProtectionEdit? draft;
     private SaveProtectionConfiguration? pending;
     private string reason = "";
-    private bool exporting;
+    private bool exporting, checkingCode;
     private string recoveryCode = "";
     private MaintenanceRunDetails? selected;
     private int filter;
@@ -67,6 +67,8 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
                     Btn("OpenPortableExport", "可搬形式の持出し", OpenExport, Allowed(Permission.PortableExportOrImport))),
                 Toolbar(
                     Label("実行履歴", 16, true),
+                    Btn("InspectIntegrity", "整合性を点検", () => Run(InspectAsync)),
+                    Btn("CheckRecovery", "回復コードを照合", () => Close(() => { Discard(); checkingCode = true; })),
                     Switcher("MaintenanceFilter", ["すべて", "自動", "手動", "要確認"], filter, value =>
                     {
                         filter = value;
@@ -82,6 +84,10 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
         if (draft is { } edit)
             return Split(main, "自動バックアップと自動ロック", Settings(edit), Escape, "設定を保存",
                 Dirty ? reason : null, Dirty ? text => { if (!Busy && Dirty) { reason = text; Changed(); } } : null);
+        if (checkingCode)
+            return Split(main, "回復コードの照合", VStack(12,
+                Secret("CheckRecoveryCode", "控えた回復コード", recoveryCode, value => { if (!Busy && checkingCode) recoveryCode = value; }),
+                Btn("ConfirmRecoveryCode", "照合する", () => Run(VerifyCodeAsync))), Escape);
         if (exporting)
             return Split(main, "可搬形式の持出し", VStack(12,
                 Badge("可搬形式には全個人情報が含まれます。", true),
@@ -236,6 +242,23 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
         await UpdateHistoryAsync(ct);
     }
 
+    private async Task InspectAsync(CancellationToken ct)
+    {
+        var count = await Send(Permission.BackupOrRestore, (bus, token) => bus.SendAsync(new VerifyIntegrity(), token), ct);
+        EnsureActive(ct);
+        Status = $"台帳と地図素材、現在の保存先の自動バックアップ {count} 件を点検しました。異常はありません。";
+    }
+
+    private async Task VerifyCodeAsync(CancellationToken ct)
+    {
+        var code = recoveryCode;
+        var matches = await Send(Permission.BackupOrRestore, (bus, token) => bus.SendAsync(new VerifyRecoveryCode(code), token), ct);
+        EnsureActive(ct);
+        if (!checkingCode || code != recoveryCode) return;
+        Discard();
+        Status = matches ? "回復コードがこの台帳の鍵と一致しました。" : "回復コードが一致しません。控えを確認してください。";
+    }
+
     private void OpenExport()
     {
         if (exporting) return;
@@ -289,7 +312,7 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
 
     protected override void Escape()
     {
-        if (draft is not null || selected is not null || exporting) Close(Discard);
+        if (draft is not null || selected is not null || exporting || checkingCode) Close(Discard);
     }
 
     protected override void Discard()
@@ -298,7 +321,7 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
         pending = null;
         reason = recoveryCode = "";
         selected = null;
-        exporting = false;
+        exporting = checkingCode = false;
     }
 
     protected override void OnUnmount()

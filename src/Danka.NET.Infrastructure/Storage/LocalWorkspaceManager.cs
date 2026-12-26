@@ -152,6 +152,23 @@ public sealed class LocalWorkspaceManager(WorkspaceBootstrap bootstrap, Password
         catch { Release(); throw; }
     }
 
+    public ValueTask<bool> VerifyRecoveryCodeAsync(string recoveryCode, CancellationToken cancellationToken) =>
+        UseWorkspaceAsync((current, _) => ValueTask.FromResult(current.VerifyRecoveryCode(recoveryCode)), cancellationToken);
+
+    public ValueTask<int> VerifyIntegrityAsync(CancellationToken cancellationToken) =>
+        new(Task.Run(async () => await UseWorkspaceAsync(async (current, token) =>
+        {
+            using var snapshot = await WorkspaceSnapshot.CreateAsync(current, clock, token).ConfigureAwait(false);
+            await WorkspaceBootstrap.ValidateDatabaseAsync(snapshot.Database, current.Keys.KeyId, token).ConfigureAwait(false);
+            await snapshot.VerifyAssetsAsync(token).ConfigureAwait(false);
+            await using var db = snapshot.Database.OpenContext();
+            var repository = new SqliteProtectionRepository(db);
+            var settings = await repository.GetSettingsAsync(token).ConfigureAwait(false);
+            if (settings.BackupTarget is null) return 0;
+            var runs = await repository.ListAutomaticBackupsAsync(token).ConfigureAwait(false);
+            return await WorkspaceArchiveWriter.InspectBackupsAsync(current, settings.BackupTarget, runs, token).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false), cancellationToken));
+
     public async ValueTask<StoredAsset> WriteAsync(Guid assetId, ReadOnlyMemory<byte> plaintext, CancellationToken cancellationToken = default)
     {
         var current = Acquire();

@@ -35,7 +35,9 @@ public sealed partial class WorkspaceArchiveWriter(LocalWorkspaceManager workspa
         try
         {
             using var snapshot = await WorkspaceSnapshot.CreateAsync(workspace, clock, token).ConfigureAwait(false);
-            await snapshot.VerifyAssetsAsync(token).ConfigureAwait(false);
+            if (snapshot.Assets.Any(asset => asset.StorageObjectId != asset.Id.ToString("N") + ".dasset"
+                || asset.KeyId != workspace.Keys.KeyId || asset.CryptoProfileId != AuthenticatedEnvelope.Profile))
+                throw new InvalidDataException("Invalid asset storage reference.");
             ArchiveHeader header;
             if (kind == ArchiveKind.Backup)
             {
@@ -59,6 +61,7 @@ public sealed partial class WorkspaceArchiveWriter(LocalWorkspaceManager workspa
             var manifest = await DescribeAsync(snapshot, header, token).ConfigureAwait(false);
             manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest);
             long length = 0;
+            string? verification = null;
             staged = await new OutputFileStore().StageStreamAsync(destination, async (stream, cancellation) =>
             {
                 var sources = new List<ArchiveSourceEntry>
@@ -96,9 +99,10 @@ public sealed partial class WorkspaceArchiveWriter(LocalWorkspaceManager workspa
                     await ProtectedArchive.WriteAsync(stream, header, key, sources, cancellation).ConfigureAwait(false);
                 }
                 length = stream.Length;
+                if (kind == ArchiveKind.Backup) verification = ProtectedArchive.BackupVerification(stream, workspace.DatasetId, key, cancellation);
                 await ProtectedArchive.ReadAsync(stream, header, key, static (_, input, ct) => input.CopyToAsync(Stream.Null, ct), cancellation).ConfigureAwait(false);
             }, token).ConfigureAwait(false);
-            return new StagedArchive(staged, new(archiveId, workspace.DatasetId, snapshot.ContentSequence, length));
+            return new StagedArchive(staged, new(archiveId, workspace.DatasetId, snapshot.ContentSequence, length, verification));
         }
         catch
         {

@@ -1,4 +1,5 @@
 using Danka.NET.Infrastructure.Protection;
+using System.Security.Cryptography;
 using Danka.NET.Infrastructure.Security;
 
 namespace Danka.NET.Infrastructure.Storage;
@@ -39,6 +40,18 @@ public sealed class WorkspaceHandle : IDisposable
         if (keys is not null) return;
         keys = opened ?? KeyProtection.UnlockLocal(ring);
         database = new(Path.Combine(GenerationDirectory, "dataset.db"), keys, clock);
+    }
+
+    internal bool VerifyRecoveryCode(string recoveryCode)
+    {
+        try
+        {
+            using var recovered = KeyProtection.UnlockRecovery(ring, recoveryCode);
+            return CryptographicOperations.FixedTimeEquals(recovered.DatabaseKey, Keys.DatabaseKey)
+                & CryptographicOperations.FixedTimeEquals(recovered.AssetKey, Keys.AssetKey)
+                & CryptographicOperations.FixedTimeEquals(recovered.BackupKey, Keys.BackupKey);
+        }
+        catch (Exception error) when (error is ArgumentException or CryptographicException or InvalidDataException) { return false; }
     }
 
     internal void Clear()

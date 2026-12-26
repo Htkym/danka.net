@@ -42,7 +42,7 @@ public sealed partial class WorkspaceArchiveWriter
         {
             key = workspace.Keys.BackupKey.ToArray();
             await using var newest = OutputFileStore.OpenForVerifiedDeletion(BackupPath(target, workspace.DatasetId, newestRunId));
-            await VerifyBackupAsync(newest, workspace.DatasetId, key, cancellationToken).ConfigureAwait(false);
+            await VerifyBackupAsync(newest, workspace.DatasetId, key, cancellationToken, runs.Single(run => run.Id == newestRunId).VerificationJson).ConfigureAwait(false);
 
             var previous = runs.Where(run => run.Id != newestRunId)
                 .OrderByDescending(run => run.StartedAtUtc).ThenBy(run => run.Id).ToArray();
@@ -54,7 +54,7 @@ public sealed partial class WorkspaceArchiveWriter
                 {
                     var kept = OutputFileStore.OpenForVerifiedDeletion(BackupPath(target, workspace.DatasetId, run.Id));
                     keepHandles.Add(kept);
-                    await VerifyBackupAsync(kept, workspace.DatasetId, key, cancellationToken).ConfigureAwait(false);
+                    await VerifyBackupAsync(kept, workspace.DatasetId, key, cancellationToken, run.VerificationJson).ConfigureAwait(false);
                 }
                 catch (FileNotFoundException) { deleted.Add(run.Id); missingKeptCopy = true; }
                 catch (DirectoryNotFoundException) { deleted.Add(run.Id); missingKeptCopy = true; }
@@ -68,7 +68,7 @@ public sealed partial class WorkspaceArchiveWriter
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     await using var candidate = OutputFileStore.OpenForVerifiedDeletion(BackupPath(target, workspace.DatasetId, run.Id));
-                    await VerifyBackupAsync(candidate, workspace.DatasetId, key, cancellationToken).ConfigureAwait(false);
+                    await VerifyBackupAsync(candidate, workspace.DatasetId, key, cancellationToken, run.VerificationJson).ConfigureAwait(false);
                     OutputFileStore.DeleteOwned(candidate.SafeFileHandle);
                     deleted.Add(run.Id);
                 }
@@ -94,6 +94,29 @@ public sealed partial class WorkspaceArchiveWriter
         }
     }
 
+    internal static async Task<int> InspectBackupsAsync(WorkspaceHandle workspace, string directory, IReadOnlyList<MaintenanceRun> runs, CancellationToken token)
+    {
+        var target = ValidateRetentionDirectory(workspace, directory);
+        var key = workspace.Keys.BackupKey.ToArray();
+        var count = 0;
+        try
+        {
+            foreach (var run in runs)
+            {
+                token.ThrowIfCancellationRequested();
+                var path = BackupPath(target, workspace.DatasetId, run.Id);
+                if (!string.Equals(run.OutputReference, path, StringComparison.OrdinalIgnoreCase)) continue;
+                await using var file = OutputFileStore.OpenForVerifiedDeletion(path);
+                if (run.VerificationJson is not null)
+                    await VerifyBackupAsync(file, workspace.DatasetId, key, token, run.VerificationJson).ConfigureAwait(false);
+                await VerifyBackupAsync(file, workspace.DatasetId, key, token).ConfigureAwait(false);
+                count++;
+            }
+            return count;
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
     private static bool IsAutomaticBackup(MaintenanceRunDetails run) => run.Id != Guid.Empty && run.Kind == MaintenanceKind.Backup &&
         run.Trigger is MaintenanceTrigger.Scheduled or MaintenanceTrigger.Startup && run.Status == MaintenanceStatus.Succeeded;
 
@@ -107,8 +130,14 @@ public sealed partial class WorkspaceArchiveWriter
         catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
     }
 
-    private static async Task VerifyBackupAsync(FileStream stream, Guid datasetId, byte[] key, CancellationToken cancellationToken)
+    internal static async Task VerifyBackupAsync(FileStream stream, Guid datasetId, byte[] key, CancellationToken cancellationToken, string? verification = null)
     {
+        if (verification is not null)
+        {
+            if (verification != ProtectedArchive.BackupVerification(stream, datasetId, key, cancellationToken))
+                throw new InvalidDataException("The file does not match its verified backup run.");
+            return;
+        }
         var header = await ProtectedArchive.ReadHeaderAsync(stream, cancellationToken).ConfigureAwait(false);
         if (header.Kind != ArchiveKind.Backup || header.DatasetId != datasetId) throw new InvalidDataException("Unexpected backup archive.");
         await ProtectedArchive.ReadAsync(stream, header, key, static (_, input, token) => input.CopyToAsync(Stream.Null, token), cancellationToken).ConfigureAwait(false);

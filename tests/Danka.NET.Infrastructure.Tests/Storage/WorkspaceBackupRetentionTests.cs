@@ -61,6 +61,25 @@ public sealed class WorkspaceBackupRetentionTests
     }
 
     [Fact, Trait("Acceptance", "T-SAFE-06")]
+    public async Task ASubstitutedValidArchiveCannotAuthorizeRetention()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var old = fixture.Run(MaintenanceTrigger.Scheduled, 1);
+        var newest = fixture.Run(MaintenanceTrigger.Scheduled, 2);
+        await fixture.CreateBackupAsync(old.Id);
+        await using (var staged = await fixture.Writer.StageBackupAsync(fixture.Path(newest.Id), default))
+        {
+            newest = newest with { VerificationJson = staged.Result.VerificationJson };
+            staged.Complete();
+        }
+        File.Copy(fixture.Path(old.Id), fixture.Path(newest.Id), true);
+        var result = await fixture.Writer.PruneAutomaticBackupsAsync(fixture.Output, newest.Id, [old, newest], 1, default);
+        Assert.Equal("BACKUP_RETENTION_FAILED", result.WarningCode);
+        Assert.Empty(result.DeletedRunIds);
+        Assert.True(File.Exists(fixture.Path(old.Id)));
+    }
+
+    [Fact]
     public async Task CorruptNewBackupPreventsEveryRetentionDeletion()
     {
         await using var fixture = await Fixture.CreateAsync();

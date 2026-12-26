@@ -103,7 +103,7 @@ public sealed partial class WorkspaceBootstrap(PasswordCredentials passwords, Ti
             await ResolveInterruptedRestoreAsync(root, abandonUnpublished: false, cancellationToken).ConfigureAwait(false);
             var (pointer, manifest, ring, generation) = await ReadGenerationAsync(root, cancellationToken).ConfigureAwait(false);
             keys = KeyProtection.UnlockLocal(ring);
-            await ValidateDatabaseAsync(new(Path.Combine(generation, "dataset.db"), keys, clock, manifest.SchemaVersion), keys.KeyId, cancellationToken).ConfigureAwait(false);
+            await ValidateDatabaseAsync(new(Path.Combine(generation, "dataset.db"), keys, clock, manifest.SchemaVersion), keys.KeyId, cancellationToken, full: false).ConfigureAwait(false);
             if (manifest.SchemaVersion != DatasetMetadata.CurrentSchemaVersion)
                 throw Error("WORKSPACE_UPGRADE_REQUIRED", "以前の形式の保存先です。管理者として保存形式を更新してください。元のデータは保持されます。");
             var handle = new WorkspaceHandle(root, generation, pointer, keys, ring, ownership, clock);
@@ -137,18 +137,21 @@ public sealed partial class WorkspaceBootstrap(PasswordCredentials passwords, Ti
         return (pointer, manifest, ring, generation);
     }
 
-    private static async ValueTask ValidateDatabaseAsync(EncryptedDatasetDatabase database, Guid expectedKeyId, CancellationToken cancellationToken)
+    internal static async ValueTask ValidateDatabaseAsync(EncryptedDatasetDatabase database, Guid expectedKeyId, CancellationToken cancellationToken, bool full = true)
     {
         await using var db = database.OpenContext();
         DatasetSchemaValidator.Validate(db, database.SchemaVersion);
-        await using var command = db.Database.GetDbConnection().CreateCommand();
-        command.CommandText = "PRAGMA integrity_check";
-        await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
-            if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false) || reader.GetString(0) != "ok" || await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                throw InvalidWorkspace();
-        command.CommandText = "PRAGMA foreign_key_check";
-        await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
-            if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) throw InvalidWorkspace();
+        if (full)
+        {
+            await using var command = db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = "PRAGMA integrity_check";
+            await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+                if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false) || reader.GetString(0) != "ok" || await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    throw InvalidWorkspace();
+            command.CommandText = "PRAGMA foreign_key_check";
+            await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+                if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) throw InvalidWorkspace();
+        }
         if (!await db.Set<AppUser>().AnyAsync(user => user.Role == UserRole.Administrator && user.Status == UserStatus.Active, cancellationToken).ConfigureAwait(false) ||
             await db.Set<ProtectionSettings>().CountAsync(value => value.RecoveryKeyId == expectedKeyId, cancellationToken).ConfigureAwait(false) != 1 ||
             await db.Set<GuideTemplateSettings>().CountAsync(cancellationToken).ConfigureAwait(false) != (database.SchemaVersion < 3 ? 1 : GuideTemplateSettings.Profiles.Count))

@@ -1,10 +1,10 @@
-using System.Collections.ObjectModel;
 using Danka.NET.Domain.Common;
 
 namespace Danka.NET.Domain.Maps;
 
 public sealed class MapEditHistory
 {
+    private const int HistoryLimit = 100;
     private readonly double canvasWidth;
     private readonly double canvasHeight;
     private readonly List<IReadOnlyList<MapShapeDraft>> undo = [];
@@ -16,7 +16,7 @@ public sealed class MapEditHistory
         ArgumentNullException.ThrowIfNull(initial);
         this.canvasWidth = canvasWidth;
         this.canvasHeight = canvasHeight;
-        current = Snapshot(initial);
+        current = Array.AsReadOnly(initial.ToArray());
         Validate(current);
     }
 
@@ -27,12 +27,13 @@ public sealed class MapEditHistory
     public void Apply(IEnumerable<MapShapeDraft> next)
     {
         ArgumentNullException.ThrowIfNull(next);
-        var proposed = Snapshot(next);
+        var proposed = next.ToArray();
         Validate(proposed);
-        proposed = InvalidateChangedVerification(proposed);
+        InvalidateChangedVerification(proposed);
         if (current.SequenceEqual(proposed)) return;
+        if (undo.Count == HistoryLimit) undo.RemoveAt(0);
         undo.Add(current);
-        current = proposed;
+        current = Array.AsReadOnly(proposed);
         redo.Clear();
     }
 
@@ -67,13 +68,18 @@ public sealed class MapEditHistory
         Apply(current.Append(duplicate));
     }
 
-    private IReadOnlyList<MapShapeDraft> InvalidateChangedVerification(IReadOnlyList<MapShapeDraft> proposed)
+    private void InvalidateChangedVerification(MapShapeDraft[] proposed)
     {
+        if (!proposed.Any(shape => shape.VerificationRecordId.HasValue)) return;
         var existing = current.ToDictionary(shape => shape.ShapeId);
-        return Snapshot(proposed.Select(shape =>
-            !existing.TryGetValue(shape.ShapeId, out var previous) || previous.Bounds != shape.Bounds || previous.BurialSpaceId != shape.BurialSpaceId
-                ? shape with { VerificationRecordId = null }
-                : shape));
+        for (var index = 0; index < proposed.Length; index++)
+        {
+            var shape = proposed[index];
+            if (shape.VerificationRecordId.HasValue &&
+                (!existing.TryGetValue(shape.ShapeId, out var previous) || previous.Bounds != shape.Bounds ||
+                 previous.BurialSpaceId != shape.BurialSpaceId || previous.VerificationRecordId != shape.VerificationRecordId))
+                proposed[index] = shape with { VerificationRecordId = null };
+        }
     }
 
     private void Validate(IReadOnlyList<MapShapeDraft> shapes)
@@ -94,7 +100,4 @@ public sealed class MapEditHistory
         }
         if (issues.Count != 0) throw new DomainValidationException(issues);
     }
-
-    private static IReadOnlyList<MapShapeDraft> Snapshot(IEnumerable<MapShapeDraft> source) =>
-        new ReadOnlyCollection<MapShapeDraft>(source.ToList());
 }

@@ -106,6 +106,22 @@ public sealed class MapEditHistoryTests
         Assert.False(history.Current is List<MapShapeDraft>);
     }
 
+    [Fact]
+    public void Undo_keeps_the_last_hundred_edits_and_redo_restores_them()
+    {
+        var shape = Shape(0);
+        var history = new MapEditHistory(200, 100, [shape]);
+        for (var i = 1; i <= 120; i++)
+            history.Apply([shape with { Bounds = shape.Bounds with { X = i } }]);
+
+        for (var i = 0; i < 100; i++) Assert.True(history.Undo());
+        Assert.False(history.Undo());
+        Assert.Equal(20, Assert.Single(history.Current).Bounds.X);
+        for (var i = 0; i < 100; i++) Assert.True(history.Redo());
+        Assert.False(history.Redo());
+        Assert.Equal(120, Assert.Single(history.Current).Bounds.X);
+    }
+
     private static MapShapeDraft Shape(double x, Guid? burialSpaceId = null, Guid? verificationRecordId = null) =>
         new(Guid.NewGuid(), new(x, 10, 10, 10), burialSpaceId, verificationRecordId, 0);
 }

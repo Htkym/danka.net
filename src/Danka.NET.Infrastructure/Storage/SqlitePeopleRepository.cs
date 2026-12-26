@@ -59,17 +59,14 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
     {
         var deaths = Deceased(key, householdId, deleted);
         if (take.HasValue) deaths = deaths.Take(take.Value);
-        var links = db.Set<DeceasedHouseholdLink>().Where(l => !l.IsDeleted).GroupBy(l => l.DeceasedRecordId)
-            .Select(g => new { Id = g.Key, Count = g.Count() });
+        var links = db.Set<DeceasedHouseholdLink>().FromSqlRaw("SELECT * FROM DeceasedHouseholdLink WHERE IsDeleted = 0");
         var names = db.Set<DharmaNameRecord>().Where(n => n.Status == CurrentRecordStatus.Current);
         return await (from d in deaths
-                      join link in links on d.Id equals link.Id into households
-                      from link in households.DefaultIfEmpty()
                       join name in names on d.PersonId equals name.PersonId into active
                       from name in active.DefaultIfEmpty()
                       select new DeceasedListRow(d.Id, d.Revision, d.IsDeleted, d.SecularNameRaw, d.SecularReadingRaw, name.NameRaw,
                           d.DeathDate.RawText, d.DeathDate.GregorianYear, d.DeathDate.VerificationStatus,
-                          d.RecordedAgeLabel, d.RecordedAgeText, (int?)link.Count ?? 0))
+                          d.RecordedAgeLabel, d.RecordedAgeText, links.Count(l => l.DeceasedRecordId == d.Id)))
             .ToArrayAsync(token).ConfigureAwait(false);
     }
 

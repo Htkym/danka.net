@@ -92,9 +92,7 @@ public sealed class LocalWorkspaceManager(WorkspaceBootstrap bootstrap, Password
         try
         {
             candidate = await bootstrap.OpenAsync(directory, cancellationToken).ConfigureAwait(false);
-            await using var db = candidate.Database.OpenContext();
-            var demo = await db.Set<DatasetMetadata>().Select(value => value.IsDemo).SingleAsync(cancellationToken).ConfigureAwait(false);
-            Attach(candidate, demo);
+            Attach(candidate, candidate.OpenedDemo);
             candidate = null;
         }
         finally { candidate?.Dispose(); FinishOpening(); }

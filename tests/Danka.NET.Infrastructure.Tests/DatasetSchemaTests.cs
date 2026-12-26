@@ -9,6 +9,17 @@ namespace Danka.NET.Infrastructure.Tests;
 
 public sealed class DatasetSchemaTests : IDisposable
 {
+    [Fact]
+    public void CompiledSchemaMatchesStartupFingerprint()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = new DankaDbContext(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options);
+        db.CreateSchema();
+        var actual = DatasetSchemaValidator.Fingerprint(connection);
+        Assert.True(DatasetSchemaValidator.CurrentFingerprint == actual, $"Expected startup fingerprint {actual}");
+    }
+
     private readonly string directory = Path.Combine(Path.GetTempPath(), "Danka.NET.SchemaTests", Guid.NewGuid().ToString("N"));
     private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
     private readonly SqliteConnection connection;

@@ -20,6 +20,7 @@ public sealed class WorkspaceHandle : IDisposable
     public Guid DatasetId => ring.DatasetId;
     public Guid InstallationId { get; }
     public Guid GenerationId { get; }
+    internal bool OpenedDemo { get; init; }
     public EncryptedDatasetDatabase Database => database ?? throw new ObjectDisposedException(nameof(EncryptedDatasetDatabase));
 
     internal SqliteAuthenticationGateway Gateway(PasswordCredentials passwords, TimeProvider provider)

@@ -71,7 +71,7 @@ public sealed class EncryptedDatasetDatabase
     internal DankaDbContext CreateContext(SqliteConnection connection) =>
         DankaDbContext.ForVersion(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options, SchemaVersion, clock);
 
-    public DankaDbContext OpenContext()
+    internal SqliteConnection OpenVerifiedConnection()
     {
         var connection = EncryptedSqlite.Open(path, keys.DatabaseKey);
         try
@@ -81,6 +81,16 @@ public sealed class EncryptedDatasetDatabase
             using (var reader = command.ExecuteReader())
                 if (!reader.Read() || !Guid.TryParse(reader.GetString(0), out var id) || id != keys.DatasetId || reader.GetInt32(1) != SchemaVersion || reader.GetInt32(2) != (SchemaVersion < 3 ? 1 : 2) || reader.Read())
                     throw new UseCaseException("DATASET_INVALID", "保存データの識別または形式を確認できません。元のデータは変更していません。");
+            return connection;
+        }
+        catch { connection.Dispose(); throw; }
+    }
+
+    public DankaDbContext OpenContext()
+    {
+        var connection = OpenVerifiedConnection();
+        try
+        {
             return DankaDbContext.ForVersion(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection, contextOwnsConnection: true).Options, SchemaVersion, clock);
         }
         catch { connection.Dispose(); throw; }

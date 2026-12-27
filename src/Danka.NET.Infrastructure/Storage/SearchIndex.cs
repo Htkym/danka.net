@@ -10,9 +10,18 @@ internal static class SearchIndex
 
     internal static IQueryable<Guid> Matches(DankaDbContext db, string key, string target)
     {
+        List<object?> parameters = [];
+        var sql = MatchSql(key, target, parameters);
+        return db.Database.SqlQuery<Guid>(System.Runtime.CompilerServices.FormattableStringFactory.Create(sql, [.. parameters]));
+    }
+
+    internal static string MatchSql(string key, string target, List<object?> parameters)
+    {
         var trigram = key.EnumerateRunes().Take(3).Count() == 3 && !key.Contains('\0');
         var pattern = trigram ? "\"" + key.Replace("\"", "\"\"") + "\"" : key;
-        var predicate = trigram ? "SearchIndex MATCH {0}" : "instr(Key, {0}) > 0";
+        var slot = "{" + parameters.Count + "}";
+        parameters.Add(pattern);
+        var predicate = trigram ? $"SearchIndex MATCH {slot}" : $"instr(Key, {slot}) > 0";
         var query = $"""
             SELECT Id AS Value FROM (
               WITH hits AS MATERIALIZED (SELECT Kind, EntityId FROM SearchIndex WHERE {predicate}),
@@ -51,7 +60,7 @@ internal static class SearchIndex
                 """,
             _ => throw new ArgumentOutOfRangeException(nameof(target))
         };
-        return db.Database.SqlQuery<Guid>(System.Runtime.CompilerServices.FormattableStringFactory.Create(query + ")", pattern));
+        return query + ")";
     }
 
     internal static void Create(SqliteConnection connection, SqliteTransaction? transaction)

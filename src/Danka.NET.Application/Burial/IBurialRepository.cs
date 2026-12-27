@@ -2,6 +2,7 @@ using Danka.NET.Domain.Records;
 namespace Danka.NET.Application.Burial;
 public interface IBurialRepository
 {
+    ValueTask<BurialCatalog> CatalogAsync(Guid? siteId, string key, bool deleted, CancellationToken token);
     ValueTask<IReadOnlyList<BurialSpaceListRow>> ListBurialSpaceAsync(Guid? siteId, Guid? locationId, string key, bool deleted, Guid? householdId, int? take, CancellationToken token);
     ValueTask<BurialSite?> FindSiteAsync(Guid id, CancellationToken token);
     ValueTask<LocationNode?> FindLocationAsync(Guid id, CancellationToken token);
@@ -9,7 +10,7 @@ public interface IBurialRepository
     ValueTask<bool> HasSpaceCodesAsync(Guid scopeId, string[] keys, CancellationToken token);
     ValueTask<BurialRight?> FindRightAsync(Guid id, CancellationToken token);
     ValueTask<IntermentRecord?> FindIntermentAsync(Guid id, CancellationToken token);
-    ValueTask<IReadOnlyList<BurialSite>> SitesAsync(CancellationToken token);
+    ValueTask<IReadOnlyList<BurialSiteDetails>> SitesAsync(CancellationToken token);
     ValueTask<IReadOnlyList<LocationNode>> LocationsAsync(Guid siteId, CancellationToken token);
     ValueTask<IReadOnlyList<BurialSpace>> SpacesAsync(Guid? siteId, Guid? locationId, string key, bool deleted, int skip, int take, CancellationToken token, Guid? householdId = null);
     ValueTask<IReadOnlyList<BurialRight>> RightsAsync(IReadOnlyCollection<Guid> ids, CancellationToken token);

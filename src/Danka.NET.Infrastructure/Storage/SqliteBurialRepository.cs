@@ -13,7 +13,14 @@ internal sealed partial class SqliteBurialRepository(DankaDbContext db) : IBuria
         await db.Set<BurialSpace>().AnyAsync(row => row.NumberingScopeNodeId == scopeId && keys.Contains(row.CodeKey), token).ConfigureAwait(false);
     public async ValueTask<BurialRight?> FindRightAsync(Guid id, CancellationToken token) => await db.Set<BurialRight>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
     public async ValueTask<IntermentRecord?> FindIntermentAsync(Guid id, CancellationToken token) => await db.Set<IntermentRecord>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
-    public async ValueTask<IReadOnlyList<BurialSite>> SitesAsync(CancellationToken token) => await db.Set<BurialSite>().AsNoTracking().OrderBy(value => value.NameRaw).ThenBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
+    public async ValueTask<IReadOnlyList<BurialSiteDetails>> SitesAsync(CancellationToken token) =>
+        await (from site in db.Set<BurialSite>()
+               join root in db.Set<LocationNode>().Where(n => n.Kind == LocationKind.Root) on site.Id equals root.BurialSiteId into roots
+               from root in roots.DefaultIfEmpty()
+               orderby site.NameRaw, site.Id
+               select new BurialSiteDetails(site.Id, site.Revision, new BurialSiteInput(site.NameRaw, site.Kind, site.NoteRaw), root.Id))
+            .ToArrayAsync(token).ConfigureAwait(false);
+
     public async ValueTask<IReadOnlyList<LocationNode>> LocationsAsync(Guid siteId, CancellationToken token) => await db.Set<LocationNode>().AsNoTracking().Where(value => value.BurialSiteId == siteId).OrderBy(value => value.SortOrder).ThenBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
     public async ValueTask<IReadOnlyList<BurialRight>> RightsAsync(IReadOnlyCollection<Guid> ids, CancellationToken token) => await db.Set<BurialRight>().Where(value => ids.Contains(value.BurialSpaceId)).OrderByDescending(value => value.CreatedAtUtc).ThenBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
     public async ValueTask<IReadOnlyList<IntermentRecord>> IntermentsAsync(IReadOnlyCollection<Guid> ids, CancellationToken token) => await db.Set<IntermentRecord>().Where(value => ids.Contains(value.BurialSpaceId)).OrderByDescending(value => value.CreatedAtUtc).ThenBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);

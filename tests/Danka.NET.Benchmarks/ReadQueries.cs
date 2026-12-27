@@ -12,7 +12,7 @@ internal sealed class ReadQueries(LocalWorkspaceManager manager, AuthenticationS
 
     public async Task<(Guid[] Ids, int Holders)> BurialsAsync(string search)
     {
-        var spaces = await burial.ListAsync(Temple.Site, search: search);
+        var spaces = search.Length == 0 ? (await burial.CatalogAsync()).Spaces : await burial.ListAsync(Temple.Site, search: search);
         return (spaces.Select(row => row.Id).ToArray(), spaces.Count(row => !string.IsNullOrEmpty(row.CurrentHolders)));
     }
 

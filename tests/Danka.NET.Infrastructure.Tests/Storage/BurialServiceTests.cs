@@ -53,6 +53,39 @@ public sealed class BurialServiceTests : IDisposable
         Assert.Equal(deceased.Id, Assert.Single(await register.ListAsync("架空法名")).Id);
     }
 
+    [Fact]
+    public async Task CatalogKeepsAllSiteChoicesAndOnlyTheSelectedTreeAndMatchingPlots()
+    {
+        await fixture.SignInAsync();
+        var service = Service;
+        Assert.Empty((await service.CatalogAsync()).Sites);
+        var east = Guid.NewGuid();
+        var west = Guid.NewGuid();
+        await service.SaveSiteAsync(new(Guid.NewGuid(), west, 0, new("B棟", BurialSiteKind.Columbarium)));
+        await service.SaveSiteAsync(new(Guid.NewGuid(), east, 0, new("A棟", BurialSiteKind.Columbarium, "正面")));
+        var root = Assert.Single(await service.LocationsAsync(west));
+        var floor = Guid.NewGuid();
+        await service.SaveLocationAsync(new(Guid.NewGuid(), floor, 0, new(west, root.Id, LocationKind.Floor, "二階", "２", 12)));
+        var slot = new BurialSpaceInput(west, floor, "東-０１", BurialSpaceKind.ColumbariumSlot, NoteRaw: "二列目");
+        var id = Guid.NewGuid();
+        await service.SaveSpaceAsync(new(Guid.NewGuid(), id, 0, slot));
+        var initial = await service.CatalogAsync();
+        Assert.Equal([east, west], initial.Sites.Select(row => row.Id));
+        Assert.Equal("正面", initial.Sites[0].Input.NoteRaw);
+        Assert.Equal(root.Id, initial.Sites[1].RootNodeId);
+        Assert.Equal(east, Assert.Single(initial.Locations).BurialSiteId);
+        Assert.Empty(initial.Spaces);
+        var selected = await service.CatalogAsync(west, "東 01");
+        Assert.Equal(await service.SitesAsync(), selected.Sites);
+        Assert.Equal(await service.LocationsAsync(west), selected.Locations);
+        Assert.Equal(slot, Assert.Single(selected.Spaces).Input);
+        await service.SetDeletedAsync(new(Guid.NewGuid(), id, 1, true, "重複"));
+        Assert.Empty((await service.CatalogAsync(west)).Spaces);
+        Assert.True(Assert.Single((await service.CatalogAsync(west, "０１", deleted: true)).Spaces).IsDeleted);
+        await fixture.SignInAsync("viewer");
+        await Assert.ThrowsAsync<UseCaseException>(() => service.CatalogAsync(west, deleted: true).AsTask());
+    }
+
     [Fact, Trait("Acceptance", "T-BUR-01"), Trait("Acceptance", "T-BUR-02")]
     public async Task LocationTreeAndNumberScopePreserveRawCodeAndRejectMovesDuplicatesAndReuse()
     {

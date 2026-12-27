@@ -53,15 +53,10 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
 
     private async Task<Catalog> ReadCatalogAsync(Guid? siteId, string search, Filter filter, Guid? scope, CancellationToken ct)
     {
-        var sites = await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetBurialSites(), token), ct);
-        var site = siteId.HasValue ? sites.SingleOrDefault(s => s.Id == siteId) : sites.FirstOrDefault();
-        if (site is null)
-        {
-            if (siteId.HasValue) throw Missing();
-            return new(sites, null, new([]), [], [], "", Filter.Active, null);
-        }
-        var locations = await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetLocations(site.Id), token), ct);
-        return await ReadRowsAsync(new(sites, site, new(locations), [], [], search, filter, scope), ct);
+        var query = new GetBurialCatalog(siteId, search, filter == Filter.Trash);
+        var rows = await Send(query.Deleted ? Permission.DeleteOrRestore : Permission.Read, (bus, token) => bus.SendAsync(query, token), ct);
+        var site = siteId.HasValue ? rows.Sites.SingleOrDefault(s => s.Id == siteId) ?? throw Missing() : rows.Sites.FirstOrDefault();
+        return new(rows.Sites, site, new(rows.Locations), rows.Spaces, [], search, filter, scope);
     }
 
     private async Task<Catalog> ReadRowsAsync(Catalog next, CancellationToken ct)

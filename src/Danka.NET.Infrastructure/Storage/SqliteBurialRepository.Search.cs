@@ -1,62 +1,122 @@
-using Danka.NET.Domain.Records;
+using System.Runtime.CompilerServices;
 using Danka.NET.Application.Burial;
+using Danka.NET.Domain.Dates;
+using Danka.NET.Domain.Records;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Danka.NET.Infrastructure.Storage;
 
 internal sealed partial class SqliteBurialRepository
 {
-    public async ValueTask<IReadOnlyList<BurialSpace>> SpacesAsync(Guid? siteId, Guid? locationId, string key, bool deleted, int skip, int take, CancellationToken token, Guid? householdId = null) =>
-        await Filter(siteId, locationId, key, deleted, householdId).Skip(skip).Take(take).ToArrayAsync(token).ConfigureAwait(false);
+    public async ValueTask<IReadOnlyList<BurialSpace>> SpacesAsync(Guid? siteId, Guid? locationId, string key, bool deleted,
+        int skip, int take, CancellationToken token, Guid? householdId = null) =>
+        await db.Set<BurialSpace>().FromSql(Filter(siteId, locationId, key, deleted, householdId, false)).AsNoTracking()
+            .OrderBy(b => b.CodeKey).ThenBy(b => b.BurialSiteId).ThenBy(b => b.NumberingScopeNodeId).ThenBy(b => b.Id)
+            .Skip(skip).Take(take).ToArrayAsync(token).ConfigureAwait(false);
 
-    public async ValueTask<IReadOnlyList<BurialSpaceListRow>> ListBurialSpaceAsync(Guid? siteId, Guid? locationId, string key,
-        bool deleted, Guid? householdId, int? take, CancellationToken token)
+    private static FormattableString Filter(Guid? siteId, Guid? locationId, string key, bool deleted, Guid? householdId, bool catalog, int? take = null)
     {
-        var spaces = Filter(siteId, locationId, key, deleted, householdId);
-        if (take.HasValue) spaces = spaces.Take(take.Value);
-        var rows = await (from space in spaces
-                          join right in db.Set<BurialRight>().Where(r => r.Status == CurrentRecordStatus.Current)
-                              on space.Id equals right.BurialSpaceId into rights
-                          from right in rights.DefaultIfEmpty()
-                          join home in db.Set<Household>().Where(h => !h.IsDeleted) on right.HouseholdId equals home.Id into homes
-                          from home in homes.DefaultIfEmpty()
-                          join person in db.Set<Person>().Where(p => !p.IsDeleted) on right.HolderPersonId equals person.Id into people
-                          from person in people.DefaultIfEmpty()
-                          select new
-                          {
-                              space.Id, space.IsDeleted,
-                              Input = new BurialSpaceInput(space.BurialSiteId, space.NumberingScopeNodeId, space.CodeRaw, space.Kind,
-                                  space.UsageStatus, space.CheckStatus, space.CheckReasonRaw, space.RestrictionStatus, space.RestrictionNoteRaw, space.NoteRaw),
-                              Home = right.HouseholdId == null ? null : home.DisplayNameRaw ?? "削除済み世帯",
-                              Holder = right.HolderPersonId == null ? null : person.NameRaw ?? "削除済み人物"
-                          }).ToArrayAsync(token).ConfigureAwait(false);
-        return rows.GroupBy(row => row.Id).Select(group =>
+        List<object?> parameters = [deleted];
+        string Bind(object? value)
         {
-            var row = group.First();
-            var holders = group.Select(r => r.Home is null ? r.Holder : r.Holder is null ? r.Home : r.Home + " ・ " + r.Holder);
-            return new BurialSpaceListRow(row.Id, row.IsDeleted, row.Input, string.Join("、", holders));
-        }).ToArray();
+            var slot = "{" + parameters.Count + "}";
+            parameters.Add(value);
+            return slot;
+        }
+
+        var sql = "SELECT * FROM BurialSpace WHERE IsDeleted = {0}";
+        if (catalog) sql += " AND BurialSiteId IN chosen";
+        else if (siteId.HasValue) sql += " AND BurialSiteId = " + Bind(siteId);
+        if (locationId.HasValue) sql += " AND NumberingScopeNodeId = " + Bind(locationId);
+        if (householdId.HasValue)
+        {
+            var home = Bind(householdId);
+            sql += $"""
+                 AND EXISTS (SELECT 1 FROM Household WHERE Id = {home} AND NOT IsDeleted)
+                 AND Id IN (
+                    SELECT BurialSpaceId FROM BurialRight WHERE HouseholdId = {home} AND Status = 'Current'
+                    UNION ALL
+                    SELECT i.BurialSpaceId FROM DeceasedHouseholdLink l
+                    JOIN DeceasedRecord d ON d.Id = l.DeceasedRecordId AND NOT d.IsDeleted
+                    JOIN IntermentRecord i ON i.DeceasedRecordId = d.Id AND i.Status = 'Current'
+                    WHERE l.HouseholdId = {home} AND NOT l.IsDeleted)
+                """;
+        }
+        if (key.Length != 0) sql += " AND Id IN (" + SearchIndex.MatchSql(key, nameof(BurialSpace), parameters) + ")";
+        if (take.HasValue) sql += " ORDER BY CodeKey, BurialSiteId, NumberingScopeNodeId, Id LIMIT " + Bind(take);
+        return FormattableStringFactory.Create(sql, [.. parameters]);
     }
 
-    private IQueryable<BurialSpace> Filter(Guid? siteId, Guid? locationId, string key, bool deleted, Guid? householdId)
+    public ValueTask<BurialCatalog> CatalogAsync(Guid? siteId, string key, bool deleted, CancellationToken token) =>
+        ReadAsync(Filter(siteId, null, key, deleted, null, true), deleted, siteId, true, token);
+
+    public async ValueTask<IReadOnlyList<BurialSpaceListRow>> ListBurialSpaceAsync(Guid? siteId, Guid? locationId, string key,
+        bool deleted, Guid? householdId, int? take, CancellationToken token) =>
+        (await ReadAsync(Filter(siteId, locationId, key, deleted, householdId, false, take), deleted, null, false, token)
+            .ConfigureAwait(false)).Spaces;
+
+    private async ValueTask<BurialCatalog> ReadAsync(FormattableString filter, bool deleted, Guid? siteId, bool catalog, CancellationToken token)
     {
-        var spaces = db.Set<BurialSpace>().AsNoTracking().Where(value => value.IsDeleted == deleted &&
-            (siteId == null || value.BurialSiteId == siteId) && (locationId == null || value.NumberingScopeNodeId == locationId));
-        if (householdId is { } requestedHousehold)
+        var parameters = filter.GetArguments();
+        var header = catalog ? $$"""
+            WITH chosen(Id) AS (SELECT COALESCE({{{parameters.Length}}}, (SELECT Id FROM BurialSite ORDER BY NameRaw, Id LIMIT 1)))
+            SELECT 0 AS Section, s.Id AS RecordId, s.Revision, s.NameRaw, s.Kind, s.NoteRaw, s.Id AS Site, root.Id AS Scope,
+                   NULL, NULL, NULL, NULL, NULL, NULL, 0 AS Position, s.NameRaw AS SortKey
+              FROM BurialSite s LEFT JOIN LocationNode root ON root.BurialSiteId = s.Id AND root.Kind = 'Root'
+            UNION ALL
+            SELECT 1, n.Id, n.Revision, n.NameRaw, n.Kind, n.CodeRaw, n.BurialSiteId, n.ParentId,
+                   NULL, NULL, NULL, NULL, NULL, NULL, n.SortOrder, n.Id
+              FROM LocationNode n WHERE n.BurialSiteId IN chosen
+            UNION ALL
+            """ : "";
+        var sql = header + $"""
+
+            SELECT 2 AS Section, b.Id AS RecordId, b.Revision, b.CodeRaw, b.Kind, b.NoteRaw, b.BurialSiteId AS Site, b.NumberingScopeNodeId AS Scope,
+                   b.UsageStatus, b.CheckStatus, b.CheckReasonRaw, b.RestrictionStatus, b.RestrictionNoteRaw,
+                   group_concat(concat_ws(' ・ ',
+                       CASE WHEN r.HouseholdId IS NOT NULL THEN COALESCE(h.DisplayNameRaw, '削除済み世帯') END,
+                       CASE WHEN r.HolderPersonId IS NOT NULL THEN COALESCE(p.NameRaw, '削除済み人物') END), '、' ORDER BY r.CreatedAtUtc DESC, r.Id),
+                   0 AS Position, b.CodeKey AS SortKey
+              FROM ({filter.Format}) b
+              LEFT JOIN BurialRight r ON r.BurialSpaceId = b.Id AND r.Status = 'Current'
+              LEFT JOIN Household h ON h.Id = r.HouseholdId AND NOT h.IsDeleted
+              LEFT JOIN Person p ON p.Id = r.HolderPersonId AND NOT p.IsDeleted
+             GROUP BY b.Id
+             ORDER BY Section, Position, SortKey, Site, Scope, RecordId
+            """;
+        var query = db.GetService<IRawSqlCommandBuilder>().Build(sql, catalog ? [.. parameters, siteId] : parameters, db.Model);
+        await using var result = await query.RelationalCommand.ExecuteReaderAsync(new(db.GetService<IRelationalConnection>(),
+            query.ParameterValues, null, db, db.GetService<IRelationalCommandDiagnosticsLogger>()), token).ConfigureAwait(false);
+        var reader = result.DbDataReader;
+        List<BurialSiteDetails> sites = [];
+        List<LocationDetails> locations = [];
+        List<BurialSpaceListRow> spaces = [];
+        while (reader.Read())
         {
-            spaces = spaces.Where(space =>
-                db.Set<Household>().Any(household => household.Id == requestedHousehold && !household.IsDeleted) &&
-                (db.Set<BurialRight>().Any(right => right.BurialSpaceId == space.Id && right.HouseholdId == requestedHousehold && right.Status == CurrentRecordStatus.Current) ||
-                 db.Set<IntermentRecord>().Any(interment => interment.BurialSpaceId == space.Id && interment.Status == CurrentRecordStatus.Current &&
-                    db.Set<DeceasedRecord>().Any(deceased => deceased.Id == interment.DeceasedRecordId && !deceased.IsDeleted &&
-                        db.Set<DeceasedHouseholdLink>().Any(link => link.DeceasedRecordId == deceased.Id && link.HouseholdId == requestedHousehold && !link.IsDeleted)))));
+            token.ThrowIfCancellationRequested();
+            var id = reader.GetGuid(1);
+            switch (reader.GetInt32(0))
+            {
+                case 0:
+                    var input = new BurialSiteInput(reader.GetString(3), Enum.Parse<BurialSiteKind>(reader.GetString(4)), Text(5));
+                    sites.Add(new(id, reader.GetInt64(2), input, reader.GetGuid(7)));
+                    break;
+                case 1:
+                    locations.Add(new(id, reader.GetInt64(2), reader.GetGuid(6), reader.IsDBNull(7) ? null : reader.GetGuid(7),
+                        Enum.Parse<LocationKind>(reader.GetString(4)), reader.GetString(3), Text(5), reader.GetInt32(14)));
+                    break;
+                default:
+                    spaces.Add(new(id, deleted, new(reader.GetGuid(6), reader.GetGuid(7), reader.GetString(3),
+                        Enum.Parse<BurialSpaceKind>(reader.GetString(4)), Enum.Parse<UsageStatus>(reader.GetString(8)),
+                        Enum.Parse<VerificationStatus>(reader.GetString(9)), Text(10), Enum.Parse<RestrictionStatus>(reader.GetString(11)), Text(12), Text(5)), Text(13) ?? ""));
+                    break;
+            }
         }
-        if (key.Length != 0)
-        {
-            var ids = SearchIndex.Matches(db, key, nameof(BurialSpace));
-            spaces = spaces.Where(space => ids.Contains(space.Id));
-        }
-        return spaces.OrderBy(value => value.CodeKey).ThenBy(value => value.BurialSiteId).ThenBy(value => value.NumberingScopeNodeId)
-            .ThenBy(value => value.Id);
+        return new(sites, locations, spaces);
+
+        string? Text(int index) => reader.IsDBNull(index) ? null : reader.GetString(index);
     }
 }

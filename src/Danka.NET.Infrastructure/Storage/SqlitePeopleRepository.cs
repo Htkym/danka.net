@@ -25,6 +25,15 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
                select new DeathMembership(home.Id, home.Revision, home.DisplayNameRaw, link.RelationshipRaw, home.RepresentativePersonId == personId))
             .ToArrayAsync(token).ConfigureAwait(false);
     public async ValueTask<DeceasedRecord?> FindDeceasedAsync(Guid id, CancellationToken token) => await db.Set<DeceasedRecord>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
+    public async ValueTask<IReadOnlyList<DeceasedPersonInfo>> DeceasedPeopleInfoAsync(IReadOnlyCollection<Guid> people, CancellationToken token) =>
+        await (from person in db.Set<Person>().AsNoTracking()
+               join name in db.Set<DharmaNameRecord>().Where(n => n.Status == CurrentRecordStatus.Current)
+                   on person.Id equals name.PersonId into names
+               from name in names.DefaultIfEmpty()
+               where people.Contains(person.Id)
+               select new DeceasedPersonInfo(person.Id, person.BirthDate, name.NameRaw, name.ReadingRaw))
+            .ToArrayAsync(token).ConfigureAwait(false);
+
     public async ValueTask<LinkedDeath?> DeathForPersonAsync(Guid personId, CancellationToken token) =>
         await db.Set<DeceasedRecord>().AsNoTracking().Where(d => d.PersonId == personId && !d.IsDeleted)
             .Select(d => new LinkedDeath(d.Id, d.DeathDate)).SingleOrDefaultAsync(token).ConfigureAwait(false);
@@ -135,10 +144,10 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
         }
     }
 
-    public async ValueTask<IReadOnlyList<PersonSearchAlias>> AliasesAsync(Guid personId, CancellationToken token) => await db.Set<PersonSearchAlias>().Where(value => value.PersonId == personId && !value.IsDeleted).OrderBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
-    public async ValueTask<IReadOnlyList<PersonHouseholdLink>> PersonHouseholdsAsync(Guid personId, CancellationToken token) => await db.Set<PersonHouseholdLink>().Where(value => value.PersonId == personId && !value.IsDeleted).OrderBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
-    public async ValueTask<IReadOnlyList<DeceasedHouseholdLink>> DeceasedHouseholdsAsync(Guid deceasedId, CancellationToken token) => await db.Set<DeceasedHouseholdLink>().Where(value => value.DeceasedRecordId == deceasedId && !value.IsDeleted).OrderBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
-    public async ValueTask<IReadOnlyList<DeceasedPersonLink>> DeceasedPeopleAsync(Guid deceasedId, CancellationToken token) => await db.Set<DeceasedPersonLink>().Where(value => value.DeceasedRecordId == deceasedId && !value.IsDeleted).OrderBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
+    public async ValueTask<IReadOnlyList<PersonSearchAlias>> AliasesAsync(IReadOnlyCollection<Guid> ids, CancellationToken token) => await db.Set<PersonSearchAlias>().Where(value => ids.Contains(value.PersonId) && !value.IsDeleted).OrderBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
+    public async ValueTask<IReadOnlyList<PersonHouseholdLink>> PersonHouseholdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken token) => await db.Set<PersonHouseholdLink>().Where(value => ids.Contains(value.PersonId) && !value.IsDeleted).OrderBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
+    public async ValueTask<IReadOnlyList<DeceasedHouseholdLink>> DeceasedHouseholdsAsync(IReadOnlyCollection<Guid> ids, CancellationToken token) => await db.Set<DeceasedHouseholdLink>().Where(value => ids.Contains(value.DeceasedRecordId) && !value.IsDeleted).OrderBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
+    public async ValueTask<IReadOnlyList<DeceasedPersonLink>> DeceasedPeopleAsync(IReadOnlyCollection<Guid> ids, CancellationToken token) => await db.Set<DeceasedPersonLink>().Where(value => ids.Contains(value.DeceasedRecordId) && !value.IsDeleted).OrderBy(value => value.Id).ToArrayAsync(token).ConfigureAwait(false);
     public async ValueTask<DharmaNameRecord?> CurrentDharmaNameAsync(Guid personId, CancellationToken token) => await db.Set<DharmaNameRecord>().SingleOrDefaultAsync(value => value.PersonId == personId && value.Status == CurrentRecordStatus.Current, token).ConfigureAwait(false);
 
     public async ValueTask<IReadOnlyList<DharmaNameRecord>> DharmaNamesAsync(Guid personId, CancellationToken token) =>

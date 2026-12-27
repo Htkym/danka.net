@@ -67,7 +67,7 @@ public sealed class PersonService
     {
         var person = await transaction.People.FindPersonAsync(id, token).ConfigureAwait(false);
         if (person is null || person.IsDeleted != deleted) return null;
-        var details = await DetailsAsync(transaction.People, person, token).ConfigureAwait(false);
+        var details = (await DetailsAsync(transaction.People, [person], token).ConfigureAwait(false))[0];
         var death = await transaction.People.DeathForPersonAsync(id, token).ConfigureAwait(false);
         return details with
         {
@@ -83,10 +83,7 @@ public sealed class PersonService
         return executor.ReadAsync<IReadOnlyList<PersonDetails>>(deleted ? Permission.DeleteOrRestore : Permission.Read, async (transaction, token) =>
         {
             var rows = await transaction.People.SearchPeopleAsync(SearchText.Normalize(search), householdId, deleted, skip, take, token).ConfigureAwait(false);
-            var results = new List<PersonDetails>(rows.Count);
-            // ponytail: relations are loaded per displayed row, capped at100; batch if actual list latency requires it.
-            foreach (var row in rows) results.Add(await DetailsAsync(transaction.People, row, token).ConfigureAwait(false));
-            return results;
+            return await DetailsAsync(transaction.People, rows, token).ConfigureAwait(false);
         }, cancellationToken);
     }
 
@@ -101,12 +98,12 @@ public sealed class PersonService
             await DharmaNames.SaveLivingAsync(operation, request.PersonId, change, request.Reason, token).ConfigureAwait(false);
         var person = Store(operation, request.PersonId, request.Input, request.Reason, existing);
 
-        await LedgerRelations.ApplyAsync(operation, request.Aliases, await repository.AliasesAsync(person.Id, token).ConfigureAwait(false), value => value.Id,
+        await LedgerRelations.ApplyAsync(operation, request.Aliases, await repository.AliasesAsync([person.Id], token).ConfigureAwait(false), value => value.Id,
             (_, _) => ValueTask.CompletedTask,
             value => new PersonSearchAlias { Id = value.Id, PersonId = person.Id, Kind = value.Kind, TextRaw = value.TextRaw, ReadingRaw = value.ReadingRaw, SearchKey = AliasKey(value) },
             (row, value) => { row.Kind = value.Kind; row.TextRaw = value.TextRaw; row.ReadingRaw = value.ReadingRaw; row.SearchKey = AliasKey(value); },
             repository.Add, RequireRemoval, request.Reason, token).ConfigureAwait(false);
-        await LedgerRelations.ApplyAsync(operation, request.Households, await repository.PersonHouseholdsAsync(person.Id, token).ConfigureAwait(false), value => value.Id,
+        await LedgerRelations.ApplyAsync(operation, request.Households, await repository.PersonHouseholdsAsync([person.Id], token).ConfigureAwait(false), value => value.Id,
             async (value, ct) => { if ((await operation.Transaction.Households.FindAsync(value.HouseholdId, ct).ConfigureAwait(false)) is not { IsDeleted: false }) throw LedgerRelations.Invalid(); },
             value => new PersonHouseholdLink { Id = value.Id, PersonId = person.Id, HouseholdId = value.HouseholdId, RelationshipRaw = value.RelationshipRaw, NoteRaw = value.NoteRaw },
             (row, value) => { if (row.HouseholdId != value.HouseholdId) throw LedgerRelations.Invalid(); row.RelationshipRaw = value.RelationshipRaw; row.NoteRaw = value.NoteRaw; },
@@ -141,7 +138,14 @@ public sealed class PersonService
     private void RequireRemoval() => session.Capture(Permission.DeleteOrRestore);
     private static string AliasKey(SearchAliasInput value) => SearchText.Normalize(value.TextRaw) + "\n" + SearchText.Normalize(value.ReadingRaw);
     private static PersonInput ToInput(Person row) => new(row.NameRaw, row.ReadingRaw, row.PostalCodeRaw, row.AddressRaw, row.PhoneRaw, row.BirthDate, row.NoteRaw);
-    private static async ValueTask<PersonDetails> DetailsAsync(IPeopleRepository repository, Person row, CancellationToken token) => new(row.Id, row.Revision, ToInput(row),
-        (await repository.AliasesAsync(row.Id, token).ConfigureAwait(false)).Select(alias => new SearchAliasInput(alias.Id, alias.Kind, alias.TextRaw, alias.ReadingRaw)).ToArray(),
-        (await repository.PersonHouseholdsAsync(row.Id, token).ConfigureAwait(false)).Select(link => new HouseholdRelationInput(link.Id, link.HouseholdId, link.RelationshipRaw, link.NoteRaw)).ToArray(), row.IsDeleted);
+    private static async ValueTask<PersonDetails[]> DetailsAsync(IPeopleRepository repository, IReadOnlyList<Person> rows, CancellationToken token)
+    {
+        if (rows.Count == 0) return [];
+        var ids = rows.Select(p => p.Id).ToArray();
+        var aliases = (await repository.AliasesAsync(ids, token).ConfigureAwait(false)).ToLookup(a => a.PersonId);
+        var homes = (await repository.PersonHouseholdsAsync(ids, token).ConfigureAwait(false)).ToLookup(l => l.PersonId);
+        return rows.Select(row => new PersonDetails(row.Id, row.Revision, ToInput(row),
+            aliases[row.Id].Select(alias => new SearchAliasInput(alias.Id, alias.Kind, alias.TextRaw, alias.ReadingRaw)).ToArray(),
+            homes[row.Id].Select(link => new HouseholdRelationInput(link.Id, link.HouseholdId, link.RelationshipRaw, link.NoteRaw)).ToArray(), row.IsDeleted)).ToArray();
+    }
 }

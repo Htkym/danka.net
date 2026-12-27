@@ -62,7 +62,24 @@ for ($pair = 1; $pair -le $Pairs; $pair++) {
         if ($report.Errors -ne 0 -or $report.Platform -ne 'Release-x64' -or $report.Crypto -ne 'sqlite3mc-2.5.1-chacha20-raw256-v1') {
             throw "Invalid run $pair/$role."
         }
-        if ($null -eq $identity) { $identity = Get-WorkloadIdentity $report }
+        if ($null -eq $identity) {
+            $identity = Get-WorkloadIdentity $report
+            $temple = $report.Temple
+            $size = $temple.Households
+            if ($size -notin 1000, 3000 -or $temple.Deceased -ne 5 * $size -or $temple.Occupied -ne 0.8 * $size -or
+                $temple.ImageBytes -lt 12MB -or $temple.ImageHash -notmatch '^[0-9a-f]{64}$' -or
+                ($size -eq 3000 -and ($temple.Backups -ne 30 -or $temple.Audits -ne 100000)) -or
+                ($size -eq 1000 -and ($temple.Backups -ne 1 -or $temple.Audits -ne 30000))) {
+                throw 'Unexpected synthetic workload.'
+            }
+            foreach ($test in $limits.Keys) {
+                if ($test -notin $report.Samples.Name -or
+                    ($test -notin 'open','login','cold.open','cold.login' -and "warmup.$test" -notin $report.Samples.Name)) {
+                    throw "Missing scenario or warm-up for $test."
+                }
+            }
+        }
+        if ($size -eq 3000 -and $report.Temple.BackupBytes -lt 30L * 300000000) { throw 'Undersized backup set.' }
         if ($identity -ne (Get-WorkloadIdentity $report)) { throw "Workload mismatch at $pair/$role." }
         $reports[$role] += $report
     }
@@ -79,7 +96,7 @@ $rows = foreach ($name in $reports.A[0].Samples.Name) {
     $before = Get-BenchmarkStatistics $a.Ms
     $after = Get-BenchmarkStatistics $b.Ms
     $change = if ($before.Max -lt $after.Min -or $after.Max -lt $before.Min) {
-        [Math]::Round(100 * (1 - $after.Median / $before.Median), 2)
+        [Math]::Round(100 * (1 - $after.Median / $before.Median), 4)
     } else { 0 }
     $misses = @($b | Where-Object {
         ($limits.ContainsKey($name) -and $_.Ms -gt $limits[$name]) -or
@@ -101,5 +118,17 @@ $rows = foreach ($name in $reports.A[0].Samples.Name) {
 }
 $rows | Export-Csv -Path (Join-Path $target 'summary.csv')
 $rows | Format-Table Scenario, AMedian, BMedian, ReductionPercent, TargetMs, Misses, BytesMax, ConnectionsMax, SelectsMax
+$tightest = $rows | Where-Object TargetMs | Sort-Object { $_.BMax / $_.TargetMs } -Descending | Select-Object -First 1
+$checklist = @(
+    "結果の検査  件数・復号した画像の SHA-256・PDF 構造とサイズを検査。errors = 0。目標超過は summary.csv の Misses 欄を参照。"
+    "初回と定常  cold.open と cold.login は各プロセスで1回。warmup. の付く値は集計から除外。"
+    "交互測定  同じ端末で A → B を $Pairs 組。各回の JSON を保存。"
+    "データ分布  $size 世帯、$($temple.Deceased) 故人、$size 区画、監査 $($temple.Audits) 行、画像 $($temple.ImageBytes) バイト、バックアップ $($temple.Backups) 世代。"
+    "ばらつき  最小・中央値・最大を summary.csv に保存。範囲の重なる差は 0% として集計。"
+    "実行条件  $($report.Platform)、$($report.Runtime)、$($report.Crypto)。実行前後の DLL ハッシュを照合。"
+    "次の調査対象  $($tightest.Scenario) の最大 $($tightest.BMax) ms が、制限 $($tightest.TargetMs) ms に対する比率で最大。"
+)
+$checklist | Set-Content -LiteralPath (Join-Path $target 'checklist.txt')
+$checklist | Write-Host
 Write-Host "$Pairs alternating pairs, errors = 0. Reports in $target"
 if ($rows | Where-Object { $_.Misses -gt 0 }) { throw 'Candidate missed at least one target. See summary.csv.' }

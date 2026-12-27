@@ -65,10 +65,19 @@ function Start-Demo {
     $running = @(Get-Process -Name Danka.NET.UI.WinUI -ErrorAction SilentlyContinue | Where-Object { !$_.HasExited })
     if ($running) { throw "Close Danka.NET before starting the demo (PID $($running.Id -join ', '))." }
     $options = @(if ($script:owned) { '--no-build' })
-    $instance = & winapp run $project --arch x64 --detach --devtools off --json @options | ConvertFrom-Json
+    $instance = & winapp run $project --arch x64 --unique-identity --detach --devtools off --json @options | ConvertFrom-Json
     if ($LASTEXITCODE -or !$instance.ProcessId) { throw "The packaged application did not start ($LASTEXITCODE) $($instance | ConvertTo-Json -Compress)" }
     $script:AppPid = $instance.ProcessId
     $script:owned = Get-Process -Id $AppPid
+    $family = ($instance.AUMID -split '!')[0]
+    if ($family -notmatch '^[a-zA-Z0-9.-]+[.]wd[a-f0-9]+_[a-z0-9]+$') { throw 'The demo package identity is not isolated.' }
+    $path = Join-Path $env:LOCALAPPDATA "Packages/$family/LocalCache/Local/Danka.NET/preferences.json"
+    if (!$script:prefs) {
+        $script:prefs = $path
+        $script:original = if (Test-Path -LiteralPath $prefs) { [IO.File]::ReadAllText($prefs) }
+        if ($original -and ($original | ConvertFrom-Json).SkipSignIn) { throw 'The demo identity has automatic sign-in enabled.' }
+        Write-Host "Demo package $family"
+    } elseif ($prefs -ne $path) { throw 'The demo package identity changed after reopening.' }
     Invoke-DankaUI wait-for HubCreate -t 60000 | Out-Null
 }
 
@@ -111,6 +120,19 @@ function Save-OutputFile([string]$Path,[switch]$Existing) {
         }
     } while ($timer.Elapsed.TotalSeconds -lt 12)
     throw 'The file picker did not open.'
+}
+
+function Close-OutputDialog([string]$Name, [switch]$Document) {
+    Wait-Enabled ShowOutputFolder
+    $required = @('ShowOutputFolder','CloseButton')
+    if ($Document) {
+        Invoke-DankaUI wait-for PrimaryButton -p Name --value 'ファイルを開く' -t 3000 | Out-Null
+        Invoke-DankaUI wait-for SecondaryButton -p Name --value 'このまま印刷' -t 3000 | Out-Null
+        $required += 'PrimaryButton','SecondaryButton'
+    }
+    Test-UiPage "$Name-saved" $required
+    Invoke-Control CloseButton
+    Wait-Closed ShowOutputFolder
 }
 
 function Get-ControlWidth([string]$Id) {
@@ -160,8 +182,15 @@ function Select-Relation([string]$Id,[string]$Value,[string]$HitId) {
     Invoke-DankaUI focus TextBox --root $Id | Out-Null
     Invoke-DankaUI send-keys $Value --via send-input --verbatim | Out-Null
     if (!$HitId) {
-        Wait-Control $Value
-        $HitId = Find-Control "^$Id-[0-9a-f]{32}$"
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            $hits = @(Get-UiControls | Where-Object {
+                $_.automationId -match "^$Id-[0-9a-f]{32}$" -and $_.name.StartsWith("$Value　", [StringComparison]::Ordinal)
+            })
+            if ($hits.Count -gt 1) { throw "Ambiguous match for $Value in $Id" }
+            if ($hits.Count -eq 1) { $HitId = $hits[0].automationId; break }
+        } while ($timer.Elapsed.TotalSeconds -lt 12)
+        if (!$HitId) { throw "No suggestion for $Value in $Id" }
     }
     Wait-Control $HitId
     Send-Keys 'down enter'
@@ -197,7 +226,9 @@ public static class DemoInput {
         $expected = 'かくうやまだたろうのかぞく' * 10
         Invoke-DankaUI wait-for HouseholdName -p Value --value $expected -t 12000 | Out-Null
         if (![string]::Equals((Get-Field HouseholdName), $expected, [StringComparison]::Ordinal)) { throw 'IME text mismatch.' }
-        Write-Host "IME committed $($expected.Length) characters"
+        Invoke-DankaUI wait-for HouseholdReading -p Value --value $expected -t 12000 | Out-Null
+        if (![string]::Equals((Get-Field HouseholdReading), $expected, [StringComparison]::Ordinal)) { throw 'IME reading mismatch.' }
+        Write-Host "IME committed $($expected.Length) characters and suggested the matching reading"
         return $expected
     } finally {
         if (!$before -and [DemoInput]::Open($window)) { Send-Keys 'vk=0x1A' }
@@ -226,7 +257,11 @@ function Test-Roster {
     Wait-Enabled HouseholdName
     Invoke-DankaUI wait-for HouseholdName -p HasKeyboardFocus --value True -t 3000 | Out-Null
     if (![string]::Equals((Get-Field HouseholdName), $name, [StringComparison]::Ordinal)) { throw 'Close cancelled but draft not retained.' }
-    if ($JapaneseIme) { Set-Field HouseholdName '架空山田家' }
+    if ($JapaneseIme) {
+        if (![string]::Equals((Get-Field HouseholdReading), $name, [StringComparison]::Ordinal)) { throw 'The suggested reading was lost.' }
+        Set-Field HouseholdName '架空山田家'
+        Set-Field HouseholdReading 'かくうやまだけ'
+    }
     Send-Keys 'ctrl+s'
     Invoke-Control AddFamily
     Wait-Enabled PersonName
@@ -351,6 +386,7 @@ function Test-Memorial {
     Invoke-Control PrimaryButton
     $csv = Join-Path $run 'candidates.csv'
     Save-OutputFile $csv
+    Close-OutputDialog 'candidates' -Document
     Wait-Enabled ExportMemorialCsv
     if ((Get-Content -LiteralPath $csv -Raw) -notmatch '月日不明') { throw 'Expected year precision in CSV.' }
 }
@@ -612,9 +648,7 @@ $run = Join-Path $root ('artifacts/fleet-mvp/ui/' + [guid]::NewGuid().ToString('
 $workspace = Join-Path $run 'demo'
 [void][IO.Directory]::CreateDirectory($workspace)
 $password = [guid]::NewGuid().ToString('N')
-$prefs = Join-Path $env:LOCALAPPDATA 'Packages/21C4EF77-3453-47E3-9308-09EF46D53F2E_1z32rh13vfry6/LocalCache/Local/Danka.NET/preferences.json'
-$original = if (Test-Path -LiteralPath $prefs) { [IO.File]::ReadAllText($prefs) }
-if ($original -and ($original | ConvertFrom-Json).SkipSignIn) { throw 'Turn off automatic sign-in before the interactive demo.' }
+$prefs = $original = $null
 Write-Host $run
 try {
     Start-Demo
@@ -656,6 +690,7 @@ try {
     $backup = Join-Path $run 'manual.dankabackup'
     Invoke-Control CreateBackup
     Save-OutputFile $backup
+    Close-OutputDialog 'backup'
     Wait-Enabled CreateBackup
     if (!(Test-Path -LiteralPath $backup)) { throw 'No encrypted backup.' }
     $portable = Join-Path $run 'portable.dankaexport'
@@ -666,6 +701,7 @@ try {
     Invoke-Control ExportPortable
     Save-OutputFile $portable
     Invoke-Control PrimaryButton
+    Close-OutputDialog 'portable'
     Wait-Enabled CreateBackup
     if (!(Test-Path -LiteralPath $portable)) { throw 'No portable export.' }
     Test-UiPage 'history' @('CreateBackup',(Find-Control '^MaintenanceRunsGrid-[0-9a-f]'))
@@ -685,6 +721,12 @@ try {
         while (!$owned.WaitForExit(250) -and $closing.Elapsed.TotalSeconds -lt 12) {
             try { $controls = @(Get-UiControls) }
             catch { if (!$owned.HasExited) { Write-Warning $_ }; break }
+            if ('ShowOutputFolder' -in $controls.automationId) {
+                Invoke-Control CloseButton
+                Wait-Closed ShowOutputFolder
+                [void]$owned.CloseMainWindow()
+                continue
+            }
             if ($controls | Where-Object { $_.automationId -eq 'SecondaryButton' -and $_.name -eq '破棄' }) {
                 Invoke-Control SecondaryButton
                 break
@@ -696,7 +738,7 @@ try {
         }
         if (!$owned.WaitForExit(12000)) { Write-Warning "The demo process $AppPid is still open." }
     }
-    if ($owned -and $owned.HasExited -and (Test-Path -LiteralPath $prefs)) {
+    if ($prefs -and $owned -and $owned.HasExited -and (Test-Path -LiteralPath $prefs)) {
         $last = (Get-Content -LiteralPath $prefs -Raw | ConvertFrom-Json).LastWorkspaceDirectory
         if ($last -in $workspace,(Join-Path $run 'backup'),(Join-Path $run 'portable')) {
             if ($original) { [IO.File]::WriteAllText($prefs, $original) }

@@ -54,8 +54,12 @@ public sealed partial class MapService
                 approval is { Status: ApprovalStatus.Approved } ? approval.Revision : null);
         }, cancellationToken);
 
-    public ValueTask<IReadOnlyList<MapDiagnostic>> DiagnosticsAsync(Guid revisionId, CancellationToken cancellationToken = default) =>
-        executor.ReadAsync<IReadOnlyList<MapDiagnostic>>(Permission.Read, async (transaction, token) =>
+    public async ValueTask<IReadOnlyList<MapDiagnostic>> DiagnosticsAsync(Guid revisionId, CancellationToken cancellationToken = default)
+    {
+        var lease = session.Capture(Permission.Read);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(lease.CancellationToken, cancellationToken);
+        var backgrounds = new List<(AssetDescriptor? Image, string Message)>();
+        var snapshot = await executor.ReadAsync(Permission.Read, async (transaction, token) =>
         {
             if (revisionId == Guid.Empty) throw Invalid();
             var revision = await transaction.Maps.FindRevisionAsync(revisionId, token).ConfigureAwait(false) ?? throw new UseCaseException("MAP_REVISION_NOT_FOUND", "地図版が見つかりません。");
@@ -67,12 +71,12 @@ public sealed partial class MapService
             if (revision.InternalBackgroundAssetId is { } internalId)
             {
                 internalAsset = await transaction.Maps.FindAssetAsync(internalId, token).ConfigureAwait(false);
-                if (internalAsset is null || !await IsAssetHealthyAsync(internalAsset, token).ConfigureAwait(false)) results.Add(new("MissingOrCorruptAsset", "内部背景素材を確認できません。"));
+                backgrounds.Add((internalAsset, "内部背景素材を確認できません。"));
             }
             if (revision.VisitorBackgroundAssetId is { } visitorId)
             {
                 var visitorAsset = await transaction.Maps.FindAssetAsync(visitorId, token).ConfigureAwait(false);
-                if (visitorAsset is null || !await IsAssetHealthyAsync(visitorAsset, token).ConfigureAwait(false)) results.Add(new("MissingOrCorruptAsset", "来訪者用背景素材を確認できません。"));
+                backgrounds.Add((visitorAsset, "来訪者用背景素材を確認できません。"));
             }
 
             var checks = await transaction.Maps.SiteChecksAsync(document.BurialSiteId, token).ConfigureAwait(false);
@@ -96,8 +100,23 @@ public sealed partial class MapService
                 if (check != VerificationStatus.Confirmed)
                     results.Add(new("SpaceLocationUnconfirmed", "区画の所在確認が必要です。", null, id));
             }
-            return results;
-        }, cancellationToken);
+            return (results, transaction.DatasetId, transaction.ContentChangeSequence);
+        }, linked.Token).ConfigureAwait(false);
+        if (backgrounds.Count == 0) return snapshot.results;
+        var index = 0;
+        foreach (var (image, message) in backgrounds)
+        {
+            linked.Token.ThrowIfCancellationRequested();
+            if (image is null || !await IsAssetHealthyAsync(image, linked.Token).ConfigureAwait(false))
+                snapshot.results.Insert(index++, new("MissingOrCorruptAsset", message));
+        }
+        session.EnsureCurrent(lease);
+        return await executor.ReadAsync(Permission.Read, (transaction, _) =>
+        {
+            if (transaction.DatasetId != snapshot.DatasetId || transaction.ContentChangeSequence != snapshot.ContentChangeSequence) throw Conflict();
+            return ValueTask.FromResult(snapshot.results);
+        }, linked.Token).ConfigureAwait(false);
+    }
 
     private async ValueTask<bool> IsAssetHealthyAsync(AssetDescriptor asset, CancellationToken token)
     {

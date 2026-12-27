@@ -16,12 +16,14 @@ public sealed partial class MapService
 {
     private readonly WorkspaceExecutor executor;
     private readonly IAssetStore assets;
+    private readonly AuthenticationSession session;
 
     public MapService(IWorkspaceTransactionFactory transactions, AuthenticationSession session, IAssetStore assets, TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(assets);
         executor = new(transactions, session, timeProvider ?? TimeProvider.System);
         this.assets = assets;
+        this.session = session;
     }
 
     private static void ValidateDraft(MapDraftInput? content)

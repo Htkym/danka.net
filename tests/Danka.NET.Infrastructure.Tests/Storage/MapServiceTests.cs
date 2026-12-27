@@ -234,6 +234,33 @@ public sealed class MapServiceTests : IDisposable
         Assert.Equal("ACCESS_DENIED", (await Assert.ThrowsAsync<UseCaseException>(() => Service.PublishAsync(new(Guid.NewGuid(), revisionId, saved.Revision, "内部運用")).AsTask())).Code);
     }
 
+    [Fact]
+    public async Task DiagnosticAssetVerificationRejectsConcurrentLedgerChanges()
+    {
+        await fixture.SignInAsync();
+        var (site, _) = await AddSiteAndSpaceAsync();
+        var store = new FixturePngStore();
+        var service = new MapService(fixture.Transactions, fixture.Session, store, fixture.Clock);
+        var original = NewImage(AssetKind.OriginalImage);
+        var visitor = NewImage(AssetKind.VisitorMapImage);
+        visitor.DerivativeOfAssetId = original.Id;
+        visitor.MetadataPolicy = MetadataPolicy.ReencodedWithoutMetadata;
+        using (var db = fixture.Database.OpenContext()) { db.AddRange(original, visitor); db.SaveChanges(); }
+        var revision = Guid.NewGuid();
+        await service.SaveDraftAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, revision, 0, site, "照合中の図",
+            new(100, 100, [], VisitorBackground: new(visitor.Id, 1, 0, 0))));
+        store.OnRead = () =>
+        {
+            using var db = fixture.Database.OpenContext();
+            db.Set<DatasetMetadata>().Single().ContentChangeSequence++;
+            db.SaveChanges();
+        };
+        var failure = await Assert.ThrowsAsync<UseCaseException>(() => service.DiagnosticsAsync(revision).AsTask());
+        Assert.Equal("CONFLICT", failure.Code);
+        store.OnRead = fixture.Session.Lock;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.DiagnosticsAsync(revision).AsTask());
+    }
+
     [Fact, Trait("Acceptance", "T-MAP-10"), Trait("Acceptance", "T-MAP-11"), Trait("Acceptance", "T-PDF-02")]
     public async Task ApprovedBackgroundRoundTripsAndPublicationSwapRollsBackBeforeRetry()
     {
@@ -295,7 +322,13 @@ public sealed class MapServiceTests : IDisposable
     {
         internal static readonly byte[] Png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nQEAAAAASUVORK5CYII=");
         public ValueTask<StoredAsset> WriteAsync(Guid assetId, ReadOnlyMemory<byte> plaintext, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public ValueTask<byte[]> ReadAsync(StoredAsset asset, CancellationToken cancellationToken = default) => new(Png.ToArray());
+        internal Action? OnRead { get; set; }
+        public ValueTask<byte[]> ReadAsync(StoredAsset asset, CancellationToken cancellationToken = default)
+        {
+            OnRead?.Invoke();
+            cancellationToken.ThrowIfCancellationRequested();
+            return new(Png.ToArray());
+        }
     }
 
     private async Task<(Guid SiteId, Guid SpaceId)> AddSiteAndSpaceAsync()

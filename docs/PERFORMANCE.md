@@ -18,7 +18,22 @@ Windows x64 と PowerShell 7 を使い、同じ PC の同じ Windows アカウ�
 
 ### 改修前後のデータを準備する
 
-改修前と改修後の各作業ツリーのルートで実行します。各回の測定には専用のコピーを使います。
+旧版には計測用プロジェクトがありません。このブランチとその履歴がある作業ツリーから、比較用のコピーを作ります。
+改修前の `1ad57e5` の製品コードは `v0.1.0-beta.1` と同じです。`51d210c` の計測用プロジェクトは旧版と同じく100件ずつ読み、使用権の名義を個別に取得します。
+改修後の計測用プロジェクトは一覧用のクエリを呼びます。両者で異なるファイルは `ReadQueries.cs` だけです。
+
+```powershell
+$baselineRoot = Join-Path $PWD 'artifacts/fleet-mvp/benchmark-before'
+if (Test-Path -LiteralPath $baselineRoot) { throw 'Choose a new directory' }
+git clone --local --no-hardlinks --single-branch --no-tags --no-checkout . $baselineRoot
+if ($LASTEXITCODE) { throw 'Clone failed' }
+git -C $baselineRoot switch --detach 1ad57e5a13f8076c17e5dac8aacce6a11b7b839e
+if ($LASTEXITCODE) { throw 'Checkout failed' }
+git -C $baselineRoot restore --source 51d210c403e14501acf0fc73f748d3ebc96a3411 --worktree -- tests/Danka.NET.Benchmarks
+if ($LASTEXITCODE) { throw 'Benchmark setup failed' }
+```
+
+以下を改修前の `$baselineRoot` と改修後の作業ツリーのルートで、それぞれ実行します。各回の測定には専用のコピーを使います。
 旧版での長い読み込みに備え、測定中のセッションだけ無操作の上限を 2 時間に設定します。
 初回の準備では空のフォルダーを指定し、実データを使わないでください。
 バックアップの設定に絶対パスを記録するため、準備後はフォルダーを移動せずに測定します。
@@ -40,7 +55,7 @@ foreach ($size in 1000, 3000) {
 
 ### 同じ規模で交互に測る
 
-改修後の作業ツリーで `$baselineRoot` に改修前の作業ツリーの絶対パスを指定します。
+改修後の作業ツリーに戻り、`$baselineRoot` に比較用コピーの絶対パスを指定します。
 ほかのアプリの負荷と電源設定をそろえ、まず大規模、次に `$size = 1000` で標準規模を測ります。
 
 ```powershell

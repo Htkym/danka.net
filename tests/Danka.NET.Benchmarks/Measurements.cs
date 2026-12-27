@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using Danka.NET.Application.Assets;
+using Danka.NET.Application.Ledger;
 using Danka.NET.Application.Maps;
 using Danka.NET.Application.Memorial;
 using Danka.NET.Application.Security;
+using Danka.NET.Application.Settings;
 using Danka.NET.Application.Storage;
 using Danka.NET.Domain.Maps;
 using Danka.NET.Domain.Records;
@@ -20,6 +22,23 @@ internal sealed class Measurements(Temple temple, string directory, string works
 {
     private readonly List<Measurement> results = [];
     private readonly PasswordCredentials passwords = new();
+
+    public async Task<IReadOnlyList<Measurement>> FirstVisitAsync()
+    {
+        await using var manager = new LocalWorkspaceManager(new WorkspaceBootstrap(passwords), passwords);
+        using var session = new AuthenticationSession(manager);
+        await OpenAsync(manager, session, "cold.");
+        var settings = new DirectorySettingsService(manager, session);
+        var initial = await settings.GetAsync();
+        var households = await new HouseholdService(manager, session).ListAsync();
+        Require(households.Count == temple.Households && initial.ContentChangeSequence == (await settings.GetAsync()).ContentChangeSequence,
+            "Initial roster and directory");
+        var reader = new ReadQueries(manager, session);
+        using var queries = new Queries();
+        await MeasureBurials("first.", reader, queries);
+        await MeasureBurials("", reader, queries);
+        return results;
+    }
 
     public async Task<IReadOnlyList<Measurement>> RunAsync()
     {
@@ -51,18 +70,7 @@ internal sealed class Measurements(Temple temple, string directory, string works
         {
             using (var queries = new Queries())
             {
-                await Measure(phase + "burial.list", () => reader.BurialsAsync(""), rows =>
-                {
-                    Require(rows.Holders == temple.Occupied && rows.Ids.ToHashSet().SetEquals(
-                        Enumerable.Range(0, temple.Households).Select(Temple.Space)) && rows.Ids.Length == temple.Households, "Burial list");
-                    return (rows.Ids.Length, 0);
-                }, queries);
-                await Measure(phase + "burial.search", () => reader.BurialsAsync("架空山田"), rows =>
-                {
-                    Require(rows.Holders == temple.Households / 10 && rows.Ids.Length == rows.Holders &&
-                        rows.Ids.ToHashSet().SetEquals(Enumerable.Range(0, rows.Holders).Select(i => Temple.Space(i * 10 + 1))), "Burial search");
-                    return (rows.Ids.Length, 0);
-                }, queries);
+                await MeasureBurials(phase, reader, queries);
                 await Measure(phase + "deceased.list", reader.DeathsAsync, VerifyDeaths, queries);
                 await Measure(phase + "memorial.calculate", () => memorial.CalculateAsync(2026, Temple.Rule).AsTask(), batch =>
                 {
@@ -149,6 +157,22 @@ internal sealed class Measurements(Temple temple, string directory, string works
             });
         }
         return results;
+    }
+
+    private async Task MeasureBurials(string phase, ReadQueries reader, Queries queries)
+    {
+        await Measure(phase + "burial.list", () => reader.BurialsAsync(""), rows =>
+        {
+            Require(rows.Holders == temple.Occupied && rows.Ids.ToHashSet().SetEquals(
+                Enumerable.Range(0, temple.Households).Select(Temple.Space)) && rows.Ids.Length == temple.Households, "Burial list");
+            return (rows.Ids.Length, 0);
+        }, queries);
+        await Measure(phase + "burial.search", () => reader.BurialsAsync("架空山田"), rows =>
+        {
+            Require(rows.Holders == temple.Households / 10 && rows.Ids.Length == rows.Holders &&
+                rows.Ids.ToHashSet().SetEquals(Enumerable.Range(0, rows.Holders).Select(i => Temple.Space(i * 10 + 1))), "Burial search");
+            return (rows.Ids.Length, 0);
+        }, queries);
     }
 
     private (int, long) VerifyDeaths(Guid[] ids)

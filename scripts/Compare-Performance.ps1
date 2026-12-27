@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string]$BaselineData,
     [Parameter(Mandatory)][string]$CandidateData,
     [ValidateRange(5, 100)][int]$Pairs = 5,
+    [switch]$FirstVisit,
     [string]$OutputDirectory = (Join-Path $PSScriptRoot "../artifacts/fleet-mvp/performance/$(Get-Date -Format yyyyMMdd-HHmmss)")
 )
 
@@ -14,18 +15,26 @@ $variants = [ordered]@{
     A = @((Resolve-Path -LiteralPath $Baseline).Path, (Resolve-Path -LiteralPath $BaselineData).Path)
     B = @((Resolve-Path -LiteralPath $Candidate).Path, (Resolve-Path -LiteralPath $CandidateData).Path)
 }
+$scenario = if ($FirstVisit) { 'visit' } else { 'measure' }
 $limits = @{
     'cold.open' = 300
     'cold.login' = 100
-    open = 300
-    login = 100
     'burial.list' = 80
     'burial.search' = 80
-    'deceased.list' = 100
-    'memorial.calculate' = 100
-    retention = 50
-    'pdf.plain' = 120
-    'pdf.background' = 120
+}
+if ($FirstVisit) {
+    $limits['first.burial.list'] = 80
+    $limits['first.burial.search'] = 80
+} else {
+    $limits += @{
+        open = 300
+        login = 100
+        'deceased.list' = 100
+        'memorial.calculate' = 100
+        retention = 50
+        'pdf.plain' = 120
+        'pdf.background' = 120
+    }
 }
 
 function Get-BenchmarkStatistics([double[]]$Times) {
@@ -56,7 +65,7 @@ for ($pair = 1; $pair -le $Pairs; $pair++) {
         $runner, $data = $variants[$role]
         $path = Join-Path $target "$pair-$role.json"
         Write-Host "Pair $pair/$Pairs, $role"
-        & dotnet $runner measure $data $path
+        & dotnet $runner $scenario $data $path
         if ($LASTEXITCODE) { throw "Pair $pair/$role failed ($LASTEXITCODE)." }
         $report = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
         if ($report.Errors -ne 0 -or $report.Platform -ne 'Release-x64' -or $report.Crypto -ne 'sqlite3mc-2.5.1-chacha20-raw256-v1') {
@@ -74,7 +83,7 @@ for ($pair = 1; $pair -le $Pairs; $pair++) {
             }
             foreach ($test in $limits.Keys) {
                 if ($test -notin $report.Samples.Name -or
-                    ($test -notin 'open','login','cold.open','cold.login' -and "warmup.$test" -notin $report.Samples.Name)) {
+                    (!$FirstVisit -and $test -notin 'open','login','cold.open','cold.login' -and "warmup.$test" -notin $report.Samples.Name)) {
                     throw "Missing scenario or warm-up for $test."
                 }
             }
@@ -100,7 +109,7 @@ $rows = foreach ($name in $reports.A[0].Samples.Name) {
     } else { 0 }
     $misses = @($b | Where-Object {
         ($limits.ContainsKey($name) -and $_.Ms -gt $limits[$name]) -or
-        ($name -in 'burial.list', 'burial.search' -and ($_.Connections -ne 1 -or $_.Selects -gt 3)) -or
+        ($name -in 'burial.list', 'burial.search', 'first.burial.list', 'first.burial.search' -and ($_.Connections -ne 1 -or $_.Selects -gt 3)) -or
         ($name -eq 'pdf.plain' -and $_.Bytes -gt 150000)
     })
     [pscustomobject]@{
@@ -120,8 +129,13 @@ $rows | Export-Csv -Path (Join-Path $target 'summary.csv')
 $rows | Format-Table Scenario, AMedian, BMedian, ReductionPercent, TargetMs, Misses, BytesMax, ConnectionsMax, SelectsMax
 $tightest = $rows | Where-Object TargetMs | Sort-Object { $_.BMax / $_.TargetMs } -Descending | Select-Object -First 1
 $checklist = @(
-    "結果の検査  件数・復号した画像の SHA-256・PDF 構造とサイズを検査。errors = 0。目標超過は summary.csv の Misses 欄を参照。"
-    "初回と定常  cold.open と cold.login は各プロセスで1回。warmup. の付く値は集計から除外。"
+    if ($FirstVisit) {
+        "結果の検査  保存先のコピーの SHA-256、名簿、施設、階層、区画と使用者を確認。errors = 0。目標超過は summary.csv の Misses 欄を参照。"
+        "初回と定常  各プロセスで名簿と設定を読み、初回の墓所一覧と検索を first. に記録。直後の再取得も集計。"
+    } else {
+        "結果の検査  件数・復号した画像の SHA-256・PDF 構造とサイズを検査。errors = 0。目標超過は summary.csv の Misses 欄を参照。"
+        "初回と定常  cold.open と cold.login は各プロセスで1回。warmup. の付く値は集計から除外。"
+    }
     "交互測定  同じ端末で A → B を $Pairs 組。各回の JSON を保存。"
     "データ分布  $size 世帯、$($temple.Deceased) 故人、$size 区画、監査 $($temple.Audits) 行、画像 $($temple.ImageBytes) バイト、バックアップ $($temple.Backups) 世代。"
     "ばらつき  最小・中央値・最大を summary.csv に保存。範囲の重なる差は 0% として集計。"

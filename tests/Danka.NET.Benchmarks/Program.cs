@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Danka.NET.Benchmarks;
 using Danka.NET.Infrastructure.Storage;
@@ -18,10 +19,11 @@ if (args is ["prepare", var destination, "1000" or "3000"])
     Console.WriteLine(json);
     return;
 }
-if (args is ["measure", var source, var report])
+if (args is ["measure" or "visit", var source, var report])
 {
     if (Path.Exists(report)) throw new InvalidOperationException("Choose a new report path.");
     var root = Path.GetFullPath(source);
+    var visit = args[0] == "visit";
     var seed = Path.Combine(root, "data");
     var temple = JsonSerializer.Deserialize<Temple>(File.ReadAllText(Path.Combine(root, "temple.json"))) ?? throw new InvalidDataException();
     var run = Directory.CreateDirectory(Path.Combine(root, "sample-" + Guid.NewGuid().ToString("N")));
@@ -33,8 +35,16 @@ if (args is ["measure", var source, var report])
             var copy = Path.Combine(run.FullName, Path.GetRelativePath(seed, file));
             Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
             File.Copy(file, copy);
+            if (visit)
+            {
+                using var original = File.OpenRead(file);
+                using var duplicate = File.OpenRead(copy);
+                if (!SHA256.HashData(original).AsSpan().SequenceEqual(SHA256.HashData(duplicate)))
+                    throw new InvalidDataException("Workspace copy mismatch.");
+            }
         }
-        var samples = await new Measurements(temple, root, run.FullName).RunAsync();
+        var measurement = new Measurements(temple, root, run.FullName);
+        var samples = visit ? await measurement.FirstVisitAsync() : await measurement.RunAsync();
         var result = new
         {
             Build = typeof(WorkspaceBootstrap).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
@@ -52,4 +62,4 @@ if (args is ["measure", var source, var report])
     }
     return;
 }
-throw new ArgumentException("prepare <empty-directory> <1000|3000> or measure <prepared-directory> <new-report.json>");
+throw new ArgumentException("prepare <empty-directory> <1000|3000> or (measure|visit) <prepared-directory> <new-report.json>");

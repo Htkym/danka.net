@@ -20,7 +20,7 @@ Windows x64 と PowerShell 7 を使い、同じ PC の同じ Windows アカウ�
 
 旧版には計測用プロジェクトがありません。このブランチとその履歴がある作業ツリーから、比較用のコピーを作ります。
 改修前の `1ad57e5` の製品コードは `v0.1.0-beta.1` と同じです。`51d210c` の計測用プロジェクトは旧版と同じく100件ずつ読み、使用権の名義を個別に取得します。
-改修後の計測用プロジェクトは一覧用のクエリを呼びます。両者で異なるファイルは `ReadQueries.cs` だけです。
+改修後は `ReadQueries.cs` から、施設と階層を含む墓所一覧と過去帳の一覧用クエリを呼びます。通常の比較には両方で `measure` を使います。改修後の計測用プロジェクトには墓所の初回取得を測る `visit` もあります。
 
 ```powershell
 $baselineRoot = Join-Path $PWD 'artifacts/fleet-mvp/benchmark-before'
@@ -68,6 +68,41 @@ $size = 3000
     -BaselineData (Join-Path $before "temple-$size") `
     -CandidateData (Join-Path $after "temple-$size") `
     -Pairs 5
+```
+
+### 墓所を開いた直後の一覧と検索
+
+通常の `measure` では一覧と検索を一度実行した後の値を比較します。別の `visit` では、各プロセスで台帳のコピーの SHA-256 を原本と照合し、保存先を開いて自動ログインします。名簿と寺院の設定を読み、領域の切替時と同じように設定の版を再確認します。ここまでに墓所を開いたり検索したりしません。
+
+`first.burial.list` は最初の施設、階層、区画と現在の使用者を取得する時間です。施設の一覧と階層の起点も検査します。`first.burial.search` は「架空山田」で初めて検索する時間です。同じプロセスでもう一度実行した値は、それぞれ `burial.list` と `burial.search` に残します。初回と再取得のどちらも1接続、3件以内の SELECT、80 ms 以内で判定します。画面部品の生成と描画は含みません。
+
+この比較の起点は施設と階層の一括取得に対応した `df5d25a` です。旧版からの全体比較とは別に、検索用の索引を追加する前後を測ります。2つの保存形式にはそれぞれのプログラムで専用の試験データを作ります。
+
+```powershell
+$revision = git rev-parse HEAD
+$catalogRoot = Join-Path $PWD 'artifacts/fleet-mvp/before-search-indexes'
+if (Test-Path -LiteralPath $catalogRoot) { throw 'Choose a new directory' }
+git clone --local --no-hardlinks --single-branch --no-tags --no-checkout . $catalogRoot
+if ($LASTEXITCODE) { throw 'Clone failed' }
+git -C $catalogRoot switch --detach df5d25a
+if ($LASTEXITCODE) { throw 'Checkout failed' }
+git -C $catalogRoot restore --source $revision --worktree -- tests/Danka.NET.Benchmarks
+if ($LASTEXITCODE) { throw 'Benchmark setup failed' }
+```
+
+上の準備手順で `$catalogRoot` にも計測用プログラムと2規模の試験データを用意し、改修後の作業ツリーで次を実行します。短時間の確認には `dotnet $runner visit $data <未使用の出力先.json>` を使えます。
+
+```powershell
+$before = Join-Path $catalogRoot 'artifacts/fleet-mvp/performance'
+$after = Join-Path $PWD 'artifacts/fleet-mvp/performance'
+foreach ($size in 3000, 1000) {
+    ./scripts/Compare-Performance.ps1 -FirstVisit `
+        -Baseline (Join-Path $before 'bin/Danka.NET.Benchmarks.dll') `
+        -Candidate (Join-Path $after 'bin/Danka.NET.Benchmarks.dll') `
+        -BaselineData (Join-Path $before "temple-$size") `
+        -CandidateData (Join-Path $after "temple-$size") `
+        -Pairs 5
+}
 ```
 
 ### 比較結果の確認

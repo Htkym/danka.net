@@ -12,7 +12,17 @@ internal sealed class ReadQueries(LocalWorkspaceManager manager, AuthenticationS
 
     public async Task<(Guid[] Ids, int Holders)> BurialsAsync(string search)
     {
-        var spaces = search.Length == 0 ? (await burial.CatalogAsync()).Spaces : await burial.ListAsync(Temple.Site, search: search);
+        IReadOnlyList<BurialSpaceListRow> spaces;
+        if (search.Length == 0)
+        {
+            var catalog = await burial.CatalogAsync();
+            var site = catalog.Sites.Single();
+            var root = catalog.Locations.Single();
+            if (site.Id != Temple.Site || site.RootNodeId != root.Id || root.BurialSiteId != site.Id)
+                throw new InvalidDataException("Unexpected site or location tree.");
+            spaces = catalog.Spaces;
+        }
+        else spaces = await burial.ListAsync(Temple.Site, search: search);
         return (spaces.Select(row => row.Id).ToArray(), spaces.Count(row => !string.IsNullOrEmpty(row.CurrentHolders)));
     }
 

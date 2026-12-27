@@ -1,3 +1,4 @@
+using Danka.NET.Application.Burial;
 using Danka.NET.Application.Settings;
 using Danka.NET.Application.Storage;
 using Microsoft.UI.Xaml;
@@ -127,14 +128,19 @@ internal sealed partial class AuthenticatedShell : Component<SessionLease>
             var owner = runtime.Guard.Current;
             if (!await runtime.Guard.CanLeaveAsync() || session.CancellationToken.IsCancellationRequested) return;
             var guard = new SessionGuard(runtime.Session, session, session.CancellationToken);
-            var settings = await guard.SendAsync(Permission.Read, token => runtime.Bus.SendAsync(new GetDirectorySettings(), token), default);
+            var catalog = target == Area.Burial && record is null && !mounted.ContainsKey(target)
+                ? await guard.SendAsync(Permission.Read, token => runtime.Bus.SendAsync(new GetBurialCatalog(), token), default)
+                : null;
+            var sequence = catalog?.ContentChangeSequence ?? (await guard.SendAsync(Permission.Read,
+                token => runtime.Bus.SendAsync(new GetDirectorySettings(), token), default)).ContentChangeSequence;
             if (origin != area || owner != runtime.Guard.Current || owner is { Busy: true } or { HasUnsavedInput: true }) return;
-            if (contentSequence != settings.ContentChangeSequence)
+            if (contentSequence != sequence)
             {
                 foreach (var stale in mounted.Keys.Where(page => page != area).ToArray()) mounted.Remove(stale);
-                contentSequence = settings.ContentChangeSequence;
+                contentSequence = sequence;
             }
-            runtime.Open(target, record);
+            if (catalog is null) runtime.Open(target, record);
+            else runtime.Open(catalog);
         }
         catch (OperationCanceledException) when (Props.CancellationToken.IsCancellationRequested) { }
         catch (Exception error)

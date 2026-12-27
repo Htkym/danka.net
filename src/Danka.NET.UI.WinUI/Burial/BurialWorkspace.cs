@@ -45,8 +45,10 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
 
     protected override async Task LoadAsync(CancellationToken ct)
     {
-        var selected = Runtime.TakeTarget(Area.Burial) is { } id ? await GetSpaceAsync(id, ct) : null;
-        catalog = await ReadCatalogAsync(selected?.Input.BurialSiteId, "", Filter.Active, null, ct);
+        var (target, initial) = Runtime.TakeBurialTarget();
+        var selected = target is { } id ? await GetSpaceAsync(id, ct) : null;
+        catalog = initial is null ? await ReadCatalogAsync(selected?.Input.BurialSiteId, "", Filter.Active, null, ct)
+            : CreateCatalog(initial, null, "", Filter.Active, null);
         ready = true;
         if (selected is not null) await OpenSpaceAsync(selected, ct);
     }
@@ -55,6 +57,11 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     {
         var query = new GetBurialCatalog(siteId, search, filter == Filter.Trash);
         var rows = await Send(query.Deleted ? Permission.DeleteOrRestore : Permission.Read, (bus, token) => bus.SendAsync(query, token), ct);
+        return CreateCatalog(rows, siteId, search, filter, scope);
+    }
+
+    private static Catalog CreateCatalog(BurialCatalog rows, Guid? siteId, string search, Filter filter, Guid? scope)
+    {
         var site = siteId.HasValue ? rows.Sites.SingleOrDefault(s => s.Id == siteId) ?? throw Missing() : rows.Sites.FirstOrDefault();
         return new(rows.Sites, site, new(rows.Locations), rows.Spaces, [], search, filter, scope);
     }

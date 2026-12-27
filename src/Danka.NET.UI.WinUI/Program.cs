@@ -8,6 +8,7 @@ global using Danka.NET.Domain.Records;
 global using Zendiator;
 using Danka.NET.Application;
 using Danka.NET.Application.Assets;
+using Danka.NET.Application.Burial;
 using Danka.NET.Application.Storage;
 using Danka.NET.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
@@ -76,7 +77,7 @@ internal sealed class WorkspaceRuntime : IAsyncDisposable
     public void RefreshSettings() => SettingsChanged?.Invoke();
     public static readonly Context<SessionLease> Lease = new(null!);
     public static readonly Context<bool> Visible = new(true);
-    private (Area Area, Guid Id, bool RegisterDeath)? destination;
+    private (Area Area, Guid? Id, bool RegisterDeath, BurialCatalog? Catalog)? destination;
     public bool HasTarget => destination.HasValue;
     public Guid? TakeTarget(Area area) => TakeTarget(area, out _);
     public Guid? TakeTarget(Area area, out bool registerDeath)
@@ -86,17 +87,28 @@ internal sealed class WorkspaceRuntime : IAsyncDisposable
         registerDeath = link is { RegisterDeath: true } && area == Area.Memorial;
         return link?.Area == area ? link.Value.Id : null;
     }
+    public (Guid? Id, BurialCatalog? Catalog) TakeBurialTarget()
+    {
+        var catalog = destination?.Catalog;
+        return (TakeTarget(Area.Burial), catalog);
+    }
     public void ClearTarget() => destination = null;
     public event Action<Area>? Navigated;
     public void Open(Area area, Guid? target = null)
     {
-        destination = target is { } id ? (area, id, false) : null;
+        destination = target is { } id ? (area, id, false, null) : null;
         Navigated?.Invoke(area);
+    }
+
+    public void Open(BurialCatalog catalog)
+    {
+        destination = (Area.Burial, null, false, catalog);
+        Navigated?.Invoke(Area.Burial);
     }
 
     public void OpenDeath(Guid personId)
     {
-        destination = (Area.Memorial, personId, true);
+        destination = (Area.Memorial, personId, true, null);
         Navigated?.Invoke(Area.Memorial);
     }
 

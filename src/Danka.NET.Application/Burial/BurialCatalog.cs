@@ -4,6 +4,7 @@ namespace Danka.NET.Application.Burial;
 
 public sealed record BurialCatalog(IReadOnlyList<BurialSiteDetails> Sites, IReadOnlyList<LocationDetails> Locations, IReadOnlyList<BurialSpaceListRow> Spaces)
 {
+    public long ContentChangeSequence { get; init; }
     public override string ToString() => nameof(BurialCatalog);
 }
 

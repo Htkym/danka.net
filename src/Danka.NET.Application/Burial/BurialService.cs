@@ -23,8 +23,11 @@ public sealed partial class BurialService
     {
         InputValidation.Text(search, "検索語", 1024);
         var key = Danka.NET.Domain.Text.SearchText.Normalize(search);
-        return executor.ReadAsync(deleted ? Permission.DeleteOrRestore : Permission.Read, (transaction, token) =>
-            transaction.Burials.CatalogAsync(siteId, key, deleted, token), cancellationToken);
+        return executor.ReadAsync(deleted ? Permission.DeleteOrRestore : Permission.Read, async (transaction, token) =>
+            (await transaction.Burials.CatalogAsync(siteId, key, deleted, token).ConfigureAwait(false)) with
+            {
+                ContentChangeSequence = transaction.ContentChangeSequence
+            }, cancellationToken);
     }
 
     public ValueTask<IReadOnlyList<BurialSpaceListRow>> ListAsync(Guid? siteId = null, Guid? locationId = null, string? search = null, bool deleted = false, Guid? householdId = null, int? take = null, CancellationToken cancellationToken = default)

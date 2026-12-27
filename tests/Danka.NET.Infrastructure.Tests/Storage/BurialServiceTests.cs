@@ -1,6 +1,7 @@
 using Danka.NET.Application.Burial;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Ledger;
+using Danka.NET.Application.Settings;
 using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Records;
 using Danka.NET.Domain.Text;
@@ -87,6 +88,8 @@ public sealed class BurialServiceTests : IDisposable
         var id = Guid.NewGuid();
         await service.SaveSpaceAsync(new(Guid.NewGuid(), id, 0, slot));
         var initial = await service.CatalogAsync();
+        var settings = new DirectorySettingsService(fixture.Transactions, fixture.Session, fixture.Clock);
+        Assert.Equal((await settings.GetAsync()).ContentChangeSequence, initial.ContentChangeSequence);
         Assert.Equal([east, west], initial.Sites.Select(row => row.Id));
         Assert.Equal("正面", initial.Sites[0].Input.NoteRaw);
         Assert.Equal(root.Id, initial.Sites[1].RootNodeId);
@@ -97,7 +100,9 @@ public sealed class BurialServiceTests : IDisposable
         Assert.Equal(await service.LocationsAsync(west), selected.Locations);
         Assert.Equal(slot, Assert.Single(selected.Spaces).Input);
         await service.SetDeletedAsync(new(Guid.NewGuid(), id, 1, true, "重複"));
-        Assert.Empty((await service.CatalogAsync(west)).Spaces);
+        var afterDeletion = await service.CatalogAsync(west);
+        Assert.Empty(afterDeletion.Spaces);
+        Assert.True(afterDeletion.ContentChangeSequence > selected.ContentChangeSequence);
         Assert.True(Assert.Single((await service.CatalogAsync(west, "０１", deleted: true)).Spaces).IsDeleted);
         await fixture.SignInAsync("viewer");
         await Assert.ThrowsAsync<UseCaseException>(() => service.CatalogAsync(west, deleted: true).AsTask());

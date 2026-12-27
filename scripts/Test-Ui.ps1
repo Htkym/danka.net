@@ -312,6 +312,8 @@ function Test-Roster {
     Invoke-Control RosterView1
     Wait-Control 'PeopleGrid-Sort-氏名'
     Test-UiPage 'people' @('RosterSearch','NewPerson')
+    Invoke-Control NavBurial
+    Wait-Enabled BurialNewSite
     Invoke-Control NavMemorial
     Wait-Enabled NewDeceased
     Invoke-Control NavRoster
@@ -658,6 +660,15 @@ function Test-Admin {
     Wait-Control DeathDate
     Test-UiPage 'viewer-register' @('DeathDate','SecularName') @('NewDeceased','Save','DeceasedTrashAction','DeceasedRelated')
     Invoke-Control NavBurial
+    Wait-Enabled BurialSearch
+    Set-Field BurialSearch 'C-03'
+    Invoke-DankaUI wait-for BurialSpacesGrid-Count -p Name --value '1 件' -t 12000 | Out-Null
+    Invoke-Control NavRoster
+    Wait-Control HouseholdName
+    Invoke-Control NavBurial
+    Invoke-DankaUI wait-for BurialSpacesGrid-Count -p Name --value '1 件' -t 12000 | Out-Null
+    if ((Get-Field BurialSearch) -cne 'C-03') { throw 'The plot search was lost on return.' }
+    Set-Field BurialSearch ''
     Wait-Control BurialSurface0
     Invoke-Control $script:activeBurialRow
     Wait-Control BurialCode

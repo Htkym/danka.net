@@ -10,6 +10,7 @@ $project = Join-Path $root 'src/Danka.NET.UI.WinUI/Danka.NET.UI.WinUI.csproj'
 $results = [Collections.Generic.List[object]]::new()
 
 function Invoke-DankaUI {
+    if ($ExerciseDemo -and $owned.HasExited) { throw "The demo exited with code $($owned.ExitCode) before $($args[0])." }
     $output = & winapp ui @args -a $script:AppPid
     if ($LASTEXITCODE) { throw "winapp ui $($args[0]) failed on $($args[1])" }
     $output
@@ -69,8 +70,9 @@ function Start-Demo {
     if ($LASTEXITCODE -or !$instance.ProcessId) { throw "The packaged application did not start ($LASTEXITCODE) $($instance | ConvertTo-Json -Compress)" }
     $script:AppPid = $instance.ProcessId
     $script:owned = Get-Process -Id $AppPid
+    [void]$owned.Handle
     $family = ($instance.AUMID -split '!')[0]
-    if ($family -notmatch '^[a-zA-Z0-9.-]+[.]wd[a-f0-9]+_[a-z0-9]+$') { throw 'The demo package identity is not isolated.' }
+    if ($family -notmatch '^[a-zA-Z0-9.-]+[.]w[a-f0-9]{24}_[a-z0-9]+$') { throw 'The demo package identity is not isolated.' }
     $path = Join-Path $env:LOCALAPPDATA "Packages/$family/LocalCache/Local/Danka.NET/preferences.json"
     if (!$script:prefs) {
         $script:prefs = $path
@@ -86,6 +88,7 @@ function Close-Demo {
         if (!$owned.CloseMainWindow()) { throw "Cannot request window close for the demo (PID $AppPid)." }
         if (!$owned.WaitForExit(12000)) { throw "The demo did not close within 12 seconds (PID $AppPid)." }
     }
+    if ($owned.ExitCode -ne 0) { throw "The demo exited with code $($owned.ExitCode) (PID $AppPid)." }
 }
 
 function Open-Demo {
@@ -103,7 +106,7 @@ function Set-Credentials {
 }
 
 function Save-OutputFile([string]$Path,[switch]$Existing) {
-    if ($Existing -and !(Test-Path -LiteralPath $Path -PathType Leaf)) { throw 'CSV input is missing.' }
+    if ($Existing -and !(Test-Path -LiteralPath $Path -PathType Leaf)) { throw 'Input file is missing.' }
     if (!$Existing -and (Test-Path -LiteralPath $Path)) { throw 'This test only writes new files.' }
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
@@ -163,9 +166,10 @@ function Restore-Demo([string]$Archive,[string]$Name) {
     Open-Demo
     Wait-Control 'HouseholdsGrid-Sort-世帯名'
     if ((Get-ControlWidth 'HouseholdsGrid-Sort-世帯名') -ne $columnWidth) { throw "Column width was lost in $Name" }
-    $row = Find-Control '^HouseholdsGrid-[0-9a-f]{32}$'
-    Invoke-Control $row
-    Wait-Control HouseholdName
+    Set-Field RosterSearch '架空山田家'
+    Invoke-DankaUI wait-for HouseholdsGrid-Count -p Name --value '1 件' -t 12000 | Out-Null
+    Invoke-Control (Find-Control '^HouseholdsGrid-[0-9a-f]{32}$')
+    Wait-Enabled HouseholdName
     if ((Get-Field HouseholdName) -cne '架空山田家') { throw "Missing restored household in $Name" }
     Test-UiPage $Name @('HouseholdName','AddFamily')
     if ((Get-ControlWidth 'HouseholdName') -ne $detailWidth) { throw "Pane width was lost in $Name" }
@@ -178,14 +182,14 @@ function Select-Option([string]$Id,[int]$Index) {
     Send-Keys ('alt+down home ' + ('down ' * $Index) + 'enter')
 }
 
-function Select-Relation([string]$Id,[string]$Value,[string]$HitId) {
+function Select-Relation([string]$Id,[string]$Value,[string]$HitId,[string]$ExpectedName = $Value) {
     Invoke-DankaUI focus TextBox --root $Id | Out-Null
     Invoke-DankaUI send-keys $Value --via send-input --verbatim | Out-Null
     if (!$HitId) {
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
             $hits = @(Get-UiControls | Where-Object {
-                $_.automationId -match "^$Id-[0-9a-f]{32}$" -and $_.name.StartsWith("$Value　", [StringComparison]::Ordinal)
+                $_.automationId -match "^$Id-[0-9a-f]{32}$" -and $_.name.StartsWith("$ExpectedName　", [StringComparison]::Ordinal)
             })
             if ($hits.Count -gt 1) { throw "Ambiguous match for $Value in $Id" }
             if ($hits.Count -eq 1) { $HitId = $hits[0].automationId; break }
@@ -278,6 +282,9 @@ function Test-Roster {
     Set-Field ChangeReason '代表者を指定'
     Send-Keys 'ctrl+s'
     Wait-Closed ChangeReason
+    Wait-Enabled HouseholdName
+    Invoke-DankaUI focus HouseholdName | Out-Null
+    Invoke-DankaUI wait-for HouseholdName -p HasKeyboardFocus --value True -t 3000 | Out-Null
     $before = Get-ControlWidth 'HouseholdName'
     Invoke-Control DetailSplitter
     $script:detailWidth = Get-ControlWidth 'HouseholdName'
@@ -480,6 +487,7 @@ function Test-BurialHistory {
     Invoke-Control (Find-Control '^IntermentHistory-')
     $originalLink = $split -replace '^SplitInterment-','HistorySpace-'
     Wait-Enabled $originalLink
+    Invoke-DankaUI scroll-into-view $originalLink | Out-Null
     Test-UiPage 'reburial-history' @($originalLink,'NewInterment')
     Invoke-Control $originalLink
     Invoke-Control $release
@@ -585,7 +593,12 @@ function Test-Admin {
     $row = Find-Control '^AuditEventsGrid-\d+$'
     Invoke-Control $row
     Wait-Control AuditChangesJson
-    Test-UiPage 'audit' @('AuditEntity','AuditActor','AuditAction','ResetAuditFilters')
+    Test-UiPage 'audit' @('AuditEntity','AuditActor','AuditAction','AuditFrom','AuditTo','ResetAuditFilters','ApplyAuditFilters')
+    Set-Field AuditFrom (Get-Date -Format 'yyyy/MM/dd')
+    Set-Field AuditTo (Get-Date -Format 'yyyy/MM/dd')
+    Invoke-Control ApplyAuditFilters
+    Wait-Enabled ResetAuditFilters
+    Invoke-Control ResetAuditFilters
     Invoke-Control AdminPages2
     Wait-Enabled NewDistrict
     Test-UiPage 'settings' @('NewDistrict','NewHouseholdCategory','EditTempleName')
@@ -610,13 +623,29 @@ function Test-Admin {
     Set-Field AppUserPassword $password
     Invoke-Control Save
     Wait-Closed Save
+    Invoke-Control NewAppUser
+    Wait-Enabled AppUserLogin
+    Set-Field AppUserLogin editor
+    Set-Field AppUserDisplayName '試用入力担当'
+    Select-Option AppUserRole 1
+    Set-Field AppUserPassword $password
+    Invoke-Control Save
+    Wait-Closed Save
     Invoke-Control Lock
     Wait-Enabled Password
     Test-UiPage 'locked' @('LoginName','Password') @('NavRoster','AppUserLogin','AuditActor','Lock')
+    Set-Field LoginName editor
+    Set-Field Password $password
+    Invoke-Control HubPrimary
+    Wait-Enabled RosterSearch
+    Test-OwnPassword editor NewHousehold
+    Invoke-Control Lock
+    Wait-Enabled Password
     Set-Field LoginName reader
     Set-Field Password $password
     Invoke-Control HubPrimary
     Wait-Enabled RosterSearch
+    Test-OwnPassword reader NavRoster
     Invoke-Control (Find-Control '^HouseholdsGrid-[0-9a-f]{32}$')
     Wait-Control HouseholdName
     Test-UiPage 'viewer' @('HouseholdName','NavMemorial','NavBurial') @('OpenCsvImport','NewHousehold','NavAdmin','NavProtection','Save','AddFamily')
@@ -652,7 +681,7 @@ $prefs = $original = $null
 Write-Host $run
 try {
     Start-Demo
-    Test-UiPage 'start' @('HubCreate','HubRestore','HubPrimary') -NoScreenshot
+    Test-UiPage 'start' @('HubCreate','HubRestore','HubPrimary','UserGuide') -NoScreenshot
     Invoke-Control HubCreate
     Wait-Control TempleName
     Set-Field WorkspaceDirectory $workspace
@@ -677,18 +706,16 @@ try {
     Test-Roster
     Test-Memorial
     Test-Burial
+    . "$PSScriptRoot/Test-Registration.ps1"
     . "$PSScriptRoot/Test-MapEditing.ps1"
     Test-MapEditing
     . "$PSScriptRoot/Test-LivingName.ps1"
     Test-LivingName
-    Invoke-Control NavProtection
+    Test-Registration
+    Invoke-Control BackupStatus
     Wait-Enabled CreateBackup
-    Test-UiPage 'protection' @('CreateBackup','OpenPortableExport','AutomaticBackupSettings')
-    Invoke-Control AutomaticBackupSettings
-    Wait-Control AutoLockMinutes
-    Test-UiPage 'automatic' @('ChooseAutomaticBackupDirectory','AutomaticBackupIntervalMinutes','AutomaticBackupRetainedCount','AutoLockMinutes')
-    Invoke-Control ClosePane
-    Wait-Closed AutoLockMinutes
+    Test-UiPage 'protection' @('CreateBackup','OpenPortableExport','AutomaticBackupSettings','CheckRecovery','InspectIntegrity')
+    Test-RecoveryAndLock
     $backup = Join-Path $run 'manual.dankabackup'
     Invoke-Control CreateBackup
     Save-OutputFile $backup

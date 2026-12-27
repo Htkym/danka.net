@@ -54,8 +54,8 @@ function Test-LivingName {
     }
     Set-Field DeathDate '2026年4月12日'
     Invoke-Control Save
-    Invoke-Control PrimaryButton
     Wait-Closed Save
+    Wait-Control '過去帳を保存しました。'
     Wait-Enabled DharmaHistoryToggle
     Set-Field DharmaName '明心慈照信女'
     Set-Field DharmaReading 'みょうしんじしょうしんにょ'

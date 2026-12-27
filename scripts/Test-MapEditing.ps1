@@ -3,13 +3,13 @@ function Test-MapEditing {
         throw 'Use Test-Ui.ps1 -ExerciseDemo with its own demo process and workspace.'
     }
 
-    function Set-MapTestNumber([string]$Id, [int]$Value) {
+    function Set-MapTestNumber([string]$Id, [string]$Value) {
         Wait-Enabled $Id
         Invoke-DankaUI scroll-into-view $Id | Out-Null
         Invoke-DankaUI focus InputBox --root $Id | Out-Null
         Invoke-DankaUI set-value InputBox $Value --root $Id | Out-Null
         Send-Keys 'enter'
-        Invoke-DankaUI wait-for InputBox --root $Id -p Value --value $Value -t 5000 | Out-Null
+        Invoke-DankaUI wait-for InputBox --root $Id -p Value --value $Value.Normalize([Text.NormalizationForm]::FormKC) -t 5000 | Out-Null
     }
 
     function Wait-MapTestCount([string]$Id, [int]$Count) {
@@ -93,12 +93,13 @@ function Test-MapEditing {
 
     $first = Find-Control '^MapShape_[0-9a-f]{32}$'
     Invoke-Control $first
-    Set-MapTestNumber MapRotation 12
+    Set-MapTestNumber MapRotation '１２'
     Invoke-Control MapPolygonL
     Set-MapTestNumber MapVertexX 20
     Invoke-Control MapVertexAdd
     Invoke-Control MapVertexRemove
-    Test-UiPage 'map-vertices' @('MapRotation','MapVertex','MapVertexX','MapVertexY','MapRectangle')
+    Wait-Enabled MapVertexY
+    Test-UiPage 'map-vertices' @('MapVertex','MapRectangle','MapVertexAdd','MapVertexRemove')
     Invoke-Control MapSections4
     Invoke-Control MapLayoutTools1
     Invoke-Control MapFacilityPlace
@@ -109,10 +110,27 @@ function Test-MapEditing {
     Invoke-Control MapSave
     Wait-Enabled MapPublish
     if ((Get-MapNumber MapFacilityX) -ne 320 -or (Get-MapNumber MapFacilityY) -ne 410) { throw 'Facility placement did not survive saving.' }
-    Test-UiPage 'map-facilities' @('MapFacilitySelection','MapFacilityX','MapFacilityY','MapFacilityDelete')
+    Test-UiPage 'map-facilities' @('MapFacilitySelection','MapFacilityDelete')
     Invoke-Control MapSections0
     Invoke-Control MapVertexToggle
     if ((Get-MapNumber MapRotation) -ne 12 -or (Get-MapNumber MapVertexX) -ne 20) { throw 'Contour did not survive saving.' }
+    Invoke-Control MapSections1
+    Test-Report ExportInternalMap 'internal-map'
+    Invoke-Control MapSections2
+    Invoke-Control MapImportInternal
+    Save-OutputFile (Join-Path $run 'internal-map.pdf') -Existing
+    Wait-Control MapPdfPageNumber
+    if ((Get-Field MapPdfPageNumber) -ne '1') { throw 'Unexpected PDF underlay page.' }
+    Invoke-Control PrimaryButton
+    Wait-Enabled MapRemoveImage
+    if ((Get-MapNumber MapScale) -le 0) { throw 'Invalid PDF placement.' }
+    Test-UiPage 'map-underlay' @('MapLayers1','MapRemoveImage','MapSave')
+    Wait-Enabled ChangeReason
+    Set-Field ChangeReason '内部用下絵に変換したPDFを確認'
+    Invoke-Control MapSave
+    Wait-Closed ChangeReason
+    Wait-Enabled MapPublish
+    Invoke-Control MapSections0
     Invoke-Control MapSelectAll
     Wait-Enabled MapBatchVerify
     Test-UiPage 'map-grid' @('MapBatchVerify','MapBatchFlag','MapAlignLeft','MapDuplicateSelection','MapDeleteSelection')

@@ -18,7 +18,7 @@ Wait-Enabled CsvPick
 Test-UiPage 'import' @('CsvKind','CsvTemplate','CsvPick','CsvPage1','CsvBack') @('CsvApprove')
 Invoke-Control CsvTemplate
 Save-OutputFile $templateCsv
-Invoke-Control CloseButton
+Close-OutputDialog 'import-template' -Document
 Wait-Enabled CsvPick
 if ((Get-Content -LiteralPath $templateCsv -Raw) -notmatch '世帯番号') { throw 'Missing template header.' }
 Invoke-Control CsvPick
@@ -28,7 +28,7 @@ Invoke-DankaUI wait-for CsvApprove -p IsEnabled --value False -t 3000 | Out-Null
 Test-UiPage 'import-errors' @('CsvRows-2','CsvErrors','CsvApprove')
 Invoke-Control CsvErrors
 Save-OutputFile $errorsCsv
-Invoke-Control CloseButton
+Close-OutputDialog 'import-diagnostics' -Document
 Wait-Enabled CsvPick
 $issues = Get-Content -LiteralPath $errorsCsv -Raw
 if ($issues -notmatch '重複' -or $issues -match '架空取込') { throw 'Expected row numbers and validation diagnostics only.' }

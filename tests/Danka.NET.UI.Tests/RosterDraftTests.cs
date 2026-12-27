@@ -1,10 +1,37 @@
 using Danka.NET.Application.Ledger;
+using Danka.NET.Domain.Records;
 using Danka.NET.UI.WinUI;
 
 namespace Danka.NET.Tests;
 
 public sealed class RosterDraftTests
 {
+    [Fact]
+    public void LivingNameTracksOnlyExplicitChangesAndCannotBeEditedAfterDeath()
+    {
+        var actor = Guid.NewGuid();
+        var record = new DharmaNameVersion(Guid.NewGuid(), null, CurrentRecordStatus.Current, DateTimeOffset.UtcNow,
+            new("旧字の寿号", "じゅごう", DharmaNameKind.Jugo, new() { RawText = "旧暦八月頃" }, "授与簿"), null);
+        var initial = new PersonDetails(Guid.NewGuid(), 1, new("試験人物"), [], [], false) { DharmaNames = [record] };
+        var draft = new RosterDraft.Member(initial);
+        Assert.Null(draft.NameChange(actor));
+        var form = draft.LivingName!;
+        var edit = draft with { LivingName = form with { Input = form.Input with { NameRaw = "訂正後" } } };
+        Assert.True(edit.ChangedFrom(draft));
+        Assert.Equal(new LivingNameChange(record.Id, record.Input with { NameRaw = "訂正後" }), edit.NameChange(actor));
+        var date = draft with { LivingName = form with { GrantedOn = DateInput.Parse("2020年") } };
+        Assert.True(date.ChangedFrom(draft));
+        Assert.Equal("2020年", date.NameChange(actor)!.Input!.GrantedOn!.RawText);
+        Assert.False((draft with { LivingName = form with { Input = form.Input with { NameRaw = "　" } } }).NameValid);
+        var removed = draft with { LivingName = null };
+        Assert.True(removed.RemovingName);
+        Assert.Equal(new LivingNameChange(record.Id, null), removed.NameChange(actor));
+        var deceased = new RosterDraft.Member(initial with { HasDeathRecord = true });
+        Assert.Null(deceased.LivingName);
+        Assert.False(deceased.RemovingName);
+        Assert.Null(deceased.NameChange(actor));
+    }
+
     [Fact]
     public void RevertingInlineFieldsLeavesNoChangeAndReselectingDoesNotDuplicateMembership()
     {

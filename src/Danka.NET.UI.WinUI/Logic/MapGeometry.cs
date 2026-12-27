@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Numerics;
 using Danka.NET.Domain.Maps;
 
@@ -11,8 +12,8 @@ internal readonly record struct MapCamera(float Zoom, Vector2 Pan)
 
     public Vector2 World(Vector2 point)
     {
-        if (!Matrix3x2.Invert(Transform, out var inverse)) throw new InvalidOperationException();
-        return Vector2.Transform(point, inverse);
+        if (Zoom <= 0 || !float.IsFinite(Zoom)) throw new InvalidOperationException();
+        return (point - Pan) / Zoom;
     }
 
     public MapCamera ZoomAt(Vector2 anchor, float factor)
@@ -32,6 +33,97 @@ internal readonly record struct MapCamera(float Zoom, Vector2 Pan)
     public float GridStep => 10 * MathF.Pow(2, MathF.Ceiling(MathF.Log2(16 / (10 * Zoom))));
 }
 
+internal sealed class MapShapeIndex
+{
+    private const int Resolution = 16;
+    private readonly BitArray?[,] cells = new BitArray?[Resolution, Resolution];
+    private readonly BitArray visible;
+    private readonly MapShapeDraft[] ordered;
+    private readonly MapShapeDraft[] buffer;
+    private readonly Dictionary<Guid, MapShapeDraft> shapes;
+    private readonly Dictionary<Guid, (MapRectangle Visual, MapRectangle Label)> contours = [];
+    private readonly double width, height;
+    public IReadOnlyList<MapShapeDraft> Source { get; }
+
+    public MapShapeIndex(IReadOnlyList<MapShapeDraft> source, double width, double height)
+    {
+        Source = source;
+        this.width = width;
+        this.height = height;
+        ordered = source.OrderBy(shape => shape.ZIndex).ToArray();
+        shapes = source.ToDictionary(shape => shape.ShapeId);
+        buffer = new MapShapeDraft[ordered.Length];
+        visible = new(ordered.Length);
+        for (var i = 0; i < ordered.Length; i++)
+        {
+            var shape = ordered[i];
+            var box = shape.VisualBounds();
+            if (shape.Polygon is not null || shape.RotationDegrees != 0)
+                contours[shape.ShapeId] = (box, shape.Polygon is null ? box : shape.Bounds.LabelBounds(shape.RotationDegrees, shape.Polygon));
+            for (var x = Cell(box.X, width); x <= Cell(box.X + box.Width, width); x++)
+                for (var y = Cell(box.Y, height); y <= Cell(box.Y + box.Height, height); y++)
+                    (cells[x, y] ??= new(ordered.Length))[i] = true;
+        }
+    }
+
+    public MapShapeDraft? Find(Guid? id) => id is { } key ? shapes.GetValueOrDefault(key) : null;
+
+    public MapRectangle VisibleBounds(MapShapeDraft shape, MapRectangle box, bool label = false)
+    {
+        if (!contours.TryGetValue(shape.ShapeId, out var contour)) return box;
+        if (box.Width != shape.Bounds.Width || box.Height != shape.Bounds.Height)
+            return label ? box.LabelBounds(shape.RotationDegrees, shape.Polygon) : box.VisualBounds(shape.RotationDegrees, shape.Polygon);
+        var bounds = label ? contour.Label : contour.Visual;
+        if (box == shape.Bounds) return bounds;
+        return bounds with { X = bounds.X + box.X - shape.Bounds.X, Y = bounds.Y + box.Y - shape.Bounds.Y };
+    }
+
+    public MapShapeDraft? Hit(MapCamera camera, Vector2 pointer)
+    {
+        var point = camera.World(pointer);
+        var cell = cells[Cell(point.X, width), Cell(point.Y, height)];
+        if (cell is null) return null;
+        for (var i = ordered.Length - 1; i >= 0; i--)
+            if (cell[i] && ordered[i].Contains(new(point.X, point.Y))) return ordered[i];
+        return null;
+    }
+
+    public HashSet<Guid> Enclosed(MapCamera camera, Vector2 start, Vector2 end)
+    {
+        var first = camera.World(Vector2.Min(start, end));
+        var last = camera.World(Vector2.Max(start, end));
+        var range = new MapRectangle(first.X, first.Y, last.X - first.X, last.Y - first.Y);
+        var matches = new HashSet<Guid>();
+        foreach (var shape in ordered)
+        {
+            var box = VisibleBounds(shape, shape.Bounds);
+            if (range.Contains(new(box.X, box.Y)) && range.Contains(new(box.X + box.Width, box.Y + box.Height))) matches.Add(shape.ShapeId);
+        }
+        return matches;
+    }
+
+    public ReadOnlySpan<MapShapeDraft> InView(MapCamera camera, Vector2 size, IReadOnlySet<Guid>? dragging)
+    {
+        var first = camera.World(Vector2.Zero);
+        var last = camera.World(size);
+        var left = Cell(first.X, width);
+        var right = Cell(last.X, width);
+        var top = Cell(first.Y, height);
+        var bottom = Cell(last.Y, height);
+        if (left == 0 && top == 0 && right == Resolution - 1 && bottom == Resolution - 1) return ordered;
+        visible.SetAll(false);
+        for (var x = left; x <= right; x++)
+            for (var y = top; y <= bottom; y++)
+                if (cells[x, y] is { } cell) visible.Or(cell);
+        var count = 0;
+        for (var i = 0; i < ordered.Length; i++)
+            if (visible[i] || dragging?.Contains(ordered[i].ShapeId) == true) buffer[count++] = ordered[i];
+        return buffer.AsSpan(0, count);
+    }
+
+    private static int Cell(double value, double extent) => (int)Math.Clamp(value / extent * Resolution, 0, Resolution - 1);
+}
+
 [Flags]
 internal enum MapHandle { Move = 0, Left = 1, Right = 2, Top = 4, Bottom = 8 }
 
@@ -46,20 +138,23 @@ internal static class MapGeometry
         MapHandle.Left | MapHandle.Bottom, MapHandle.Left
     ];
 
-    public static Vector2 HandlePoint(MapCamera camera, MapRectangle box, MapHandle handle) =>
-        camera.Screen(box.X + box.Width * Edge(handle, MapHandle.Left, MapHandle.Right),
-            box.Y + box.Height * Edge(handle, MapHandle.Top, MapHandle.Bottom));
+    public static Vector2 HandlePoint(MapCamera camera, MapRectangle box, MapHandle handle, double angle = 0)
+    {
+        var point = box.Rotate(new(box.X + box.Width * Edge(handle, MapHandle.Left, MapHandle.Right),
+            box.Y + box.Height * Edge(handle, MapHandle.Top, MapHandle.Bottom)), angle);
+        return camera.Screen(point.X, point.Y);
+    }
 
     private static double Edge(MapHandle handle, MapHandle start, MapHandle end) =>
         (handle & start) != 0 ? 0 : (handle & end) != 0 ? 1 : 0.5;
 
-    public static MapHandle HitHandle(MapCamera camera, MapRectangle box, Vector2 point)
+    public static MapHandle HitHandle(MapCamera camera, MapRectangle box, Vector2 point, double angle = 0)
     {
         var nearest = MapHandle.Move;
         var distance = 8f * 8f;
         foreach (var handle in Handles)
         {
-            var delta = Vector2.DistanceSquared(HandlePoint(camera, box, handle), point);
+            var delta = Vector2.DistanceSquared(HandlePoint(camera, box, handle, angle), point);
             if (delta > distance) continue;
             distance = delta;
             nearest = handle;
@@ -67,18 +162,62 @@ internal static class MapGeometry
         return nearest;
     }
 
-    public static MapShapeDraft? HitShape(MapCamera camera, IReadOnlyList<MapShapeDraft> shapes, Vector2 point)
+    public static int HitVertex(MapCamera camera, MapShapeDraft shape, Vector2 point)
     {
-        var world = camera.World(point);
-        MapShapeDraft? selected = null;
-        foreach (var shape in shapes)
+        var points = shape.Bounds.Outline(shape.RotationDegrees, shape.Polygon);
+        var selected = -1;
+        var distance = 8f * 8f;
+        for (var i = 0; i < points.Length; i++)
         {
-            var box = shape.Bounds;
-            if (world.X >= box.X && world.X <= box.X + box.Width && world.Y >= box.Y && world.Y <= box.Y + box.Height &&
-                (selected is null || shape.ZIndex >= selected.ZIndex))
-                selected = shape;
+            var delta = Vector2.DistanceSquared(camera.Screen(points[i].X, points[i].Y), point);
+            if (delta > distance) continue;
+            distance = delta;
+            selected = i;
         }
         return selected;
+    }
+
+    public static MapPoint Vertex(MapCamera camera, MapShapeDraft shape, Vector2 point)
+    {
+        var world = camera.World(point);
+        var box = shape.Bounds;
+        var local = box.Rotate(new(world.X, world.Y), -shape.RotationDegrees);
+        return new(Math.Clamp((local.X - box.X) / box.Width, 0, 1), Math.Clamp((local.Y - box.Y) / box.Height, 0, 1));
+    }
+
+    public static int CursorAxis(MapHandle handle, double angle)
+    {
+        var axis = handle switch
+        {
+            MapHandle.Left or MapHandle.Right => 0,
+            (MapHandle.Left | MapHandle.Top) or (MapHandle.Right | MapHandle.Bottom) => 1,
+            MapHandle.Top or MapHandle.Bottom => 2,
+            _ => 3
+        };
+        return (axis + (int)Math.Floor((angle + 22.5) / 45)) % 4;
+    }
+
+    public static MapPlacement Drag(MapShapeDraft shape, MapHandle handle, Vector2 delta, double width, double height,
+        double step = 0, double tolerance = 0)
+    {
+        var box = shape.Bounds;
+        if (shape.RotationDegrees == 0) return Drag(box, handle, delta, width, height, step, tolerance);
+        if (handle == MapHandle.Move)
+        {
+            var visual = shape.VisualBounds();
+            var next = Drag(box, handle, delta, width, height, step, tolerance).Bounds;
+            return new(box with
+            {
+                X = box.X + Math.Clamp(next.X - box.X, -visual.X, width - visual.X - visual.Width),
+                Y = box.Y + Math.Clamp(next.Y - box.Y, -visual.Y, height - visual.Y - visual.Height)
+            });
+        }
+        var (sin, cos) = double.SinCosPi(shape.RotationDegrees / 180);
+        var local = new Vector2((float)(delta.X * cos + delta.Y * sin), (float)(delta.Y * cos - delta.X * sin));
+        var resized = Drag(box, handle, local, width, height).Bounds;
+        var center = box.Rotate(new(resized.X + resized.Width / 2, resized.Y + resized.Height / 2), shape.RotationDegrees);
+        var result = resized with { X = center.X - resized.Width / 2, Y = center.Y - resized.Height / 2 };
+        return new(result.Fits(width, height, shape.RotationDegrees, shape.Polygon) ? result : box);
     }
 
     public static MapPlacement Drag(MapRectangle box, MapHandle handle, Vector2 delta, double width, double height,

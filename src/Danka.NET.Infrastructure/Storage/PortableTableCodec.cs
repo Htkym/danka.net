@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Danka.NET.Application.Export;
+using Danka.NET.Domain.Records;
 using Danka.NET.Infrastructure.Protection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -22,7 +23,7 @@ internal static class PortableTableCodec
     };
     private static readonly Lazy<IReadOnlyDictionary<string, IReadOnlyDictionary<string, LogicalColumnType>>> LogicalColumns = new(CreateLogicalColumns);
 
-    internal static IReadOnlyList<string> Tables { get; } =
+    private static readonly string[] LegacyTables =
     [
         "Household", "Person", "PersonSearchAlias", "PersonHouseholdLink", "DeceasedRecord", "DeceasedHouseholdLink", "DeceasedPersonLink", "DharmaNameRecord", "MemorialRuleSet", "MemorialRuleItem",
         "BurialSite", "LocationNode", "BurialSpace", "BurialRight", "IntermentRecord",
@@ -30,7 +31,10 @@ internal static class PortableTableCodec
         "DatasetMetadata", "BasicLookup", "AppUser", "ProtectionSettings", "GuideTemplateSettings", "GuideTemplateResource", "AuditEvent", "OperationReceipt", "MaintenanceRun"
     ];
 
-    private static readonly IReadOnlyDictionary<string, HashSet<string>> KnownColumns = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)
+    internal static IReadOnlyList<string> Tables { get; } = [.. LegacyTables, "MapFacility", "CsvImportBatch", "DayScheduleRule"];
+    internal static IReadOnlyList<string> TablesFor(int version) => version < 3 ? LegacyTables : Tables;
+
+    private static readonly IReadOnlyDictionary<string, HashSet<string>> LegacyColumns = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)
     {
         ["Household"] = Soft("DisplayNameRaw", "ReadingRaw", "SearchKey", "PostalCodeRaw", "AddressRaw", "PhoneRaw", "DistrictId", "CategoryId", "RepresentativePersonId", "NoteRaw"),
         ["Person"] = WithDate(Soft("NameRaw", "ReadingRaw", "SearchKey", "PostalCodeRaw", "AddressRaw", "PhoneRaw", "NoteRaw"), "BirthDate"),
@@ -64,15 +68,41 @@ internal static class PortableTableCodec
         ["MaintenanceRun"] = Entity("Kind", "TriggerKind", "SnapshotSequence", "StartedAtUtc", "FinishedAtUtc", "Status", "OutputReference", "ErrorCode")
     };
 
-    internal static async Task<PortableTableInventory[]> InspectAsync(SqliteConnection connection, CancellationToken cancellationToken = default)
+    private static readonly IReadOnlyDictionary<string, HashSet<string>> KnownColumns = Version3Columns();
+
+    private static Dictionary<string, HashSet<string>> Version3Columns()
+    {
+        var columns = LegacyColumns.ToDictionary(item => item.Key, item => new HashSet<string>(item.Value, StringComparer.Ordinal));
+        columns["Person"].Add("PhoneKey");
+        columns["Household"].UnionWith(["PhoneKey", "HouseholdCode", "HouseholdCodeKey"]);
+        columns["DayScheduleRule"] = Entity("Version", "IncludeDeathDay", "ObonMonth", "ObonDay", "ObonAfterFortyNine",
+            "ConfirmedByUserId", "ConfirmedAtUtc", "ConfirmationNoteRaw");
+        columns["CsvImportBatch"] = Entity("Kind", "ApprovedByUserId", "EncodingName", "RowCount", "RecordCount",
+            "CancelledAtUtc", "CancelledByUserId", "CancelReason");
+        foreach (var table in new[] { "Household", "Person", "PersonHouseholdLink", "DeceasedRecord", "DeceasedHouseholdLink",
+            "DharmaNameRecord", "BurialSpace", "BurialRight" })
+            columns[table].Add("ImportBatchId");
+        columns["PersonSearchAlias"].Add("IdentityKey");
+        WithDate(columns["DharmaNameRecord"], "GrantedOn").UnionWith(["Kind", "NoteRaw", "ChangeReasonRaw"]);
+        columns["BurialSpace"].Add("CodeSearchKey");
+        columns["MaintenanceRun"].Add("VerificationJson");
+        WithDate(columns["BurialRight"], "EndedOn").Add("PredecessorId");
+        WithDate(columns["IntermentRecord"], "EndedOn").UnionWith(["PredecessorId", "IntermentKind"]);
+        columns["MapShape"].Add("VerticesJson");
+        columns["MapFacility"] = Names("MapRevisionId", "MarkerId", "Kind", "X", "Y");
+        return columns;
+    }
+
+    internal static async Task<PortableTableInventory[]> InspectAsync(SqliteConnection connection, CancellationToken cancellationToken = default, int version = DatasetMetadata.CurrentSchemaVersion)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        var schemas = await ReadSchemasAsync(connection, cancellationToken).ConfigureAwait(false);
-        var inventory = new PortableTableInventory[Tables.Count];
-        for (var index = 0; index < Tables.Count; index++)
+        var schemas = await ReadSchemasAsync(connection, cancellationToken, version).ConfigureAwait(false);
+        var tables = TablesFor(version);
+        var inventory = new PortableTableInventory[tables.Count];
+        for (var index = 0; index < tables.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var schema = schemas[Tables[index]];
+            var schema = schemas[tables[index]];
             inventory[index] = new PortableTableInventory(schema.Table, LogicalPath(schema.Table),
                 await CountAsync(connection, schema.Table, null, cancellationToken).ConfigureAwait(false),
                 await DeletedCountAsync(connection, schema, cancellationToken).ConfigureAwait(false),
@@ -98,9 +128,9 @@ internal static class PortableTableCodec
         return entries;
     }
 
-    internal static async Task ValidateLogicalRowsAsync(SqliteConnection connection, CancellationToken token)
+    internal static async Task ValidateLogicalRowsAsync(SqliteConnection connection, CancellationToken token, int version = DatasetMetadata.CurrentSchemaVersion)
     {
-        foreach (var schema in (await ReadSchemasAsync(connection, token).ConfigureAwait(false)).Values)
+        foreach (var schema in (await ReadSchemasAsync(connection, token, version).ConfigureAwait(false)).Values)
         {
             if (!LogicalColumns.Value.TryGetValue(schema.Table, out var logical)) continue;
             using var command = connection.CreateCommand();
@@ -114,15 +144,15 @@ internal static class PortableTableCodec
         }
     }
 
-    internal static async Task<long> ImportTableAsync(SqliteConnection connection, string logicalName, Stream source, CancellationToken cancellationToken = default)
+    internal static async Task<long> ImportTableAsync(SqliteConnection connection, string logicalName, Stream source, CancellationToken cancellationToken = default, int version = DatasetMetadata.CurrentSchemaVersion)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrEmpty(logicalName);
-        var table = Tables.SingleOrDefault(value => string.Equals(LogicalPath(value), logicalName, StringComparison.Ordinal));
+        var table = TablesFor(version).SingleOrDefault(value => string.Equals(LogicalPath(value), logicalName, StringComparison.Ordinal));
         if (table is null) throw new InvalidDataException("The portable table path is not allowed.");
 
-        var schemas = await ReadSchemasAsync(connection, cancellationToken).ConfigureAwait(false);
+        var schemas = await ReadSchemasAsync(connection, cancellationToken, version).ConfigureAwait(false);
         var schema = schemas[table];
         using var command = CreateInsertCommand(connection, schema);
         var reader = new Utf8LineReader(source);
@@ -397,7 +427,7 @@ internal static class PortableTableCodec
         catch (FormatException exception) { throw new InvalidDataException($"{column} is not base64.", exception); }
     }
 
-    private static async Task<Dictionary<string, TableSchema>> ReadSchemasAsync(SqliteConnection connection, CancellationToken token)
+    private static async Task<Dictionary<string, TableSchema>> ReadSchemasAsync(SqliteConnection connection, CancellationToken token, int version = DatasetMetadata.CurrentSchemaVersion)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
         using (var command = connection.CreateCommand())
@@ -406,15 +436,18 @@ internal static class PortableTableCodec
             using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
             while (await reader.ReadAsync(token).ConfigureAwait(false)) names.Add(reader.GetString(0));
         }
-        if (!names.SetEquals(Tables)) throw new InvalidDataException("The SQLite table inventory does not match portable-v1.");
+        var tables = TablesFor(version);
+        if (version >= 3) names.ExceptWith(SearchIndex.Tables);
+        if (!names.SetEquals(tables)) throw new InvalidDataException("The SQLite table inventory does not match portable-v1.");
 
         var result = new Dictionary<string, TableSchema>(StringComparer.Ordinal);
-        foreach (var table in Tables) result.Add(table, await ReadSchemaAsync(connection, table, token).ConfigureAwait(false));
+        foreach (var table in tables) result.Add(table, await ReadSchemaAsync(connection, table, token, version).ConfigureAwait(false));
         return result;
     }
 
-    private static async Task<TableSchema> ReadSchemaAsync(SqliteConnection connection, string table, CancellationToken token)
+    private static async Task<TableSchema> ReadSchemaAsync(SqliteConnection connection, string table, CancellationToken token, int version)
     {
+        var allowed = (version < 3 ? LegacyColumns : KnownColumns)[table];
         var columns = new List<PhysicalColumn>();
         using var command = connection.CreateCommand();
         command.CommandText = $"PRAGMA table_info({Quote(table)})";
@@ -423,11 +456,11 @@ internal static class PortableTableCodec
         {
             var name = reader.GetString(1);
             var sqliteType = reader.GetString(2).ToUpperInvariant();
-            if (!KnownColumns[table].Contains(name)) throw new InvalidDataException($"{table}.{name} is not in portable-v1.");
+            if (!allowed.Contains(name)) throw new InvalidDataException($"{table}.{name} is not in portable-v1.");
             if (sqliteType is not ("INTEGER" or "REAL" or "TEXT" or "BLOB")) throw new InvalidDataException($"{table}.{name} uses an unsupported SQLite type.");
             columns.Add(new PhysicalColumn(name, sqliteType, reader.GetInt64(3) == 0));
         }
-        if (columns.Count != KnownColumns[table].Count || !columns.Select(column => column.Name).ToHashSet(StringComparer.Ordinal).SetEquals(KnownColumns[table]))
+        if (columns.Count != allowed.Count || !columns.Select(column => column.Name).ToHashSet(StringComparer.Ordinal).SetEquals(allowed))
             throw new InvalidDataException($"{table} does not have the portable-v1 columns.");
         var exported = table == "AppUser" ? columns.Where(column => !AppUserSecretColumns.Contains(column.Name)).ToArray() : columns.ToArray();
         return new TableSchema(table, columns.ToArray(), exported,

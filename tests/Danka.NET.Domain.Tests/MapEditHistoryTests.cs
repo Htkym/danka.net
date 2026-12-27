@@ -5,6 +5,52 @@ namespace Danka.NET.Domain.Tests;
 
 public sealed class MapEditHistoryTests
 {
+    [Fact]
+    public void GridIsOneUndoStepAndRefusesInconsistentLinksOrSpacing()
+    {
+        var history = new MapEditHistory(100, 80, []);
+        var ids = Enumerable.Range(0, 6).Select(_ => Guid.NewGuid()).ToArray();
+        Assert.Throws<DomainValidationException>(() => history.AddGrid(2, 3, 25, ids));
+        Assert.Throws<DomainValidationException>(() => history.AddGrid(2, 3, 5, ids[..5]));
+        history.AddGrid(2, 3, 5, ids);
+        Assert.Equal(6, history.Current.Count);
+        Assert.Equal(ids[3], history.Current[3].BurialSpaceId);
+        Assert.Equal(new MapRectangle(5, 42.5, 80d / 3, 32.5), history.Current[3].Bounds);
+        Assert.True(history.Undo());
+        Assert.Empty(history.Current);
+        Assert.False(history.CanUndo);
+    }
+
+    [Fact]
+    public void AlignmentUsesVisibleExtentsAndOnlyInvalidatesMovedShapes()
+    {
+        var shapes = new[]
+        {
+            new MapShapeDraft(Guid.NewGuid(), new(10, 10, 10, 20), null, Guid.NewGuid(), 0, 90),
+            new MapShapeDraft(Guid.NewGuid(), new(40, 40, 10, 10), null, Guid.NewGuid(), 1),
+            new MapShapeDraft(Guid.NewGuid(), new(80, 75, 15, 15), null, Guid.NewGuid(), 2)
+        };
+        var history = new MapEditHistory(100, 100, shapes);
+        var ids = shapes.Select(shape => shape.ShapeId).ToHashSet();
+        foreach (var direction in Enum.GetValues<MapAlignment>())
+        {
+            history.Align(ids, direction);
+            var bounds = history.Current.Select(shape => shape.VisualBounds()).ToArray();
+            switch (direction)
+            {
+                case MapAlignment.Left: Assert.All(bounds, box => Assert.Equal(5, box.X, 8)); break;
+                case MapAlignment.Top: Assert.All(bounds, box => Assert.Equal(15, box.Y, 8)); break;
+                case MapAlignment.Right: Assert.All(bounds, box => Assert.Equal(95, box.X + box.Width, 8)); break;
+                case MapAlignment.Bottom: Assert.All(bounds, box => Assert.Equal(90, box.Y + box.Height, 8)); break;
+                case MapAlignment.HorizontalSpacing: Assert.Equal(47.5, bounds[1].X, 8); break;
+                case MapAlignment.VerticalSpacing: Assert.Equal(45, bounds[1].Y, 8); break;
+            }
+            Assert.Null(history.Current[1].VerificationRecordId);
+            Assert.Contains(history.Current, item => item.VerificationRecordId is not null);
+            Assert.True(history.Undo());
+        }
+    }
+
     [Fact, Trait("Acceptance", "T-MAP-09")]
     public void Replacing_a_shape_id_cannot_transfer_its_verification()
     {
@@ -104,6 +150,63 @@ public sealed class MapEditHistoryTests
 
         Assert.Single(history.Current);
         Assert.False(history.Current is List<MapShapeDraft>);
+    }
+
+    [Fact]
+    public void Undo_keeps_the_last_hundred_edits_and_redo_restores_them()
+    {
+        var shape = Shape(0);
+        var history = new MapEditHistory(200, 100, [shape]);
+        for (var i = 1; i <= 120; i++)
+            history.Apply([shape with { Bounds = shape.Bounds with { X = i } }]);
+
+        for (var i = 0; i < 100; i++) Assert.True(history.Undo());
+        Assert.False(history.Undo());
+        Assert.Equal(20, Assert.Single(history.Current).Bounds.X);
+        for (var i = 0; i < 100; i++) Assert.True(history.Redo());
+        Assert.False(history.Redo());
+        Assert.Equal(120, Assert.Single(history.Current).Bounds.X);
+    }
+
+    [Fact]
+    public void PolygonAndRotationUseTheirVisibleContoursAndNeverReuseOldEvidence()
+    {
+        var vertices = new MapPoint[] { new(0, 0), new(1, 0), new(1, 0.4), new(0.4, 0.4), new(0.4, 1), new(0, 1) };
+        var polygon = new MapPolygon(vertices);
+        vertices[0] = new(0.8, 0.8);
+        var shape = Shape(20, Guid.NewGuid(), Guid.NewGuid()) with { Polygon = polygon };
+        Assert.True(shape.Contains(new(21, 18)));
+        Assert.False(shape.Contains(new(28, 18)));
+        var history = new MapEditHistory(100, 100, [shape]);
+        history.Apply([shape with { RotationDegrees = 90 }]);
+        var rotated = history.Current.Single();
+        Assert.Null(rotated.VerificationRecordId);
+        Assert.False(rotated.Contains(new(21, 18)));
+        Assert.True(rotated.Contains(new(28, 18)));
+        history.Duplicate(shape.ShapeId, Guid.NewGuid(), new(20, 0));
+        Assert.Equal(polygon, history.Current[1].Polygon);
+        Assert.Equal(90, history.Current[1].RotationDegrees);
+        var marker = new MapMarkerDraft(Guid.NewGuid(), FacilityKind.Water, new(10, 20));
+        history.ApplyMarkers([marker]);
+        Assert.Throws<DomainValidationException>(() => history.ApplyMarkers([marker, marker]));
+        Assert.True(history.Undo());
+        Assert.Empty(history.Markers);
+        Assert.Equal(2, history.Current.Count);
+        Assert.True(history.Redo());
+        Assert.Equal(marker, history.Markers.Single());
+    }
+
+    [Fact]
+    public void RejectsDegenerateOrSelfIntersectingPolygonsAndRotatedCornersOutsideCanvas()
+    {
+        Assert.Throws<DomainValidationException>(() => new MapPolygon([new(0, 0), new(0, 1), new(0, 0)]));
+        Assert.Throws<DomainValidationException>(() => new MapPolygon([new(0, 0), new(1, 1), new(0, 1), new(0.6, 0)]));
+        Assert.Throws<DomainValidationException>(() => new MapPolygon([new(0, 0), new(0, 1), new(double.NaN, 0)]));
+        var shape = Shape(0);
+        var history = new MapEditHistory(100, 100, [shape]);
+        Assert.Throws<DomainValidationException>(() => history.Apply([shape with { RotationDegrees = 45 }]));
+        Assert.Equal(shape, history.Current.Single());
+        Assert.False(history.CanUndo);
     }
 
     private static MapShapeDraft Shape(double x, Guid? burialSpaceId = null, Guid? verificationRecordId = null) =>

@@ -32,7 +32,9 @@ internal static class LedgerRelations
             {
                 var before = JsonSerializer.SerializeToElement(row);
                 update(row, input);
-                operation.Audit(typeof(TEntity).Name, row.Id, "UpdateRelation", reason, new { before, after = row });
+                var after = JsonSerializer.SerializeToElement(row);
+                if (!JsonElement.DeepEquals(before, after))
+                    operation.Audit(typeof(TEntity).Name, row.Id, "UpdateRelation", reason, new { before, after });
             }
             else
             {

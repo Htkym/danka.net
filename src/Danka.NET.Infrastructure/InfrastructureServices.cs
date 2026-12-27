@@ -24,11 +24,14 @@ public static class InfrastructureServices
         services.AddSingleton<AuthenticationSession>();
         services.AddSingleton<IAuthenticationSession>(provider => provider.GetRequiredService<AuthenticationSession>());
         services.AddTransient<HouseholdService>();
+        services.AddTransient<Danka.NET.Application.Import.CsvImportService>();
         services.AddTransient<PersonService>();
         services.AddTransient<DeceasedService>();
         services.AddTransient<Danka.NET.Application.Burial.BurialService>();
         services.AddTransient<Danka.NET.Application.Memorial.MemorialService>();
         services.AddTransient<Danka.NET.Application.Export.MemorialCsvService>();
+        services.AddTransient<Danka.NET.Application.Export.ReportPdfService>();
+        services.AddSingleton<Danka.NET.Application.Export.IReportPdfRenderer, Danka.NET.Infrastructure.Pdf.ReportPdfRenderer>();
         services.AddTransient<Danka.NET.Application.Maps.MapService>();
         services.AddTransient<Danka.NET.Application.Assets.MapImageService>();
         services.AddSingleton<IOutputFileStore, OutputFileStore>();

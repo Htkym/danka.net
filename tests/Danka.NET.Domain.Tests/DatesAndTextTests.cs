@@ -20,7 +20,9 @@ public sealed class DatesAndTextTests
 
         var key = SearchText.Normalize(original);
 
-        Assert.Equal("髙﨑\u8fbb\udb40\udd00 ヒラガナA", key);
+        Assert.Equal("高崎\u8fbb\udb40\udd00ヒラガナA", key);
+        Assert.Equal(SearchText.Normalize("齋藤 髙橋 邊邉澤"), SearchText.Normalize("斎藤　高橋辺辺沢"));
+        Assert.Equal(SearchText.Normalize("（０３）１２３４−５６７８"), SearchText.Normalize("0312345678"));
         Assert.Equal(" 髙﨑\u8fbb\udb40\udd00 ひらがなＡ ", original);
     }
 

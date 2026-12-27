@@ -54,8 +54,12 @@ public sealed partial class MapService
                 approval is { Status: ApprovalStatus.Approved } ? approval.Revision : null);
         }, cancellationToken);
 
-    public ValueTask<IReadOnlyList<MapDiagnostic>> DiagnosticsAsync(Guid revisionId, CancellationToken cancellationToken = default) =>
-        executor.ReadAsync<IReadOnlyList<MapDiagnostic>>(Permission.Read, async (transaction, token) =>
+    public async ValueTask<IReadOnlyList<MapDiagnostic>> DiagnosticsAsync(Guid revisionId, CancellationToken cancellationToken = default)
+    {
+        var lease = session.Capture(Permission.Read);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(lease.CancellationToken, cancellationToken);
+        var backgrounds = new List<(AssetDescriptor? Image, string Message)>();
+        var snapshot = await executor.ReadAsync(Permission.Read, async (transaction, token) =>
         {
             if (revisionId == Guid.Empty) throw Invalid();
             var revision = await transaction.Maps.FindRevisionAsync(revisionId, token).ConfigureAwait(false) ?? throw new UseCaseException("MAP_REVISION_NOT_FOUND", "地図版が見つかりません。");
@@ -67,41 +71,52 @@ public sealed partial class MapService
             if (revision.InternalBackgroundAssetId is { } internalId)
             {
                 internalAsset = await transaction.Maps.FindAssetAsync(internalId, token).ConfigureAwait(false);
-                if (internalAsset is null || !await IsAssetHealthyAsync(internalAsset, token).ConfigureAwait(false)) results.Add(new("MissingOrCorruptAsset", "内部背景素材を確認できません。"));
+                backgrounds.Add((internalAsset, "内部背景素材を確認できません。"));
             }
             if (revision.VisitorBackgroundAssetId is { } visitorId)
             {
                 var visitorAsset = await transaction.Maps.FindAssetAsync(visitorId, token).ConfigureAwait(false);
-                if (visitorAsset is null || !await IsAssetHealthyAsync(visitorAsset, token).ConfigureAwait(false)) results.Add(new("MissingOrCorruptAsset", "来訪者用背景素材を確認できません。"));
+                backgrounds.Add((visitorAsset, "来訪者用背景素材を確認できません。"));
             }
 
+            var checks = await transaction.Maps.SiteChecksAsync(document.BurialSiteId, token).ConfigureAwait(false);
+            var evidenceById = await transaction.Maps.EvidenceAsync(shapes.Select(s => s.VerificationRecordId).OfType<Guid>().Distinct().ToArray(), token).ConfigureAwait(false);
             var linked = new HashSet<Guid>();
-            foreach (var shape in shapes)
+            foreach (var shape in content.Shapes)
             {
                 if (shape.BurialSpaceId is not { } spaceId) { results.Add(new("UnlinkedShape", "紐付け先がない図形です。", shape.ShapeId)); continue; }
                 linked.Add(spaceId);
-                var space = await transaction.Burials.FindSpaceAsync(spaceId, token).ConfigureAwait(false);
-                if (space is null || space.IsDeleted || space.BurialSiteId != document.BurialSiteId) { results.Add(new("NeedsReview", "紐付け先の区画を確認してください。", shape.ShapeId, spaceId)); continue; }
-                if (space.CheckStatus != VerificationStatus.Confirmed)
+                if (!checks.TryGetValue(spaceId, out var status)) { results.Add(new("NeedsReview", "紐付け先の区画を確認してください。", shape.ShapeId, spaceId)); continue; }
+                if (status != VerificationStatus.Confirmed)
                     results.Add(new("SpaceLocationUnconfirmed", "区画の所在確認が必要です。", shape.ShapeId, spaceId));
-                var digest = MapContentDigest.Evidence(content, content.Shapes.Single(value => value.ShapeId == shape.ShapeId), internalAsset);
-                if (shape.VerificationRecordId is not { } recordId || await transaction.Maps.FindVerificationAsync(recordId, token).ConfigureAwait(false) is not { Result: VerificationStatus.Confirmed } record ||
+                var digest = MapContentDigest.Evidence(content, shape, internalAsset);
+                if (shape.VerificationRecordId is not { } recordId || evidenceById.GetValueOrDefault(recordId) is not { Result: VerificationStatus.Confirmed } record ||
                     record.MapDocumentId != document.Id || record.ShapeId != shape.ShapeId || record.BurialSpaceId != spaceId || record.ContentDigest != digest)
                     results.Add(new("NeedsReview", "図形の照合が必要です。", shape.ShapeId, spaceId));
             }
-            for (var skip = 0; ; skip += 100)
+            foreach (var (id, check) in checks.Where(entry => !linked.Contains(entry.Key)))
             {
-                var spaces = await transaction.Burials.SpacesAsync(document.BurialSiteId, null, "", false, skip, 100, token).ConfigureAwait(false);
-                foreach (var space in spaces.Where(value => !linked.Contains(value.Id)))
-                {
-                    results.Add(new("SpaceWithoutShape", "地図図形がない区画です。", null, space.Id));
-                    if (space.CheckStatus != VerificationStatus.Confirmed)
-                        results.Add(new("SpaceLocationUnconfirmed", "区画の所在確認が必要です。", null, space.Id));
-                }
-                if (spaces.Count < 100) break;
+                results.Add(new("SpaceWithoutShape", "地図図形がない区画です。", null, id));
+                if (check != VerificationStatus.Confirmed)
+                    results.Add(new("SpaceLocationUnconfirmed", "区画の所在確認が必要です。", null, id));
             }
-            return results;
-        }, cancellationToken);
+            return (results, transaction.DatasetId, transaction.ContentChangeSequence);
+        }, linked.Token).ConfigureAwait(false);
+        if (backgrounds.Count == 0) return snapshot.results;
+        var index = 0;
+        foreach (var (image, message) in backgrounds)
+        {
+            linked.Token.ThrowIfCancellationRequested();
+            if (image is null || !await IsAssetHealthyAsync(image, linked.Token).ConfigureAwait(false))
+                snapshot.results.Insert(index++, new("MissingOrCorruptAsset", message));
+        }
+        session.EnsureCurrent(lease);
+        return await executor.ReadAsync(Permission.Read, (transaction, _) =>
+        {
+            if (transaction.DatasetId != snapshot.DatasetId || transaction.ContentChangeSequence != snapshot.ContentChangeSequence) throw Conflict();
+            return ValueTask.FromResult(snapshot.results);
+        }, linked.Token).ConfigureAwait(false);
+    }
 
     private async ValueTask<bool> IsAssetHealthyAsync(AssetDescriptor asset, CancellationToken token)
     {

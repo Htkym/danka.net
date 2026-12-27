@@ -1,4 +1,5 @@
 using Danka.NET.Domain.Records;
+using Danka.NET.Domain.Text;
 using Microsoft.EntityFrameworkCore;
 
 namespace Danka.NET.Infrastructure.Storage;
@@ -7,7 +8,22 @@ namespace Danka.NET.Infrastructure.Storage;
 public class DankaDbContext(DbContextOptions<DankaDbContext> options, TimeProvider? timeProvider = null) : DbContext(options)
 {
     protected virtual int ModelVersion => DatasetMetadata.CurrentSchemaVersion;
+    internal static DankaDbContext ForVersion(DbContextOptions<DankaDbContext> options, int version, TimeProvider? clock = null) =>
+        version switch
+        {
+            1 => new Version1DatasetContext(options),
+            2 => new Version2DatasetContext(options),
+            DatasetMetadata.CurrentSchemaVersion => new DankaDbContext(options, clock),
+            _ => throw new ArgumentOutOfRangeException(nameof(version))
+        };
+
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
+
+    internal void CreateSchema()
+    {
+        if (Database.EnsureCreated() && ModelVersion >= 3)
+            SearchIndex.Create((Microsoft.Data.Sqlite.SqliteConnection)Database.GetDbConnection(), null);
+    }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -26,14 +42,16 @@ public class DankaDbContext(DbContextOptions<DankaDbContext> options, TimeProvid
     {
         ChangeTracker.DetectChanges();
         var parents = ChangeTracker.Entries<Entity>().ToDictionary(entry => (entry.Metadata.ClrType, entry.Entity.Id));
-        foreach (var shape in ChangeTracker.Entries<MapShape>().Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).ToArray())
+        foreach (var child in ChangeTracker.Entries().Where(entry => entry.Entity is MapShape or MapFacility &&
+            entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).ToArray())
         {
-            if (!parents.TryGetValue((typeof(MapRevision), shape.Entity.MapRevisionId), out var parent) || parent.State == EntityState.Deleted)
-                throw new InvalidOperationException("Shape changes require their draft aggregate and its expected revision to be tracked.");
+            var revisionId = child.Entity is MapShape shape ? shape.MapRevisionId : ((MapFacility)child.Entity).MapRevisionId;
+            if (!parents.TryGetValue((typeof(MapRevision), revisionId), out var parent) || parent.State == EntityState.Deleted)
+                throw new InvalidOperationException("Map changes require the draft and its expected revision to be tracked.");
             var revision = (MapRevision)parent.Entity;
             if (revision.Status != MapRevisionStatus.Draft ||
                 (parent.State != EntityState.Added && (MapRevisionStatus)parent.Property(nameof(MapRevision.Status)).OriginalValue! != MapRevisionStatus.Draft))
-                throw new InvalidOperationException("Only draft map shapes can be changed.");
+                throw new InvalidOperationException("Only the contents of a draft map can be changed.");
             if (parent.State == EntityState.Unchanged) parent.Property(value => value.Revision).IsModified = true;
         }
         foreach (var resource in ChangeTracker.Entries<GuideTemplateResource>().Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).ToArray())
@@ -54,6 +72,19 @@ public class DankaDbContext(DbContextOptions<DankaDbContext> options, TimeProvid
         var now = clock.GetUtcNow();
         foreach (var parent in parents.Values)
         {
+            if (ModelVersion >= 3 && parent.State is EntityState.Added or EntityState.Modified)
+            {
+                switch (parent.Entity)
+                {
+                    case Household home:
+                        home.PhoneKey = SearchText.Normalize(home.PhoneRaw);
+                        home.HouseholdCodeKey = home.HouseholdCode is null ? null : SearchText.Identity(home.HouseholdCode);
+                        break;
+                    case Person person: person.PhoneKey = SearchText.Normalize(person.PhoneRaw); break;
+                    case BurialSpace space: space.CodeSearchKey = SearchText.Normalize(space.CodeRaw); break;
+                    case PersonSearchAlias alias: alias.IdentityKey = SearchText.Identity(alias.TextRaw) + "\n" + SearchText.Identity(alias.ReadingRaw); break;
+                }
+            }
             if (parent.State == EntityState.Added)
             {
                 parent.Entity.Revision = 1;
@@ -80,10 +111,10 @@ public class DankaDbContext(DbContextOptions<DankaDbContext> options, TimeProvid
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        LedgerSchema.Configure(modelBuilder);
-        BurialSchema.Configure(modelBuilder);
+        LedgerSchema.Configure(modelBuilder, ModelVersion);
+        BurialSchema.Configure(modelBuilder, ModelVersion);
         MapSchema.Configure(modelBuilder, ModelVersion);
         SystemSchema.Configure(modelBuilder, ModelVersion);
-        DatasetSchema.ConfigureCommon(modelBuilder);
+        DatasetSchema.ConfigureCommon(modelBuilder, ModelVersion);
     }
 }

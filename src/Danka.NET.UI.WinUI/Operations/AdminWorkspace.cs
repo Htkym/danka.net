@@ -13,7 +13,8 @@ internal sealed class AdminWorkspace : WorkspaceComponent
     private bool ready;
     private IReadOnlyList<AppUserDetails> users = [];
     private DirectorySettings? directory;
-    private IReadOnlyList<AuditRow> audit = [];
+    private AuditFilter applied = new();
+    private bool more;
     private IReadOnlyList<AuditRow> visible = [];
     private AuditFilter filter = new();
     private string[] actors = [], entities = [], actions = [];
@@ -44,28 +45,19 @@ internal sealed class AdminWorkspace : WorkspaceComponent
             var people = await Send(Permission.ManageUsers, (bus, token) => bus.SendAsync(new GetAppUsers(), token), ct);
             if (next == Page.Audit)
             {
-                var names = people.ToDictionary(user => user.Id);
-                var rows = new List<AuditRow>();
-                long? before = null;
-                while (true)
-                {
-                    var request = new GetAuditEvents(before, 100);
-                    var batch = await Send(Permission.ReadAudit, (bus, token) => bus.SendAsync(request, token), ct);
-                    rows.AddRange(batch.Select(entry => AuditRow.From(entry, names)));
-                    if (batch.Count < request.Limit) break;
-                    before = batch[^1].Sequence;
-                }
-                audit = visible = rows;
-                actors = Choices(rows.Select(row => row.Actor));
-                entities = Choices(rows.Select(row => row.Event.EntityType));
-                actions = Choices(rows.Select(row => row.Event.Action));
-                filter = new();
+                var options = await Send(Permission.ReadAudit, (bus, token) => bus.SendAsync(new GetAuditOptions(), token), ct);
+                actors = Choices(people.Select(AuditFilter.Name).Append("システム").Append("復旧"));
+                entities = Choices(options.Entities);
+                actions = Choices(options.Actions);
+                users = people;
+                await ReadAuditAsync(new(), false, ct);
             }
             users = people;
         }
         if (next != Page.Audit)
         {
-            audit = visible = [];
+            visible = [];
+            applied = new();
             actors = entities = actions = [];
             filter = new();
         }
@@ -92,8 +84,12 @@ internal sealed class AdminWorkspace : WorkspaceComponent
                 Page.Users => UsersGrid(),
                 _ => DirectoryGrid()
             }).Grid(row: 1));
-        if (selected is { } row) return Split(main, $"監査ログ #{row.Event.Sequence:N0}", AuditDetails(row), Escape);
-        if (draft is null) return Split(main, null, null, Escape);
+        return Split(main, selected is not null || draft is not null ? Editor : null);
+    }
+
+    private Element Editor()
+    {
+        if (selected is { } row) return Detail($"監査ログ #{row.Event.Sequence:N0}", AuditDetails(row), Escape);
         var (title, form) = draft switch
         {
             Account account => (account.Registration ?? account.User.DisplayName, UserForm(account)),
@@ -102,21 +98,25 @@ internal sealed class AdminWorkspace : WorkspaceComponent
             _ => throw new InvalidOperationException()
         };
         var needsReason = Dirty && draft.Registration is null;
-        return Split(main, title, form, Escape, draft.Registration is null ? "保存" : "登録", needsReason ? reason : null,
-            needsReason ? value => { if (!Busy && Dirty) { reason = value; Changed(); } } : null);
+        return Detail(title, form, Escape, draft.Registration is null ? "保存" : "登録", needsReason ? reason : null,
+            needsReason ? value => { if (!Busy && Dirty) { reason = value; DetailChanged(); } } : null);
     }
 
     private Element AuditGrid()
     {
         var controls = Toolbar(
-            Search("AuditTime", filter.Time, text => Filter(filter with { Time = text }), "日時（年/月/日 時:分）").Width(200),
+            Field("AuditFrom", "開始日（年/月/日）", filter.From, text => Filter(filter with { From = text })).Width(142),
+            Field("AuditTo", "終了日（年/月/日）", filter.To, text => Filter(filter with { To = text })).Width(142),
+            Field("AuditTime", "日時に含む文字", filter.Time, text => Filter(filter with { Time = text })).Width(152),
             AuditChoice("AuditActor", "操作者", actors, filter.Actor, value => Filter(filter with { Actor = value })),
             AuditChoice("AuditEntity", "対象の種類", entities, filter.Entity, value => Filter(filter with { Entity = value })),
             AuditChoice("AuditAction", "操作", actions, filter.Action, value => Filter(filter with { Action = value })),
-            Btn("ResetAuditFilters", "条件をクリア", () => Filter(new()), filter != new AuditFilter()),
-            Label($"{visible.Count:N0} / {audit.Count:N0} 件", 12));
+            Btn("ApplyAuditFilters", "絞り込む", () => Run(ct => ReadAuditAsync(filter, false, ct)), primary: true),
+            Btn("ResetAuditFilters", "条件をクリア", () => Run(ct => ReadAuditAsync(new(), false, ct)), filter != new AuditFilter() || filter != applied),
+            Label($"{visible.Count:N0} 件を表示", 12),
+            more ? Btn("MoreAudit", "さらに読み込む", () => Run(ct => ReadAuditAsync(applied, true, ct)), filter == applied) : null);
         var grid = visible.Count == 0
-            ? Empty(audit.Count == 0 ? "監査ログはまだありません。" : "条件に合う操作がありません。")
+            ? Empty(applied == new AuditFilter() ? "監査ログはまだありません。" : "条件に合う操作がありません。")
             : Table("AuditEventsGrid", visible, row => row.Event.Sequence.ToString(),
                 row => { selected = row; Changed(); },
                 ("日時", 172, row => row.LocalTime),
@@ -135,9 +135,31 @@ internal sealed class AdminWorkspace : WorkspaceComponent
     {
         if (page != Page.Audit || filter == next) return;
         filter = next;
-        visible = filter.Apply(audit);
-        if (selected is not null && !visible.Contains(selected)) selected = null;
         Changed();
+    }
+
+    private async Task ReadAuditAsync(AuditFilter conditions, bool append, CancellationToken ct)
+    {
+        var request = new GetAuditEvents(append && visible.Count > 0 ? visible[^1].Event.Sequence : null, 100, conditions.Conditions(users));
+        var events = await Send(Permission.ReadAudit, (bus, token) => bus.SendAsync(request, token), ct);
+        var names = users.ToDictionary(user => user.Id);
+        var rows = events.Select(entry => AuditRow.From(entry, names));
+        visible = (append ? visible.Concat(rows) : rows).ToArray();
+        filter = applied = conditions;
+        more = events.Count == request.Limit;
+        if (!append) selected = null;
+    }
+
+    private static Element? AuditComparison(AuditRow row)
+    {
+        var differences = row.Differences();
+        if (differences.Count == 0) return null;
+        Element Line(string field, string before, string after, bool heading = false) =>
+            Grid([GridSize.Star(), GridSize.Star(), GridSize.Star()], [GridSize.Auto],
+                Label(field, 13, heading), Label(before, 13, heading).Margin(left: 6).Grid(column: 1),
+                Label(after, 13, heading).Margin(left: 6).Grid(column: 2));
+        return VStack(8, Line("項目", "変更前", "変更後", true),
+            VStack(8, differences.Select((diff, index) => Line(diff.Field, diff.Before, diff.After).WithKey($"{index}-{diff.Field}")).ToArray())).AutomationId("AuditComparison");
     }
 
     private static Element AuditDetails(AuditRow row) => VStack(12,
@@ -147,7 +169,8 @@ internal sealed class AdminWorkspace : WorkspaceComponent
         Label($"{row.Event.EntityType} ・ {row.Event.Action}", 16, true),
         Label(row.Event.EntityId.ToString(), 12),
         row.Event.Reason is { Length: > 0 } why ? Label($"理由　{why}") : null,
-        Label("変更内容", 16, true),
+        AuditComparison(row),
+        Label("記録の詳細", 16, true),
         TextBlock(row.FormatChanges()).FontFamily("Cascadia Mono, Consolas").FontSize(12)
             .TextWrapping().IsTextSelectionEnabled().AutomationId("AuditChangesJson").AutomationName("変更内容の JSON"));
 
@@ -168,7 +191,7 @@ internal sealed class AdminWorkspace : WorkspaceComponent
                 ("表示名", 200, user => user.DisplayName),
                 ("利用者名", 180, user => user.LoginName),
                 ("役割", 124, user => DisplayText.Of(user.Role)),
-                ("状態", 112, user => Enabled(user.Status == UserStatus.Active))));
+                ("状態", 128, user => user.LockoutUntilUtc > DateTimeOffset.UtcNow ? "ロックアウト中" : Enabled(user.Status == UserStatus.Active))));
     }
 
     private Element UserForm(Account account)
@@ -181,6 +204,9 @@ internal sealed class AdminWorkspace : WorkspaceComponent
             if (Active() && draft is Account current) Edit(new Account(update(current.User)));
         }
         return VStack(12,
+            user.LockoutUntilUtc is { } until && until > DateTimeOffset.UtcNow ?
+                Toolbar(Badge($"{until.ToLocalTime():HH:mm} までロックアウト", true),
+                    Btn("UnlockAppUser", "ロック解除…", () => Run(ct => UnlockAsync(user, ct)), !Dirty)) : null,
             Field("AppUserLogin", "利用者名", user.LoginName, value => Change(current => current with { LoginName = value })),
             Field("AppUserDisplayName", "表示名", user.DisplayName, value => Change(current => current with { DisplayName = value })),
             Choice("AppUserRole", "役割", Enum.GetValues<UserRole>(), user.Role, role => DisplayText.Of(role),
@@ -188,10 +214,22 @@ internal sealed class AdminWorkspace : WorkspaceComponent
             Check("AppUserActive", "ログインを許可", user.Status == UserStatus.Active,
                 active => Change(current => current with { Status = active ? UserStatus.Active : UserStatus.Disabled })),
             Secret("AppUserPassword", user.Revision == 0 ? "初期パスワード（12文字以上）" : "新しいパスワード（変更時のみ、12文字以上）",
-                password, value => { if (Active()) { password = value; Changed(); } }),
+                password, value => { if (Active()) { password = value; DetailChanged(); } }),
             pending?.HasPassword == true ? Badge("保存結果を確認するには同じパスワードを再入力してください。", true) : null,
             self ? Label("利用者名・役割・ログイン許可・パスワードを変更すると、保存後に再ログインが必要です。", 12) : null)
             .WithKey($"account-{user.Id}");
+    }
+
+    private async Task UnlockAsync(AppUserDetails user, CancellationToken ct)
+    {
+        if (Dirty || !await Runtime.Interaction.ConfirmAsync("ロックアウトを解除しますか。",
+            $"{user.DisplayName}（{user.LoginName}）がパスワードを再入力できるようになります。", ct)) return;
+        EnsureActive(ct);
+        if (draft is not Account active || active.User != user || Dirty) return;
+        var command = new UnlockAppUser(Operation(user), user.Id, user.Revision, "管理者による手動解除");
+        await Send(Permission.ManageUsers, (bus, token) => bus.SendAsync(command, token), ct);
+        await OpenAsync(Page.Users, ct);
+        Status = "ロックアウトを解除しました。";
     }
 
     private Element DirectoryGrid()
@@ -248,7 +286,7 @@ internal sealed class AdminWorkspace : WorkspaceComponent
     private static Element Listing(Element toolbar, Element table) =>
         Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()], toolbar.Margin(bottom: 12), table.Grid(row: 1));
 
-    private static Element Enabled(bool active) => Badge(active ? "有効" : "無効", !active);
+    private static StatusCell Enabled(bool active) => new(active ? "有効" : "無効", !active);
 
     private void SearchOn(Page target, string text)
     {
@@ -267,7 +305,7 @@ internal sealed class AdminWorkspace : WorkspaceComponent
     {
         draft = value;
         if (!Dirty) reason = "";
-        Changed();
+        DetailChanged();
     }
 
     protected override void Escape()
@@ -287,7 +325,8 @@ internal sealed class AdminWorkspace : WorkspaceComponent
     {
         Discard();
         users = [];
-        audit = visible = [];
+        visible = [];
+        applied = new();
         actors = entities = actions = [];
         filter = new();
         directory = null;

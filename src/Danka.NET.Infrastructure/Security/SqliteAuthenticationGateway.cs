@@ -15,15 +15,14 @@ public sealed class SqliteAuthenticationGateway : IAuthenticationGateway, IDispo
     private readonly PasswordCredentials passwords;
     private readonly TimeProvider clock;
     private readonly SemaphoreSlim attempts = new(1);
-    private readonly AppUser dummyUser;
+    private static readonly Lazy<string> DummyHash = new(() =>
+        new PasswordCredentials().Hash(new AppUser(), Convert.ToHexString(RandomNumberGenerator.GetBytes(32))));
 
     public SqliteAuthenticationGateway(EncryptedDatasetDatabase database, PasswordCredentials passwords, TimeProvider? timeProvider = null)
     {
         this.database = database;
         this.passwords = passwords;
         clock = timeProvider ?? TimeProvider.System;
-        dummyUser = new AppUser();
-        dummyUser.CredentialHash = passwords.Hash(dummyUser, Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
     }
 
     public async ValueTask<UserAccess?> AuthenticateAsync(string loginName, string password, CancellationToken cancellationToken)
@@ -37,7 +36,7 @@ public sealed class SqliteAuthenticationGateway : IAuthenticationGateway, IDispo
             var user = await db.Set<AppUser>().SingleOrDefaultAsync(value => value.NormalizedLoginName == normalized, cancellationToken).ConfigureAwait(false);
             if (user is null || user.Status != UserStatus.Active)
             {
-                _ = passwords.Verify(dummyUser, password);
+                _ = passwords.Verify(new AppUser { CredentialHash = DummyHash.Value }, password);
                 return null;
             }
             var now = clock.GetUtcNow();
@@ -46,8 +45,7 @@ public sealed class SqliteAuthenticationGateway : IAuthenticationGateway, IDispo
             cancellationToken.ThrowIfCancellationRequested();
             if (verified == PasswordVerificationResult.Failed)
             {
-                user.FailedAttemptCount = user.LockoutUntilUtc is not null ? 1 : checked(user.FailedAttemptCount + 1);
-                user.LockoutUntilUtc = user.FailedAttemptCount >= 5 ? now.AddMinutes(5) : null;
+                user.RecordFailedAttempt(now);
             }
             else
             {
@@ -85,27 +83,41 @@ public sealed class SqliteAuthenticationGateway : IAuthenticationGateway, IDispo
         await attempts.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await using var db = database.OpenContext();
-            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-            var administrators = await db.Set<AppUser>().Where(value => value.Role == UserRole.Administrator && value.Status == UserStatus.Active)
-                .ToListAsync(cancellationToken).ConfigureAwait(false);
-            var user = administrators.OrderBy(value => value.CreatedAtUtc).ThenBy(value => value.Id).FirstOrDefault();
-            if (user is null) return null;
-            var metadata = await db.Set<DatasetMetadata>().SingleAsync(cancellationToken).ConfigureAwait(false);
-            metadata.ContentChangeSequence = checked(metadata.ContentChangeSequence + 1);
-            db.Add(new AuditEvent
+            using var connection = database.OpenVerifiedConnection();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                SELECT u.Id, u.DisplayNameRaw, u.SecurityVersion, p.AutoLockMinutes, p.Revision
+                FROM AppUser u CROSS JOIN ProtectionSettings p
+                WHERE u.Role = 'Administrator' AND u.Status = 'Active' AND p.Singleton = 1
+                ORDER BY u.CreatedAtUtc, u.Id LIMIT 1
+                """;
+            UserAccess access;
+            using (var reader = command.ExecuteReader())
             {
-                Id = Guid.NewGuid(), ActorKind = ActorKind.System, OccurredAtUtc = clock.GetUtcNow(), OperationId = Guid.NewGuid(),
-                EntityType = nameof(AppUser), EntityId = user.Id, Action = "AutomaticSignIn",
-                BeforeAfterJson = JsonSerializer.Serialize(new { formatVersion = 1 })
-            });
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-            return await ReadAccessAsync(db, user, cancellationToken).ConfigureAwait(false);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            throw new UseCaseException("CONFLICT", "利用者情報が変更されました。もう一度ログインしてください。");
+                if (!reader.Read()) return null;
+                access = new UserAccess(reader.GetGuid(0), reader.GetString(1), UserRole.Administrator, UserStatus.Active, reader.GetInt64(2))
+                {
+                    AutoLockMinutes = reader.GetInt32(3),
+                    ProtectionSettingsRevision = reader.GetInt64(4)
+                };
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            command.CommandText = """
+                UPDATE DatasetMetadata SET ContentChangeSequence = ContentChangeSequence + 1
+                WHERE Singleton = 1 AND ContentChangeSequence < 9223372036854775807;
+                INSERT INTO AuditEvent (Id, ActorKind, OccurredAtUtc, OperationId, EntityType, EntityId, Action, BeforeAfterJson)
+                VALUES ($id, 'System', $now, $operation, 'AppUser', $user, 'AutomaticSignIn', '{"formatVersion":1}');
+                """;
+            command.Parameters.AddWithValue("$id", Guid.NewGuid());
+            command.Parameters.AddWithValue("$now", clock.GetUtcNow().ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+            command.Parameters.AddWithValue("$operation", Guid.NewGuid());
+            command.Parameters.AddWithValue("$user", access.UserId);
+            if (command.ExecuteNonQuery() != 2) throw new UseCaseException("CONFLICT", "利用者情報を確認できません。");
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return access;
         }
         finally { attempts.Release(); }
     }

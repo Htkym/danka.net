@@ -98,6 +98,7 @@ public sealed partial class WorkspaceProtectionService(IWorkspaceTransactionFact
     {
         run.Status = MaintenanceStatus.Succeeded; run.SnapshotSequence = result.SnapshotContentSequence;
         run.FinishedAtUtc = clock.GetUtcNow(); run.ErrorCode = null;
+        run.VerificationJson = result.VerificationJson;
     }
 
     private async Task RecordFailureAsync(Guid id, Exception error)
@@ -126,7 +127,7 @@ public sealed partial class WorkspaceProtectionService(IWorkspaceTransactionFact
         await transaction.Protection.GetRunAsync(id, token).ConfigureAwait(false) ?? throw new UseCaseException("MAINTENANCE_RECORD_MISSING", "保全の実行記録を確認できません。");
 
     private static MaintenanceRunDetails Details(MaintenanceRun run) => new(run.Id, run.Kind, run.TriggerKind, run.Status,
-        run.SnapshotSequence, run.StartedAtUtc, run.FinishedAtUtc, run.OutputReference, run.ErrorCode);
+        run.SnapshotSequence, run.StartedAtUtc, run.FinishedAtUtc, run.OutputReference, run.ErrorCode, run.VerificationJson);
 
     private static void ValidatePath(string destination, string extension)
     {

@@ -1,10 +1,13 @@
 using Danka.NET.UI.WinUI;
+using Microsoft.Graphics.Canvas.UI.Xaml;
+using Microsoft.UI.Reactor.Advanced.Win2D;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using System.Runtime.CompilerServices;
 using static Microsoft.UI.Reactor.Advanced.Factories;
 
 namespace Danka.NET.WinUI.Tests;
@@ -34,6 +37,27 @@ public sealed class ReactorTests
     });
 
     [TestMethod]
+    public Task ChangingTabsTransfersTheAccentWithoutReplacingTheButton() => RunAsync(async window =>
+    {
+        window.Mount(ctx =>
+        {
+            var (active, select) = ctx.UseState(0);
+            return DankaUI.Switcher("Layers", ["背景なし", "内部用"], active, value => select(value));
+        });
+        var first = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Layers0");
+        var next = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Layers1");
+        var accent = first.Style;
+        var normal = next.Style;
+        Assert.AreNotSame(accent, normal);
+        ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(next).GetPattern(PatternInterface.Invoke)).Invoke();
+        var selected = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Layers1",
+            button => AutomationProperties.GetName(button) == "内部用（選択中）");
+        Assert.AreSame(next, selected);
+        Assert.AreSame(accent, selected.Style);
+        Assert.AreSame(normal, first.Style);
+    });
+
+    [TestMethod]
     public Task RelatedRecordsWrapWithinThePaneInsteadOfClippingInputs() => RunAsync(async window =>
     {
         window.Mount(_ => DankaUI.FormScroll(VStack(8,
@@ -54,7 +78,7 @@ public sealed class ReactorTests
         var draft = DateInput.Parse(raw);
         window.Mount(_ => DankaUI.HistoricalDateInput("Death", "没年月日", draft, update => draft = update(draft)));
         var box = await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "Death");
-        Assert.AreEqual(raw, box.Text);
+        Assert.AreEqual(raw, box.Text, "Initial date text");
         Assert.IsNull(Find(window.NativeWindow.Content, "DeathBasis"));
         var details = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "DeathDetails");
         ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(details).GetPattern(PatternInterface.Invoke)).Invoke();
@@ -65,7 +89,7 @@ public sealed class ReactorTests
         month.Text = "1";
         Assert.AreEqual("2025", draft.Year);
         Assert.AreEqual("1", draft.Month);
-        Assert.AreEqual(raw, box.Text);
+        Assert.AreEqual(raw, (await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "Death")).Text, "Date text after editing the evidence");
     });
 
     [TestMethod]
@@ -90,11 +114,21 @@ public sealed class ReactorTests
         scroll.UpdateLayout();
         Assert.IsGreaterThan(0d, scroll.ScrollableWidth);
         Assert.IsNull(Find(window.NativeWindow.Content, "Sites-499"));
+        var vertical = VerticalScroller(scroll) ?? throw new AssertFailedException("The record list is not scrollable.");
+        for (var i = 0; i < 40; i++)
+            vertical.ChangeView(null, i % 2 == 0 ? vertical.ScrollableHeight : 0, null, true);
+        await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-2");
+        vertical.ChangeView(null, vertical.ScrollableHeight, null, true);
+        await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-499");
+        vertical.ChangeView(null, 0, null, true);
+        await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-2");
         var sort = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-Sort-区画");
         var sortProvider = (IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(sort).GetPattern(PatternInterface.Invoke);
         sortProvider.Invoke();
-        await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-Sort-区画", control => AutomationProperties.GetName(control).EndsWith('↑'));
+        var ascending = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-Sort-区画", control => AutomationProperties.GetName(control).EndsWith('↑'));
+        Assert.AreSame(sort, ascending, "Sorting replaced the active column header.");
         sortProvider.Invoke();
+        await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-Sort-区画", control => AutomationProperties.GetName(control).EndsWith('↓'));
         var cell = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Sites-499");
         var toggle = await FindAsync<Microsoft.UI.Xaml.Controls.TextBlock>(window, "Sites-499-Expand");
         Assert.IsTrue(AutomationProperties.GetName(toggle).StartsWith("499", StringComparison.Ordinal));
@@ -110,28 +144,77 @@ public sealed class ReactorTests
     });
 
     [TestMethod]
-    public Task Win2DCanvasDrawsAfterCreationAndInvalidatesOnNewCamera() => RunAsync(async window =>
+    public Task GridRestoresSavedColumnWidthAndSortOrderAcrossMounts() => RunAsync(async window =>
+    {
+        var folder = Directory.CreateTempSubdirectory("danka-native-layout-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "preferences.json");
+            var preferences = new LocalAppPreferences(path);
+            Assert.IsTrue(preferences.RememberColumn("Reopened", "区画", 224));
+            var rows = Enumerable.Range(1, 500).ToArray();
+            void Mount(LocalAppPreferences state) => window.Mount(_ => DankaUI.Table("Reopened", rows,
+                n => n.ToString(), _ => { }, ("区画", 100, n => n), ("状態", 120, n => new DankaUI.StatusCell(n.ToString())))
+                .Width(300).Provide(DankaUI.TablePreferences, state));
+
+            Mount(preferences);
+            var header = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-Sort-区画", b => b.ActualWidth > 180);
+            var sort = (IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(header).GetPattern(PatternInterface.Invoke);
+            sort.Invoke();
+            var ascending = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-Sort-区画", b => AutomationProperties.GetName(b).EndsWith('↑'));
+            ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(ascending).GetPattern(PatternInterface.Invoke)).Invoke();
+            await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-Sort-区画", b => AutomationProperties.GetName(b).EndsWith('↓'));
+            await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-500");
+            window.Mount(_ => TextBlock("別の画面").AutomationId("OtherView"));
+            await FindAsync<Microsoft.UI.Xaml.Controls.TextBlock>(window, "OtherView");
+            Mount(new LocalAppPreferences(path));
+            await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-500");
+            var restored = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-Sort-区画");
+            Assert.IsTrue(AutomationProperties.GetName(restored).EndsWith('↓'));
+            Assert.IsGreaterThan(180d, restored.ActualWidth);
+        }
+        finally { folder.Delete(true); }
+    });
+
+    [TestMethod]
+    public Task AnimatedMapRedrawsPublishedCamerasOnDemand() => RunAsync(async window =>
     {
         var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Action<int>? zoom = null;
+        var queue = window.NativeWindow.DispatcherQueue;
+        var scale = 1;
         var ready = false;
-        window.Mount(ctx =>
+        CanvasAnimatedControl? canvas = null;
+        window.Mount(_ =>
         {
-            var (scale, setScale) = ctx.UseState(1);
-            zoom = setScale;
-            var camera = new MapCamera(scale, new(12, 16));
-            return Win2DCanvas((drawing, _) =>
+            var animation = Win2DAnimatedCanvas(static (_, _) => { }, (drawing, _, _) =>
             {
-                if (!ready) return;
+                if (!Volatile.Read(ref ready) || queue.HasThreadAccess) return;
+                var camera = new MapCamera(Volatile.Read(ref scale), new(12, 16));
                 var p = camera.Screen(20, 30);
                 drawing.DrawRectangle(p.X, p.Y, 60, 30, Microsoft.UI.Colors.Red);
                 if (p.X == 32) first.TrySetResult();
                 if (p.X == 52) second.TrySetResult();
-            }, redrawKey: camera, onCreateResources: _ => { ready = true; return Task.CompletedTask; });
+            }) with
+            {
+                OnCreateResources = control =>
+                {
+                    Assert.IsTrue(queue.HasThreadAccess);
+                    Assert.AreSame(control, canvas);
+                    Volatile.Write(ref ready, true);
+                    control.Invalidate();
+                    return Task.CompletedTask;
+                }
+            };
+            return animation.TargetFps(60).OnMount(item =>
+            {
+                canvas = (CanvasAnimatedControl)item;
+                canvas.Paused = true;
+            });
         });
         await first.Task.WaitAsync(TimeSpan.FromSeconds(8));
-        zoom!(2);
+        Volatile.Write(ref scale, 2);
+        canvas!.Invalidate();
         await second.Task.WaitAsync(TimeSpan.FromSeconds(8));
     });
 
@@ -147,7 +230,7 @@ public sealed class ReactorTests
         return completion.Task;
     }
 
-    private static async Task<T> FindAsync<T>(ReactorWindow window, string id, Predicate<T>? matches = null) where T : FrameworkElement
+    private static async Task<T> FindAsync<T>(ReactorWindow window, string id, Predicate<T>? matches = null, [CallerLineNumber] int line = 0) where T : FrameworkElement
     {
         using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(6));
         while (true)
@@ -159,10 +242,18 @@ public sealed class ReactorTests
             try { await ready.Task.WaitAsync(wait.Token); }
             catch (OperationCanceledException) when (wait.IsCancellationRequested)
             {
-                throw new TimeoutException($"Did not find {typeof(T).Name} with AutomationId {id}.");
+                throw new TimeoutException($"Did not find {typeof(T).Name} with AutomationId {id} at line {line}.");
             }
             finally { CompositionTarget.Rendering -= NextFrame; }
         }
+    }
+
+    private static Microsoft.UI.Xaml.Controls.ScrollViewer? VerticalScroller(DependencyObject parent)
+    {
+        if (parent is Microsoft.UI.Xaml.Controls.ScrollViewer { ScrollableHeight: > 0 } scroll) return scroll;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            if (VerticalScroller(VisualTreeHelper.GetChild(parent, i)) is { } found) return found;
+        return null;
     }
 
     private static DependencyObject? Find(DependencyObject parent, string id)

@@ -1,5 +1,11 @@
 # 墓所案内PDF描画の実装契約
 
+## 固定帳票と来訪者向け案内の区別
+
+台帳の横書き・縦書き過去帳、年忌候補一覧、宛名はがきと忌日表には `ExportLedgerPdf` が必要です。区画番号入りの「寺務内部用」地図は管理者専用の `ExportInternalMap` で出力します。来訪者用の案内には専用の `ExportVisitorGuide` と公開条件を使い、内部用の情報を渡しません。個人情報を含む帳票は保存先と対象を確認し、出力を監査します。権限の失効や対象の更新を検出したときは一時ファイルを公開しません。
+
+必要な字形だけを埋め込み、欠字を検査します。用紙と印字位置は[利用範囲](V0.3-SCOPE.md)に沿って寺院の見本と照合します。以下は来訪者用の出力契約です。
+
 Root所有。ユーザーのMIT/Apache 2.0/自作制約によりQuestPDFを不採用とし、PDFsharp Core 6.2.4（MIT）を採用する。試験はPdfPig 0.1.16（Apache 2.0）でPDF構造を検査する。DroidSansFallback.ttfはAOSP固定commitから取得したApache 2.0のフォント。assets/fonts/README.mdに由来・hashを記録済み。
 
 Root固定API: Application/Maps/VisitorGuide、VisitorGuideShape、VisitorGuideBackground、IGuidePdfRenderer。public契約・project/deps/fontはRootだけが変更する。担当はInfrastructure/Pdfとtests/Infrastructure.Tests/Pdfだけを実装する。
@@ -8,7 +14,7 @@ Root固定API: Application/Maps/VisitorGuide、VisitorGuideShape、VisitorGuideB
 
 namespace Danka.NET.Infrastructure.Pdf。sealed class GuidePdfRenderer : IGuidePdfRenderer。引数なしconstructor、Render(VisitorGuide,CancellationToken):byte[]。必要なfontresolverは同namespaceのinternal型として分割し、OSフォント探索に依存しない。EmbeddedResource Danka.NET.Fonts.DroidSansFallback.ttfを読む。初回hashをREADMEの値と照合する。PDFsharpのfontresolverはプロセスで一度だけ設定し、並列初回でも競合しない。
 
-固定A4横向き一頁。上部は「墓所案内」、説明は「赤い枠が目的の墓所です」、手動入口のラベルは「入口」。用紙余白、上部ラベルと地図枠を確保し、同一scaleで縦横比を保ってCanvas全体を枠に中央配置する。図形は淡いグレーの矩形、選択図形だけ赤枠/薄い赤で強調する。区画番号、氏名、法名、住所、内部メモ、内部図名、利用者名はDTOに存在せず描画しない。
+固定A4横向き一頁。上部は「墓所案内」、説明は「赤い枠が目的の墓所です」、手動入口のラベルは「入口」。用紙余白、上部ラベルと地図枠を確保し、同一scaleで縦横比を保って全体図またはエリア拡大図を枠に配置する。位置を確認した入口や施設を表示できる。矩形、回転した矩形と多角形を淡いグレーで描き、選択図形だけ赤枠/薄い赤で強調する。区画番号、氏名、法名、住所、内部メモ、内部図名、利用者名はDTOに存在せず描画しない。
 
 入口は任意のローカル点。矢印はstart/end両方が指定された場合だけ、明確な矢尻付きで描く。自動経路探索はしない。PNG背景がある場合はScale/Offsetでローカル座標へ配置し、地図枠でclipする。図形・強調・手動マークをその上に描く。
 
@@ -16,7 +22,7 @@ namespace Danka.NET.Infrastructure.Pdf。sealed class GuidePdfRenderer : IGuideP
 
 ## 入力と境界
 
-呼出し冒頭で形状一覧と背景バイト列をsnapshot化する。Canvas正有限、全矩形は有効でCanvas内、IDは非空で一意、SelectedShapeIdは一覧にちょうど一つ必要。空一覧は出力しない。手動点は有限でCanvas内、矢印の片端だけは拒否。背景はPNG signature、64MiB以下、Scale正有限、Offset有限、デコード後の幅高さ正・合計16Mpixel以下。JPEGは素材処理でPNGへ安全化してから渡すので、このRendererはPNGのみ。独自PNGdecoderは作らずPDFsharpの既存decoderを使う。
+呼出し冒頭で形状一覧と背景バイト列をsnapshot化する。Canvas正有限、全図形は有効でCanvas内、IDは非空で一意、SelectedShapeIdは一覧にちょうど一つ必要。空一覧は出力しない。手動点は有限でCanvas内、矢印の片端だけは拒否。背景はPNG signature、64MiB以下、Scale正有限、Offset有限、デコード後の幅高さ正・合計16Mpixel以下。JPEGは素材処理でPNGへ安全化してから渡すので、このRendererはPNGのみ。独自PNGdecoderは作らずPDFsharpの既存decoderを使う。
 
 入力エラーは個人情報やファイルpathを含まないArgumentException/InvalidDataException。取消tokenは開始前と返却前、重い処理区切りで検査する。利用者callbackは呼ばない。出力は新規PDFだけで、既存内部画面/PDFの取り込み機能は設けない。
 

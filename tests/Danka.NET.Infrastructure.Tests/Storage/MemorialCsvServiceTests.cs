@@ -32,13 +32,66 @@ public sealed class MemorialCsvServiceTests : IDisposable
         Assert.Equal(1, result.CandidateRows); Assert.Equal(1, result.UnresolvedRows);
         Assert.Equal(batch.InputContentSequence, result.InputContentSequence); Assert.Equal(bytes.LongLength, result.BytesWritten);
         Assert.True(bytes.AsSpan(0, 3).SequenceEqual("\uFEFF"u8));
-        Assert.Contains("\"ResultKind\"", csv, StringComparison.Ordinal);
-        Assert.Contains("\"Candidate\"", csv, StringComparison.Ordinal); Assert.Contains("\"Unresolved\"", csv, StringComparison.Ordinal);
-        Assert.Contains("\"'=架空故人\"", csv, StringComparison.Ordinal); Assert.Contains("\"DeathYearUnknown\"", csv, StringComparison.Ordinal);
+        Assert.Contains("\"状態\"", csv, StringComparison.Ordinal);
+        Assert.Contains("\"要確認\"", csv, StringComparison.Ordinal); Assert.Contains("\"算定不能\"", csv, StringComparison.Ordinal);
+        Assert.Contains("\"'=架空故人\"", csv, StringComparison.Ordinal); Assert.Contains("没年不明", csv, StringComparison.Ordinal);
+        Assert.DoesNotContain("RelatedHouseholdIds", csv);
+        Assert.DoesNotContain("[", csv);
+        using (var db = fixture.Database.OpenContext())
+        {
+            var audit = Assert.Single(db.Set<AuditEvent>().Where(e => e.Action == "ExportMemorialCsv"));
+            Assert.DoesNotContain(path, audit.BeforeAfterJson);
+            Assert.DoesNotContain("架空故人", audit.BeforeAfterJson);
+        }
         var original = bytes;
         Assert.Equal("OUTPUT_EXISTS", (await Assert.ThrowsAsync<UseCaseException>(() => new MemorialCsvService(fixture.Transactions, fixture.Session, new OutputFileStore(), fixture.Clock)
             .ExportAsync(new(ruleId, 2026, batch.InputContentSequence, path, PersonalDataExportConfirmed: true)).AsTask())).Code);
         Assert.Equal(original, await File.ReadAllBytesAsync(path));
+    }
+
+    [Fact]
+    public async Task MailMergeUsesOnlyTheSelectedDistrictAndConfirmedSingleRecipient()
+    {
+        var ruleId = await CreateFixtureAsync();
+        var district = new BasicLookup { Id = Guid.NewGuid(), Kind = LookupKind.District, Code = "E", LabelRaw = "東地区" };
+        await using (var db = fixture.Database.OpenContext())
+        {
+            db.Add(district);
+            await db.SaveChangesAsync();
+        }
+        var homes = new HouseholdService(fixture.Transactions, fixture.Session, fixture.Clock);
+        var people = new PersonService(fixture.Transactions, fixture.Session, fixture.Clock);
+        var register = new DeceasedService(fixture.Transactions, fixture.Session, fixture.Clock);
+        foreach (var area in new[] { "東", "西" })
+        {
+            var id = Guid.NewGuid();
+            await homes.RegisterAsync(new(Guid.NewGuid(), id, new("案内" + area, PostalCodeRaw: "１００－０００１",
+                AddressRaw: area + "町一丁目", PhoneRaw: "00-1234", DistrictId: area == "東" ? district.Id : null),
+                new(new("代表" + area)), []));
+            var person = Guid.NewGuid();
+            await people.SaveAsync(new(Guid.NewGuid(), person, 0, new("故人" + area)));
+            await register.SaveAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, new(person, "故人" + area, new HistoricalDate
+            {
+                SourceCalendar = CalendarKind.Gregorian, GregorianYear = 2020, Month = 3, Day = 1, Precision = DatePrecision.FullDate,
+                GregorianBasis = GregorianBasis.ExplicitGregorian, VerificationStatus = VerificationStatus.Confirmed,
+                VerifiedAtUtc = fixture.Clock.GetUtcNow(), VerifiedByUserId = fixture.AdministratorId
+            }, DharmaNameRaw: "架空法名" + area)) { Households = [new(Guid.NewGuid(), id)] });
+        }
+        var sheet = await new MemorialService(fixture.Transactions, fixture.Session, fixture.Clock).PrepareAsync(2026, ruleId);
+        var filter = new MemorialFilter("故人", MemorialReview.Confirmed, district.Id);
+        Assert.Equal("故人東", Assert.Single(sheet.Select(filter, true)).Name);
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "宛名.csv");
+        var export = new MemorialCsvService(fixture.Transactions, fixture.Session, new OutputFileStore(), fixture.Clock);
+        var result = await export.ExportAsync(new(ruleId, 2026, sheet.Batch.InputContentSequence, path, true,
+            MemorialCsvKind.MailMerge, filter, sheet));
+        Assert.Equal(1, result.CandidateRows);
+        Assert.Equal(0, result.UnresolvedRows);
+        var csv = await File.ReadAllTextAsync(path);
+        Assert.Contains("\"代表東\",\"様\",\"１００－０００１\",\"東町一丁目\",\"00-1234\",\"東地区\"", csv);
+        Assert.Contains("2020/03/01", csv);
+        Assert.DoesNotContain("代表西", csv);
+        Assert.DoesNotContain("不詳", csv);
     }
 
     [Fact, Trait("Acceptance", "T-MEM-08")]

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Ledger/PostalDirectory.zip" LogicalName="PostalDirectory.zip" />
     <ProjectReference Include="../Danka.NET.Domain/Danka.NET.Domain.csproj" />
     <PackageReference Include="Zendiator" Version="2.0.0" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />

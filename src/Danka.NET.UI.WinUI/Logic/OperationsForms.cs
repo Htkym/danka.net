@@ -30,7 +30,7 @@ internal abstract record AdminEdit
 
         public SaveHouseholdLookup Request(Guid operation, string reason)
         {
-            if (!int.TryParse(Order, out var sortOrder))
+            if (!NumericInput.TryParse(Order, out var sortOrder))
                 throw new UseCaseException("VALIDATION_FAILED", "表示順は整数で入力してください。");
             return new(operation, Option.Id, Option.Revision, Option.Kind, Option.Code, Option.LabelRaw,
                 sortOrder, Option.IsActive, Registration ?? reason);
@@ -48,11 +48,11 @@ internal sealed record ProtectionEdit(long Revision, string Directory, string In
 
     public SaveProtectionConfiguration Request(Guid operation, string reason)
     {
-        if (!int.TryParse(Interval, out var interval) || interval is < 1 or > 1440)
+        if (!NumericInput.TryParse(Interval, out var interval) || interval is < 1 or > 1440)
             throw new UseCaseException("VALIDATION_FAILED", "実行間隔は1分から1,440分までの整数で入力してください。");
-        if (!int.TryParse(Retained, out var retained) || retained is < 1 or > 1000)
+        if (!NumericInput.TryParse(Retained, out var retained) || retained is < 1 or > 1000)
             throw new UseCaseException("VALIDATION_FAILED", "保持件数は1件から1,000件までの整数で入力してください。");
-        if (!int.TryParse(Idle, out var idle) || idle is < 1 or > 1440)
+        if (!NumericInput.TryParse(Idle, out var idle) || idle is < 1 or > 1440)
             throw new UseCaseException("VALIDATION_FAILED", "自動ロック時間は1分から1,440分までの整数で入力してください。");
         return new(operation, Revision, Directory.Length == 0 ? null : Directory, interval, retained, idle, reason);
     }

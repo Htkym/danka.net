@@ -15,6 +15,11 @@ internal sealed partial class BurialWorkspace
             return;
         }
         if (draft is not { } form || !CanSave) throw Missing();
+        if (!pending && form is Series series)
+        {
+            _ = series.Numbers.Codes();
+            if (!await Runtime.Interaction.ConfirmAsync(series.Action, SeriesConfirmation(series), ct)) return;
+        }
         var explanation = form.Revision > 0 ? reason : null;
         if (!pending && form.Consequential &&
             !await Runtime.Interaction.ConfirmAsync(form.Action, Confirmation(form), ct)) return;
@@ -31,6 +36,13 @@ internal sealed partial class BurialWorkspace
                 Site s => bus.SendAsync(new SaveBurialSite(operation, s.Id, s.Revision, s.Input, explanation), token),
                 Node n => bus.SendAsync(new SaveLocation(operation, n.Id, n.Revision, n.Value, explanation), token),
                 Space s => bus.SendAsync(new SaveBurialSpace(operation, s.Id, s.Revision, s.Input, explanation), token),
+                Right { Succession: true, PriorId: { } prior } r => bus.SendAsync(new SucceedBurialRight(operation, r.Id,
+                    prior, r.Revision, r.Input with { KnownSince = r.Date.ToDate(User.UserId) }, explanation!), token),
+                Relinquish r => bus.SendAsync(new RelinquishBurialRight(operation, r.Id, r.PriorId, r.Revision,
+                    r.SpaceRevision, r.Date.ToDate(User.UserId) ?? throw Missing(), r.After, explanation!), token),
+                Transfer { Target: { } target } move => bus.SendAsync(new TransferInterment(operation, move.Id, move.PriorId,
+                    move.Revision, move.Kind, target.Placement(move.Date, User.UserId, move.Note), explanation!), token),
+                Series s => bus.SendAsync(s.Command(operation), token),
                 Right r => bus.SendAsync(new RecordBurialRight(operation, r.Id,
                     r.Input with { KnownSince = r.Date.ToDate(User.UserId) }, r.PriorId, r.Revision, explanation), token),
                 Interment i => bus.SendAsync(new RecordInterment(operation, i.Id,
@@ -50,6 +62,7 @@ internal sealed partial class BurialWorkspace
             Site => "施設を保存しました。",
             Node => "階層を保存しました。",
             Space => "区画を保存しました。",
+            Series s => $"{s.Preview} を登録しました。",
             _ => form.Action + "　完了"
         };
     }
@@ -66,6 +79,31 @@ internal sealed partial class BurialWorkspace
                 throw SaveUncertain();
             catalog = next;
             SelectedSpaceId = null;
+            CloseForm();
+            return;
+        }
+        if (form is Transfer { Target: { } target } move)
+        {
+            var source = await GetSpaceAsync(space?.Id ?? throw Missing(), ct);
+            var destination = await GetSpaceAsync(target.Id, ct);
+            var sourceStatus = move.Kind == EntryKind.Split ? CurrentRecordStatus.Current : CurrentRecordStatus.Historical;
+            if (!source.Interments.Any(i => i.Id == move.PriorId && i.Status == sourceStatus) ||
+                !destination.Interments.Any(i => i.Id == saved.Id && i.Revision == saved.Revision &&
+                    i.PredecessorId == move.PriorId && i.EntryKind == move.Kind && i.Status == CurrentRecordStatus.Current))
+                throw SaveUncertain();
+            var next = await ReadCatalogAsync(destination.Input.BurialSiteId, "", Filter.Active, null, ct);
+            await OpenSpaceAsync(destination, ct, next);
+        }
+        else if (form is Series series)
+        {
+            var next = await ReadRowsAsync(catalog with { Search = "", Filter = Filter.Active, Scope = series.Scope }, ct);
+            EnsureActive(ct);
+            if (series != draft || series.SiteId != SiteId || series.Numbers.Resolve(next.Spaces, series.SiteId, series.Scope)[0] != saved.Id)
+                throw SaveUncertain();
+            catalog = next;
+            lastSeries = series.Numbers;
+            lastScope = series.Scope;
+            SelectedSpaceId = saved.Id;
             CloseForm();
             return;
         }
@@ -91,6 +129,10 @@ internal sealed partial class BurialWorkspace
         return form switch
         {
             Space s => row.Id == saved.Id && row.Revision == saved.Revision && row.Input == s.Input,
+            Right { Succession: true } r => right is { Status: CurrentRecordStatus.Current, EntryKind: EntryKind.Succession } &&
+                right.PredecessorId == r.PriorId && row.Rights.Any(old => old.Id == r.PriorId && old.Status == CurrentRecordStatus.Historical),
+            Relinquish r => right is { Status: CurrentRecordStatus.Historical, EntryKind: EntryKind.Relinquished } &&
+                right.PredecessorId == r.PriorId && row.Input.UsageStatus == r.After && row.Rights.All(old => old.Status != CurrentRecordStatus.Current),
             Right r => right is { Status: CurrentRecordStatus.Current } && right.CorrectsRecordId == r.PriorId &&
                 (r.PriorId is null || row.Rights.Any(old => old.Id == r.PriorId && old.Status == CurrentRecordStatus.Voided)),
             Interment i => interment is { Status: CurrentRecordStatus.Current } && interment.CorrectsRecordId == i.PriorId &&

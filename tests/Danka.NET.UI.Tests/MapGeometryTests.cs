@@ -1,4 +1,5 @@
 using System.Numerics;
+using CsCheck;
 using Danka.NET.Domain.Maps;
 using Danka.NET.UI.WinUI;
 
@@ -15,16 +16,113 @@ public sealed class MapGeometryTests
         var back = new MapShapeDraft(Guid.NewGuid(), new(10, 20, 100, 80), null, null, 1);
         var front = new MapShapeDraft(Guid.NewGuid(), new(40, 50, 50, 40), null, null, 2);
         var viewport = new MapCamera(2, new(80, -10));
+        var index = new MapShapeIndex([front, back], 200, 200);
         var devicePoint = new Vector2(180, 110) * scale;
         var pointer = devicePoint / scale;
         foreach (var camera in new[] { viewport, viewport.ZoomAt(pointer, 1.25f) })
         {
             Assert.Equal(pointer, camera.Screen(50, 60));
             Assert.InRange(Vector2.Distance(camera.World(pointer), new(50, 60)), 0, 0.001f);
-            Assert.Same(front, MapGeometry.HitShape(camera, [front, back], pointer));
-            Assert.Same(back, MapGeometry.HitShape(camera, [front, back], camera.Screen(30, 50)));
-            Assert.Null(MapGeometry.HitShape(camera, [front, back], camera.Screen(9, 50)));
+            Assert.Same(front, index.Hit(camera, pointer));
+            Assert.Same(back, index.Hit(camera, camera.Screen(30, 50)));
+            Assert.Null(index.Hit(camera, camera.Screen(9, 50)));
         }
+    }
+
+    [Fact]
+    public void RotatedHandlesStayOnTheirEdgesAndTheOppositeEdgeRemainsFixed()
+    {
+        var camera = new MapCamera(2, new(15, 20));
+        var shape = new MapShapeDraft(Guid.NewGuid(), new(30, 40, 40, 20), null, null, 2, 90);
+        var handle = MapGeometry.HitHandle(camera, shape.Bounds, camera.Screen(50, 70), 90);
+        Assert.Equal(MapHandle.Right, handle);
+        Assert.Equal(2, MapGeometry.CursorAxis(handle, 90));
+        var edit = MapGeometry.Drag(shape, handle, new(0, 10), 100, 100);
+        Assert.Equal(camera.Screen(50, 30), MapGeometry.HandlePoint(camera, edit.Bounds, MapHandle.Left, 90));
+        Assert.Equal(camera.Screen(50, 80), MapGeometry.HandlePoint(camera, edit.Bounds, MapHandle.Right, 90));
+        Assert.True(MapGeometry.Drag(shape, MapHandle.Move, new(0, 100), 100, 100).Bounds.Fits(100, 100, 90, null));
+    }
+
+    [Fact]
+    public void HitAndRangeSelectionConsiderRotationAndTheCutoutInAnL()
+    {
+        var camera = new MapCamera(1.5f, new(20, 8));
+        var shape = new MapShapeDraft(Guid.NewGuid(), new(10, 10, 40, 40), null, null, 0, 0,
+            new([new(0, 0), new(1, 0), new(1, 0.5), new(0.5, 0.5), new(0.5, 1), new(0, 1)]));
+        var rotated = new MapShapeDraft(Guid.NewGuid(), new(55, 50, 40, 10), null, null, 1, 90);
+        var index = new MapShapeIndex([shape, rotated], 100, 100);
+        Assert.Null(index.Hit(camera, camera.Screen(45, 45)));
+        Assert.Same(shape, index.Hit(camera, camera.Screen(45, 15)));
+        Assert.Same(rotated, index.Hit(camera, camera.Screen(75, 38)));
+        Assert.Equal(3, MapGeometry.HitVertex(camera, shape, camera.Screen(30, 30)));
+        Assert.Equal(new MapPoint(0.5, 0.5), MapGeometry.Vertex(camera, shape, camera.Screen(30, 30)));
+        Assert.Equal([shape.ShapeId], index.Enclosed(camera, camera.Screen(100, 65), camera.Screen(0, 0)));
+        Assert.Equal(2, index.Enclosed(camera, camera.Screen(0, 0), camera.Screen(95, 80)).Count);
+    }
+
+    [Fact]
+    public void LabelStaysInsideTheCutoutPlotDuringRotationTranslationAndResize()
+    {
+        Gen.Int[0, 3599].Sample(tenths =>
+        {
+            var shape = new MapShapeDraft(Guid.NewGuid(), new(10, 10, 42, 38), null, null, 0, tenths / 10d,
+                new([new(0.2, 0), new(1, 0), new(1, 0.5), new(0.5, 0.5), new(0.5, 1), new(0, 1)]));
+            var index = new MapShapeIndex([shape], 150, 150);
+            foreach (var box in new[] { shape.Bounds, new(35, 60, 42, 38), new(35, 60, 36, 49) })
+            {
+                var plot = shape with { Bounds = box };
+                var label = index.VisibleBounds(shape, box, label: true);
+                Assert.True(label.Width * 3 >= 16 && label.Height * 3 >= 16);
+                foreach (var x in new[] { 0.01, 0.5, 0.99 })
+                    foreach (var y in new[] { 0.01, 0.5, 0.99 })
+                        Assert.True(plot.Contains(new(label.X + x * label.Width, label.Y + y * label.Height)));
+            }
+        }, iter: 250);
+    }
+
+    [Fact]
+    public void Viewport_keeps_overlapping_shapes_in_stable_paint_order_and_includes_the_drag_preview()
+    {
+        var back = new MapShapeDraft(Guid.NewGuid(), new(10, 10, 180, 180), null, null, 0);
+        var front = new MapShapeDraft(Guid.NewGuid(), new(85, 85, 70, 70), null, null, 8);
+        var peer = front with { ShapeId = Guid.NewGuid() };
+        var other = new MapShapeDraft(Guid.NewGuid(), new(240, 210, 5, 5), null, null, 1);
+        var index = new MapShapeIndex([front, back, other, peer], 260, 260);
+        var camera = new MapCamera(2, new(-160, -160));
+
+        Assert.Equal([back, front, peer], index.InView(camera, new(140), null).ToArray());
+        Assert.Equal([back, other, front, peer], index.InView(camera, new(140), new HashSet<Guid> { other.ShapeId }).ToArray());
+        Assert.Equal([other], index.InView(camera with { Pan = new(-480, -420) }, new(10), null).ToArray());
+    }
+
+    [Fact]
+    public void SpatialIndexPreservesEveryVisibleOrDraggedShapeInPaintOrderAcrossCameraChanges()
+    {
+        var box = Gen.Select(Gen.Int[0, 960], Gen.Int[0, 960], Gen.Int[1, 64], Gen.Int[1, 64], Gen.Int[0, 8]);
+        var view = Gen.Select(Gen.Int[-2048, 64], Gen.Int[-2048, 64], Gen.Int[-1, 2], Gen.Int[1, 800], Gen.Int[1, 800]);
+        Gen.Select(box.Array[1, 80], view.Array[2, 6]).Sample((boxes, views) =>
+        {
+            var shapes = boxes.Select((item, i) =>
+            {
+                var (x, y, w, h, z) = item;
+                return new MapShapeDraft(new Guid(i + 1, 0, 0, new byte[8]), new(x, y, w, h), null, null, z);
+            }).ToArray();
+            var index = new MapShapeIndex(shapes, 1024, 1024);
+            foreach (var (x, y, scale, width, height) in views)
+            {
+                var zoom = MathF.Pow(2, scale);
+                HashSet<Guid> drag = [shapes[0].ShapeId, shapes[^1].ShapeId];
+                bool Visible(MapShapeDraft shape)
+                {
+                    var b = shape.Bounds;
+                    return drag.Contains(shape.ShapeId) || b.X * zoom + x <= width && (b.X + b.Width) * zoom + x >= 0
+                        && b.Y * zoom + y <= height && (b.Y + b.Height) * zoom + y >= 0;
+                }
+
+                var visible = index.InView(new(zoom, new(x, y)), new(width, height), drag).ToArray();
+                Assert.Equal(shapes.Where(Visible).OrderBy(s => s.ZIndex), visible.Where(Visible));
+            }
+        }, iter: 250);
     }
 
     [Fact]

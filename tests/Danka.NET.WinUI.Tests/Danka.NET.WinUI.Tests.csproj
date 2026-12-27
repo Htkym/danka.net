@@ -44,9 +44,15 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Danka.NET.Application/Danka.NET.Application.csproj" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/MapImageCodec.cs" Link="UI/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Danka.NET.UI.WinUI/Maps/MapPdfPage.cs" Link="UI/%(Filename)%(Extension)" />
+    <PackageReference Include="PDFsharp" Version="6.2.4" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.1" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/DankaUI.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/DisplayText.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/RecordTable.cs" Link="UI/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Danka.NET.UI.WinUI/Logic/ImeReading.cs" Link="UI/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Danka.NET.UI.WinUI/Logic/LocalAppPreferences.cs" Link="UI/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Danka.NET.UI.WinUI/Logic/NumericInput.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/Logic/MapGeometry.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/Logic/DateInput.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/Memorial/HistoricalDateInput.cs" Link="UI/%(Filename)%(Extension)" />

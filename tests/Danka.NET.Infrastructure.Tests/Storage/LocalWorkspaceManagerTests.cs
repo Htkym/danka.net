@@ -1,4 +1,6 @@
 using Danka.NET.Application;
+using Danka.NET.Domain.Records;
+using Microsoft.EntityFrameworkCore;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Ledger;
 using Danka.NET.Application.Security;
@@ -54,6 +56,49 @@ public sealed class LocalWorkspaceManagerTests : IDisposable
         await close.WaitAsync(TimeSpan.FromSeconds(5));
         using var reopened = await bootstrap.OpenAsync(directory);
         Assert.NotEqual(Guid.Empty, reopened.DatasetId);
+    }
+
+    [Fact]
+    public async Task DeferredReaderDoesNotBlockBackupOrRevocationAndNeverReturnsStaleData()
+    {
+        var passwords = new PasswordCredentials();
+        await using var manager = new LocalWorkspaceManager(new WorkspaceBootstrap(passwords), passwords);
+        await manager.CreateAsync(directory, new("架空寺院", true, "admin", "架空管理者", Password));
+        using var session = new AuthenticationSession(manager);
+        var actor = await session.SignInAsync("admin", Password);
+        var executor = new WorkspaceExecutor(manager, session, TimeProvider.System);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reading = executor.ReadAsync(Permission.Read, async (transaction, token) =>
+        {
+            entered.SetResult();
+            await resume.Task.WaitAsync(token);
+            return transaction.ContentChangeSequence;
+        }, default);
+        await entered.Task;
+        try
+        {
+            await manager.UseWorkspaceAsync(async (workspace, token) =>
+            {
+                using var snapshot = await WorkspaceSnapshot.CreateAsync(workspace, TimeProvider.System, token);
+                using var db = workspace.Database.OpenContext();
+                db.Database.SetCommandTimeout(1);
+                var user = db.Set<AppUser>().Single(row => row.Id == actor.UserId);
+                user.SecurityVersion++;
+                db.SaveChanges();
+                using var backup = snapshot.Database.OpenContext();
+                Assert.Equal(actor.SecurityVersion, backup.Set<AppUser>().Single().SecurityVersion);
+                return true;
+            }, default);
+        }
+        finally { resume.SetResult(); }
+        Assert.Equal("SESSION_EXPIRED", (await Assert.ThrowsAsync<UseCaseException>(() => reading.AsTask())).Code);
+        Assert.Null(session.Current);
+        await session.SignInAsync("admin", Password);
+        await executor.ReadAsync(Permission.Read, (transaction, _) => ValueTask.FromResult(transaction.ContentChangeSequence), default);
+        session.Lock();
+        var file = Directory.GetFiles(directory, "dataset.db", SearchOption.AllDirectories).Single();
+        using var exclusive = File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
     }
 
     public void Dispose() => Directory.Delete(directory, true);

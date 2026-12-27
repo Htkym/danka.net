@@ -98,6 +98,37 @@ internal static partial class ProtectedArchive
         }
     }
 
+    internal static string BackupVerification(Stream source, Guid datasetId, ReadOnlySpan<byte> key, CancellationToken token)
+    {
+        ValidateSource(source);
+        ValidateDirectory(source, token);
+        source.Position = 0;
+        using var archive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
+        var headerBytes = ReadEntry(GetSingleEntry(archive, HeaderEntryName), MaxHeaderLength);
+        var encrypted = ReadEntry(GetSingleEntry(archive, ManifestEntryName), AuthenticatedEnvelope.EnvelopeLengthForPlaintext(MaxManifestLength));
+        byte[] manifest = [];
+        try
+        {
+            var header = ParseHeader(headerBytes);
+            if (header.Kind != ArchiveKind.Backup || header.DatasetId != datasetId) throw new InvalidDataException("Unexpected backup archive.");
+            var headerHash = SHA256.HashData(SerializeHeader(header));
+            manifest = AuthenticatedEnvelope.Decrypt(encrypted, key, CreateManifestContext(headerHash));
+            return JsonSerializer.Serialize(new
+            {
+                header.ArchiveId,
+                source.Length,
+                ManifestSha256 = Convert.ToHexString(SHA256.HashData(manifest)),
+                HeaderBinding = Convert.ToHexString(SHA256.HashData(encrypted))
+            });
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(headerBytes);
+            CryptographicOperations.ZeroMemory(encrypted);
+            CryptographicOperations.ZeroMemory(manifest);
+        }
+    }
+
     public static async Task<ArchiveHeader> ReadHeaderAsync(Stream source, CancellationToken cancellationToken = default)
     {
         ValidateSource(source);

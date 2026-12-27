@@ -30,7 +30,7 @@ public sealed partial class WorkspaceRestoreTests
         var sourceInventory = await fixture.InventoryAsync();
         var sourceKeys = await fixture.RowKeysAsync();
         var sourceRevisions = await fixture.EntityRevisionsAsync();
-        Assert.Equal(30, sourceInventory.Length);
+        Assert.Equal(33, sourceInventory.Length);
         Assert.All(sourceInventory, table => Assert.True(table.Rows > 0, table.Table));
         var archive = await fixture.CreateArchiveAsync(portable);
         var target = Path.Combine(fixture.Root, portable ? "portable-target" : "backup-target");
@@ -191,15 +191,34 @@ public sealed partial class WorkspaceRestoreTests
                 if (source.Key is not (nameof(AppUser) or nameof(ProtectionSettings) or nameof(MaintenanceRun)))
                     Assert.Equal(source.Value, entityRevisions[source.Key]);
 
+            var schedule = await db.Set<DayScheduleRule>().SingleAsync(token);
+            Assert.Equal((true, 8, 13, true), (schedule.IncludeDeathDay, schedule.ObonMonth, schedule.ObonDay, schedule.ObonAfterFortyNine));
+            var batch = await db.Set<CsvImportBatch>().SingleAsync(token);
+            var imported = await db.Set<Household>().SingleAsync(h => h.Id == fixture.HouseholdId, token);
+            Assert.Equal(batch.Id, imported.ImportBatchId);
+            Assert.Equal(("Ａ-001", "A-001"), (imported.HouseholdCode, imported.HouseholdCodeKey));
             var deceased = await db.Set<DeceasedRecord>().SingleAsync(value => value.Id == fixture.DeceasedId, token);
             Assert.Equal(fixture.PersonId, deceased.PersonId);
             Assert.Equal("旧暦の原文", deceased.DeathDate.RawText);
             Assert.Equal(fixture.HouseholdId, (await db.Set<DeceasedHouseholdLink>().SingleAsync(value => value.Id == fixture.DeceasedHouseholdLinkId, token)).HouseholdId);
             Assert.Equal(fixture.RelatedPersonId, (await db.Set<DeceasedPersonLink>().SingleAsync(value => value.Id == fixture.DeceasedPersonLinkId, token)).RelatedPersonId);
             Assert.Equal(fixture.PersonId, (await db.Set<PersonSearchAlias>().SingleAsync(value => value.Id == fixture.AliasId, token)).PersonId);
-            Assert.Equal(fixture.PersonId, (await db.Set<DharmaNameRecord>().SingleAsync(value => value.Id == fixture.DharmaNameId, token)).PersonId);
+            var name = await db.Set<DharmaNameRecord>().SingleAsync(value => value.Id == fixture.DharmaNameId, token);
+            Assert.Equal(fixture.PersonId, name.PersonId);
+            Assert.Equal(fixture.PriorNameId, name.CorrectionOfId);
+            Assert.Equal("改訂の原文", name.ChangeReasonRaw);
+            var original = await db.Set<DharmaNameRecord>().SingleAsync(value => value.Id == fixture.PriorNameId, token);
+            Assert.Equal(DharmaNameKind.Jugo, original.Kind);
+            Assert.Equal(CurrentRecordStatus.Historical, original.Status);
+            Assert.Equal("授与日の原文", original.GrantedOn!.RawText);
+            Assert.Equal("授与の備考", original.NoteRaw);
             Assert.Equal(fixture.RuleSetId, (await db.Set<MemorialRuleItem>().SingleAsync(value => value.Id == fixture.RuleItemId, token)).RuleSetId);
-            Assert.Equal(fixture.SpaceId, (await db.Set<BurialRight>().SingleAsync(value => value.Id == fixture.BurialRightId, token)).BurialSpaceId);
+            var right = await db.Set<BurialRight>().SingleAsync(value => value.Id == fixture.BurialRightId, token);
+            Assert.Equal(fixture.SpaceId, right.BurialSpaceId);
+            Assert.Equal(EntryKind.Succession, right.EntryKind);
+            var predecessor = await db.Set<BurialRight>().SingleAsync(value => value.Id == right.PredecessorId, token);
+            Assert.Equal(CurrentRecordStatus.Historical, predecessor.Status);
+            Assert.Equal(right.KnownSince, predecessor.EndedOn);
             Assert.Equal(fixture.DeceasedId, (await db.Set<IntermentRecord>().SingleAsync(value => value.Id == fixture.IntermentId, token)).DeceasedRecordId);
 
             var document = await db.Set<MapDocument>().SingleAsync(value => value.Id == fixture.MapDocumentId, token);
@@ -211,6 +230,11 @@ public sealed partial class WorkspaceRestoreTests
                 value => Assert.Equal((fixture.DraftRevisionId, MapRevisionStatus.Draft), (value.Id, value.Status)));
             var shape = await db.Set<MapShape>().SingleAsync(value => value.MapRevisionId == fixture.PublishedRevisionId && value.ShapeId == fixture.PublishedShapeId, token);
             Assert.Equal(fixture.VerificationId, shape.VerificationRecordId);
+            var draft = await db.Set<MapShape>().SingleAsync(value => value.MapRevisionId == fixture.DraftRevisionId, token);
+            Assert.Equal(30, draft.RotationDegrees);
+            Assert.Equal(new MapPoint(0.5, 0.5), draft.Polygon!.Vertices[2]);
+            var marker = await db.Set<MapFacility>().SingleAsync(token);
+            Assert.Equal((fixture.DraftRevisionId, FacilityKind.Stairs, 63d, 27d), (marker.MapRevisionId, marker.Kind, marker.X, marker.Y));
             var verification = await db.Set<MapVerificationRecord>().SingleAsync(value => value.Id == fixture.VerificationId, token);
             Assert.Equal((fixture.MapDocumentId, fixture.PublishedRevisionId, fixture.SpaceId), (verification.MapDocumentId, verification.SourceRevisionId, verification.BurialSpaceId));
             var approval = await db.Set<VisitorBackgroundApproval>().SingleAsync(value => value.Id == fixture.ApprovalId, token);
@@ -298,10 +322,12 @@ public sealed partial class WorkspaceRestoreTests
         internal Guid DeceasedHouseholdLinkId { get; } = Guid.NewGuid();
         internal Guid DeceasedPersonLinkId { get; } = Guid.NewGuid();
         internal Guid DharmaNameId { get; } = Guid.NewGuid();
+        internal Guid PriorNameId { get; } = Guid.NewGuid();
         internal Guid RuleSetId { get; } = Guid.NewGuid();
         internal Guid RuleItemId { get; } = Guid.NewGuid();
         internal Guid SpaceId { get; } = Guid.NewGuid();
         internal Guid BurialRightId { get; } = Guid.NewGuid();
+        private Guid PredecessorId { get; } = Guid.NewGuid();
         internal Guid IntermentId { get; } = Guid.NewGuid();
         internal Guid MapDocumentId { get; } = Guid.NewGuid();
         internal Guid SupersededRevisionId { get; } = Guid.NewGuid();
@@ -433,10 +459,15 @@ public sealed partial class WorkspaceRestoreTests
                 await using var db = workspace.Database.OpenContext();
                 var administrator = await db.Set<AppUser>().SingleAsync(token);
                 var metadata = await db.Set<DatasetMetadata>().SingleAsync(token);
-                var template = await db.Set<GuideTemplateSettings>().SingleAsync(token);
+                var template = await db.Set<GuideTemplateSettings>().SingleAsync(value => value.TemplateId == "visitor-guide", token);
                 var district = new BasicLookup { Id = Guid.NewGuid(), Kind = LookupKind.District, Code = "north", LabelRaw = "北地区" };
                 var category = new BasicLookup { Id = Guid.NewGuid(), Kind = LookupKind.HouseholdCategory, Code = "member", LabelRaw = "檀家" };
-                var household = new Household { Id = HouseholdId, DisplayNameRaw = HouseholdName, SearchKey = HouseholdName, DistrictId = district.Id, CategoryId = category.Id, NoteRaw = "原文世帯備考" };
+                db.Add(new DayScheduleRule { Id = Guid.NewGuid(), Version = 1, IncludeDeathDay = true, ObonMonth = 8, ObonDay = 13,
+                    ObonAfterFortyNine = true, ConfirmedByUserId = administrator.Id, ConfirmedAtUtc = DateTimeOffset.UtcNow,
+                    ConfirmationNoteRaw = "寺院の算定日を確認" });
+                var import = new CsvImportBatch { Id = Guid.NewGuid(), ApprovedByUserId = administrator.Id,
+                    Kind = CsvImportKind.Household, EncodingName = "UTF-8", RowCount = 1, RecordCount = 1 };
+                var household = new Household { Id = HouseholdId, ImportBatchId = import.Id, HouseholdCode = "Ａ-001", DisplayNameRaw = HouseholdName, SearchKey = HouseholdName, DistrictId = district.Id, CategoryId = category.Id, NoteRaw = "原文世帯備考" };
                 var person = new Person { Id = PersonId, NameRaw = "復旧対象者", SearchKey = "復旧対象者", NoteRaw = PersonNote,
                     BirthDate = ConfirmedDate(administrator.Id, "生年月日の原文") };
                 var related = new Person { Id = RelatedPersonId, NameRaw = "関係者", SearchKey = "関係者" };
@@ -445,6 +476,7 @@ public sealed partial class WorkspaceRestoreTests
                 var site = new BurialSite { Id = Guid.NewGuid(), NameRaw = "復旧対象墓地", Kind = BurialSiteKind.Cemetery };
                 var root = new LocationNode { Id = Guid.NewGuid(), BurialSiteId = site.Id, Kind = LocationKind.Root, NameRaw = "全体" };
                 var area = new LocationNode { Id = Guid.NewGuid(), BurialSiteId = site.Id, ParentId = root.Id, Kind = LocationKind.Area, NameRaw = "東区", SortOrder = 1 };
+                var succession = ConfirmedDate(administrator.Id, "使用開始原文");
                 var space = new BurialSpace { Id = SpaceId, BurialSiteId = site.Id, NumberingScopeNodeId = area.Id, CodeRaw = "A-01", CodeKey = "A-01",
                     Kind = BurialSpaceKind.GravePlot, UsageStatus = UsageStatus.InUse, CheckStatus = VerificationStatus.Confirmed,
                     CheckedByUserId = administrator.Id, CheckedAtUtc = DateTimeOffset.UtcNow, RestrictionStatus = RestrictionStatus.None };
@@ -457,6 +489,13 @@ public sealed partial class WorkspaceRestoreTests
                 var firstContent = Content(supersededShape, null);
                 var publishedContent = Content(PublishedShapeId, null);
                 var draftContent = Content(draftShape, null);
+                var polygon = new MapPolygon([new(0, 0), new(1, 0), new(0.5, 0.5), new(0, 1)]);
+                var marker = new MapMarkerDraft(Guid.NewGuid(), FacilityKind.Stairs, new(63, 27));
+                draftContent = draftContent with
+                {
+                    Shapes = [draftContent.Shapes[0] with { RotationDegrees = 30, Polygon = polygon }],
+                    Markers = [marker]
+                };
                 var document = new MapDocument { Id = MapDocumentId, BurialSiteId = site.Id, InternalNameRaw = "復旧対象図", Status = MapDocumentStatus.Active };
                 var superseded = Revision(SupersededRevisionId, MapDocumentId, 1, MapRevisionStatus.Draft, null, firstContent, internalMap, visitorMap);
                 var published = Revision(PublishedRevisionId, MapDocumentId, 2, MapRevisionStatus.Draft, SupersededRevisionId, publishedContent, internalMap, visitorMap);
@@ -474,15 +513,20 @@ public sealed partial class WorkspaceRestoreTests
                     CheckedByUserId = administrator.Id, CheckedAtUtc = DateTimeOffset.UtcNow, ReasonRaw = "現地照合"
                 };
                 db.AddRange(
-                    district, category, household, person, related, deceased, site, root, area, space, original, internalMap, visitorMap, templateAsset,
+                    district, category, import, household, person, related, deceased, site, root, area, space, original, internalMap, visitorMap, templateAsset,
                     new PersonSearchAlias { Id = AliasId, PersonId = PersonId, Kind = AliasKind.SearchAlias, TextRaw = "旧字", SearchKey = "旧字" },
                     new PersonHouseholdLink { Id = LinkId, PersonId = PersonId, HouseholdId = HouseholdId, RelationshipRaw = "世帯員" },
                     new DeceasedHouseholdLink { Id = DeceasedHouseholdLinkId, DeceasedRecordId = DeceasedId, HouseholdId = HouseholdId, RelationshipRaw = "本家" },
                     new DeceasedPersonLink { Id = DeceasedPersonLinkId, DeceasedRecordId = DeceasedId, RelatedPersonId = RelatedPersonId, RoleLabelRaw = "関係者" },
-                    new DharmaNameRecord { Id = DharmaNameId, PersonId = PersonId, NameRaw = "法名", SearchKey = "法名", Status = CurrentRecordStatus.Current },
+                    new DharmaNameRecord { Id = PriorNameId, PersonId = PersonId, NameRaw = "元の寿号", SearchKey = "元の寿号",
+                        Status = CurrentRecordStatus.Historical, Kind = DharmaNameKind.Jugo,
+                        GrantedOn = ConfirmedDate(administrator.Id, "授与日の原文"), NoteRaw = "授与の備考" },
+                    new DharmaNameRecord { Id = DharmaNameId, PersonId = PersonId, NameRaw = "法名", SearchKey = "法名",
+                        Status = CurrentRecordStatus.Current, Kind = DharmaNameKind.Posthumous, CorrectionOfId = PriorNameId, ChangeReasonRaw = "改訂の原文" },
                     new MemorialRuleSet { Id = RuleSetId, RuleSetCode = "default", Version = 1, NameRaw = "年忌規則", EffectiveFromTargetYear = 2020, Status = RuleSetStatus.Confirmed, LeapDayPolicy = LeapDayPolicy.February28, ConfirmedByUserId = administrator.Id, ConfirmedAtUtc = DateTimeOffset.UtcNow },
                     new MemorialRuleItem { Id = RuleItemId, RuleSetId = RuleSetId, ItemCode = "one", Label = "一周忌", YearOffset = 1 },
-                    new BurialRight { Id = BurialRightId, BurialSpaceId = SpaceId, HouseholdId = HouseholdId, HolderPersonId = PersonId, ContactPersonId = RelatedPersonId, EntryKind = EntryKind.Baseline, Status = CurrentRecordStatus.Current, KnownSince = ConfirmedDate(administrator.Id, "使用開始原文") },
+                    new BurialRight { Id = PredecessorId, BurialSpaceId = SpaceId, HolderPersonId = RelatedPersonId, Status = CurrentRecordStatus.Historical, EndedOn = succession with { } },
+                    new BurialRight { Id = BurialRightId, BurialSpaceId = SpaceId, HouseholdId = HouseholdId, HolderPersonId = PersonId, ContactPersonId = RelatedPersonId, EntryKind = EntryKind.Succession, PredecessorId = PredecessorId, Status = CurrentRecordStatus.Current, KnownSince = succession },
                     new IntermentRecord { Id = IntermentId, DeceasedRecordId = DeceasedId, BurialSpaceId = SpaceId, EntryKind = EntryKind.Baseline, Status = CurrentRecordStatus.Current, IntermentDate = ConfirmedDate(administrator.Id, "納骨原文") },
                     new GuideTemplateResource { TemplateSettingsId = template.Id, AssetId = TemplateAsset.AssetId },
                     new OperationReceipt { OperationId = ReceiptOperationId, ActorUserId = administrator.Id, OperationKind = "RestoreFixture.Seed", RequestDigest = new('A', 64), ResultReferenceJson = "{\"raw\":\"結果\"}", CommittedAtUtc = DateTimeOffset.UtcNow },
@@ -508,8 +552,11 @@ public sealed partial class WorkspaceRestoreTests
                 document.PublishedRevisionId = PublishedRevisionId;
                 await db.SaveChangesAsync(token);
                 draft.VisitorBackgroundApprovalId = ApprovalId;
+                draft.SchemaVersion = MapRevision.CurrentSchemaVersion;
                 db.AddRange(draft,
-                    new MapShape { MapRevisionId = DraftRevisionId, ShapeId = draftShape, ShapeKind = ShapeKind.Rectangle, X = 20, Y = 20, Width = 20, Height = 20, BurialSpaceId = SpaceId });
+                    new MapFacility { MapRevisionId = DraftRevisionId, MarkerId = marker.Id, Kind = marker.Kind, X = marker.Position.X, Y = marker.Position.Y },
+                    new MapShape { MapRevisionId = DraftRevisionId, ShapeId = draftShape, ShapeKind = ShapeKind.Polygon, Polygon = polygon,
+                        RotationDegrees = 30, X = 20, Y = 20, Width = 20, Height = 20, BurialSpaceId = SpaceId });
                 await db.SaveChangesAsync(token);
                 return true;
             }, default);

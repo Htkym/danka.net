@@ -13,7 +13,7 @@ internal static class SystemSchema
         metadata.Property(value => value.Singleton).ValueGeneratedNever();
         metadata.HasIndex(value => value.DatasetId).IsUnique();
         metadata.Property(value => value.ContentChangeSequence).IsConcurrencyToken();
-        DatasetSchema.Check(metadata, "Singleton", $"Singleton = 1 AND SchemaVersion = {version} AND SearchNormalizationVersion = 1 AND ContentChangeSequence >= 0");
+        DatasetSchema.Check(metadata, "Singleton", $"Singleton = 1 AND SchemaVersion = {version} AND SearchNormalizationVersion = {(version < 3 ? 1 : 2)} AND ContentChangeSequence >= 0");
 
         var lookups = DatasetSchema.Row<BasicLookup>(model);
         lookups.HasIndex(value => new { value.Kind, value.Code }).IsUnique();
@@ -25,8 +25,17 @@ internal static class SystemSchema
         protection.HasIndex(value => value.Singleton).IsUnique();
         DatasetSchema.Check(protection, "Settings", "Singleton = 1 AND BackupIntervalMinutes BETWEEN 1 AND 1440 AND RetainedBackupCount BETWEEN 1 AND 1000 AND AutoLockMinutes BETWEEN 1 AND 1440");
         var template = DatasetSchema.Row<GuideTemplateSettings>(model);
-        template.HasIndex(value => value.Singleton).IsUnique();
-        DatasetSchema.Check(template, "Profile", "Singleton = 1 AND TemplateId = 'visitor-guide' AND TemplateVersion = 1 AND PageProfile = 'A4-landscape' AND FixedLabelProfile = 'ja-v1'");
+        if (version < 3)
+        {
+            template.HasIndex(value => value.Singleton).IsUnique();
+            DatasetSchema.Check(template, "Profile", "Singleton = 1 AND TemplateId = 'visitor-guide' AND TemplateVersion = 1 AND PageProfile = 'A4-landscape' AND FixedLabelProfile = 'ja-v1'");
+        }
+        else
+        {
+            template.HasIndex(value => value.TemplateId).IsUnique();
+            var profiles = string.Join(" OR ", GuideTemplateSettings.Profiles.Select(p => $"(TemplateId = '{p.Key}' AND PageProfile = '{p.Value}')"));
+            DatasetSchema.Check(template, "Profile", $"Singleton = 1 AND TemplateVersion = 1 AND FixedLabelProfile = 'ja-v1' AND ({profiles})");
+        }
         var resources = model.Entity<GuideTemplateResource>();
         resources.ToTable(nameof(GuideTemplateResource));
         resources.HasKey(value => new { value.TemplateSettingsId, value.AssetId });
@@ -49,6 +58,8 @@ internal static class SystemSchema
         receipt.HasOne<AppUser>().WithMany().HasForeignKey(value => value.ActorUserId);
         DatasetSchema.Check(receipt, "Digest", "length(RequestDigest) = 64 AND length(trim(OperationKind)) > 0 AND json_valid(ResultReferenceJson)");
         var maintenance = DatasetSchema.Row<MaintenanceRun>(model);
+        if (version < 3) maintenance.Ignore(value => value.VerificationJson);
+        else maintenance.HasIndex(value => new { value.Kind, value.Status, value.StartedAtUtc });
         DatasetSchema.Check(maintenance, "Sequence", "SnapshotSequence >= 0");
     }
 }

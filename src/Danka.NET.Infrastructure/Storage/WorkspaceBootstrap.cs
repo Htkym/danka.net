@@ -55,18 +55,18 @@ public sealed partial class WorkspaceBootstrap(PasswordCredentials passwords, Ti
             using (var connection = EncryptedSqlite.Open(databasePath, keys.DatabaseKey, create: true))
             await using (var db = new DankaDbContext(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options, clock))
             {
-                await db.Database.EnsureCreatedAsync(cancellationToken).ConfigureAwait(false);
+                db.CreateSchema();
                 await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
                 db.AddRange(administrator,
                     new DatasetMetadata { DatasetId = keys.DatasetId, TempleNameRaw = setup.TempleNameRaw, IsDemo = setup.IsDemo, ContentChangeSequence = 1 },
                     new ProtectionSettings { Id = Guid.NewGuid(), RecoveryKeyId = keys.KeyId },
-                    new GuideTemplateSettings { Id = Guid.NewGuid() },
                     new AuditEvent
                     {
                         Id = Guid.NewGuid(), OperationId = Guid.NewGuid(), ActorKind = ActorKind.User, ActorUserId = administrator.Id,
                         OccurredAtUtc = clock.GetUtcNow(), EntityType = nameof(DatasetMetadata), EntityId = keys.DatasetId, Action = "CreateWorkspace",
                         BeforeAfterJson = JsonSerializer.Serialize(new { formatVersion = 1, setup.IsDemo, administratorId = administrator.Id })
                     });
+                db.AddRange(GuideTemplateSettings.CreateDefaults());
                 await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
@@ -81,7 +81,7 @@ public sealed partial class WorkspaceBootstrap(PasswordCredentials passwords, Ti
             await WriteNewJsonAsync(pending, pointer, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(pending, Path.Combine(root, "workspace.json"), overwrite: false);
-            var handle = new WorkspaceHandle(root, final, pointer, keys, ownership, clock);
+            var handle = new WorkspaceHandle(root, final, pointer, keys, created.KeyRing, ownership, clock);
             keys = null; ownership = null;
             return new(handle, created.RecoveryCode);
         }
@@ -103,10 +103,14 @@ public sealed partial class WorkspaceBootstrap(PasswordCredentials passwords, Ti
             await ResolveInterruptedRestoreAsync(root, abandonUnpublished: false, cancellationToken).ConfigureAwait(false);
             var (pointer, manifest, ring, generation) = await ReadGenerationAsync(root, cancellationToken).ConfigureAwait(false);
             keys = KeyProtection.UnlockLocal(ring);
-            await ValidateDatabaseAsync(new(Path.Combine(generation, "dataset.db"), keys, clock, manifest.SchemaVersion), keys.KeyId, cancellationToken).ConfigureAwait(false);
+            var database = new EncryptedDatasetDatabase(Path.Combine(generation, "dataset.db"), keys, clock, manifest.SchemaVersion);
             if (manifest.SchemaVersion != DatasetMetadata.CurrentSchemaVersion)
+            {
+                await ValidateDatabaseAsync(database, keys.KeyId, cancellationToken).ConfigureAwait(false);
                 throw Error("WORKSPACE_UPGRADE_REQUIRED", "以前の形式の保存先です。管理者として保存形式を更新してください。元のデータは保持されます。");
-            var handle = new WorkspaceHandle(root, generation, pointer, keys, ownership, clock);
+            }
+            var demo = InspectCurrent(database, keys.KeyId, cancellationToken);
+            var handle = new WorkspaceHandle(root, generation, pointer, keys, ring, ownership, clock) { OpenedDemo = demo };
             keys = null; ownership = null;
             return handle;
         }
@@ -130,14 +134,34 @@ public sealed partial class WorkspaceBootstrap(PasswordCredentials passwords, Ti
         var generation = Path.Combine(generations, pointer.GenerationId.ToString("N"));
         CheckNotLink(generation); CheckNotLink(Path.Combine(generation, "assets")); CheckNotLink(Path.Combine(generation, "dataset.db"));
         var manifest = await ReadJsonAsync<GenerationManifest>(Path.Combine(generation, "generation.json"), token).ConfigureAwait(false);
-        if (manifest.FormatVersion != 1 || manifest.SchemaVersion is not (1 or DatasetMetadata.CurrentSchemaVersion) || manifest.DatabaseProfile != EncryptedSqlite.CryptoProfile ||
+        if (manifest.FormatVersion != 1 || manifest.SchemaVersion is < 1 or > DatasetMetadata.CurrentSchemaVersion || manifest.DatabaseProfile != EncryptedSqlite.CryptoProfile ||
             manifest.DatasetId != pointer.DatasetId || manifest.GenerationId != pointer.GenerationId || manifest.KeyId == Guid.Empty) throw InvalidWorkspace();
         var ring = await ReadJsonAsync<WrappedKeyRing>(Path.Combine(generation, "keyring.json"), token).ConfigureAwait(false);
         if (ring.DatasetId != pointer.DatasetId || ring.KeyId != manifest.KeyId) throw InvalidWorkspace();
         return (pointer, manifest, ring, generation);
     }
 
-    private static async ValueTask ValidateDatabaseAsync(EncryptedDatasetDatabase database, Guid expectedKeyId, CancellationToken cancellationToken)
+    private static bool InspectCurrent(EncryptedDatasetDatabase database, Guid keyId, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using var connection = database.OpenVerifiedConnection();
+        if (DatasetSchemaValidator.Fingerprint(connection) != DatasetSchemaValidator.CurrentFingerprint)
+            throw Error("SCHEMA_UNSUPPORTED", "保存データの構造が対応形式と一致しません。元のデータは変更していません。");
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT IsDemo FROM DatasetMetadata
+            WHERE Singleton = 1 AND EXISTS (SELECT 1 FROM AppUser WHERE Role = 'Administrator' AND Status = 'Active')
+            AND (SELECT count(*) FROM ProtectionSettings WHERE RecoveryKeyId = $key) = 1
+            AND (SELECT count(*) FROM GuideTemplateSettings) = $profiles
+            """;
+        command.Parameters.AddWithValue("$key", keyId);
+        command.Parameters.AddWithValue("$profiles", GuideTemplateSettings.Profiles.Count);
+        var demo = command.ExecuteScalar();
+        token.ThrowIfCancellationRequested();
+        return demo switch { 1L => true, 0L => false, _ => throw InvalidWorkspace() };
+    }
+
+    internal static async ValueTask ValidateDatabaseAsync(EncryptedDatasetDatabase database, Guid expectedKeyId, CancellationToken cancellationToken)
     {
         await using var db = database.OpenContext();
         DatasetSchemaValidator.Validate(db, database.SchemaVersion);
@@ -151,7 +175,7 @@ public sealed partial class WorkspaceBootstrap(PasswordCredentials passwords, Ti
             if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) throw InvalidWorkspace();
         if (!await db.Set<AppUser>().AnyAsync(user => user.Role == UserRole.Administrator && user.Status == UserStatus.Active, cancellationToken).ConfigureAwait(false) ||
             await db.Set<ProtectionSettings>().CountAsync(value => value.RecoveryKeyId == expectedKeyId, cancellationToken).ConfigureAwait(false) != 1 ||
-            await db.Set<GuideTemplateSettings>().CountAsync(cancellationToken).ConfigureAwait(false) != 1)
+            await db.Set<GuideTemplateSettings>().CountAsync(cancellationToken).ConfigureAwait(false) != (database.SchemaVersion < 3 ? 1 : GuideTemplateSettings.Profiles.Count))
             throw InvalidWorkspace();
     }
 

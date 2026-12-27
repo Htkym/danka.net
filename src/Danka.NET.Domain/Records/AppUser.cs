@@ -13,5 +13,11 @@ public sealed class AppUser : Entity
     public DateTimeOffset? LockoutUntilUtc { get; set; }
     public DateTimeOffset CredentialUpdatedAtUtc { get; set; }
     public long SecurityVersion { get; set; } = 1;
+    public void RecordFailedAttempt(DateTimeOffset now)
+    {
+        FailedAttemptCount = LockoutUntilUtc is not null ? 1 : checked(FailedAttemptCount + 1);
+        LockoutUntilUtc = FailedAttemptCount >= 5 ? now.AddMinutes(5) : null;
+    }
+
     public override string ToString() => nameof(AppUser);
 }

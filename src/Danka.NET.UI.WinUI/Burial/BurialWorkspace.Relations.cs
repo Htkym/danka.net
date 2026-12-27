@@ -10,7 +10,7 @@ internal sealed partial class BurialWorkspace
 {
     private Element Relations(BurialSpaceDetails row)
     {
-        var usable = row.Input.UsageStatus != UsageStatus.Vacant;
+        var usable = row.Input.UsageStatus is not (UsageStatus.Vacant or UsageStatus.UnderMaintenance);
         var edit = CanEdit && usable && !Dirty;
         return VStack(12,
             Label("公開区画図", 16, true),
@@ -22,7 +22,7 @@ internal sealed partial class BurialWorkspace
                 PublishedMapTargetState.NoPublishedMap => Badge("この区画を含む公開版がありません"),
                 _ => Badge("この区画は図形に紐付いていません")
             },
-            CanEdit && !usable ? Badge("空き区画です。使用状況を確認してください。", true) : null,
+            CanEdit && !usable ? Badge(DisplayText.Of(row.Input.UsageStatus) + "の区画です。使用状況を確認してください。", true) : null,
             Label("使用権", 16, true),
             row.Rights.Count == 0 ? Label("使用権の記録がありません。") :
                 VStack(8, row.Rights.Select(r => RightRow(r).WithKey(r.Id.ToString())).ToArray()),
@@ -44,7 +44,15 @@ internal sealed partial class BurialWorkspace
                 input.HolderPersonId is { } holder ? Link("Holder", right.Id, "使用者", holder, Area.Roster) : null,
                 input.ContactPersonId is { } contact ? Link("Contact", right.Id, "連絡先", contact, Area.Roster) : null,
                 input.ContactNoteRaw is { } note ? Label(note) : null,
-                input.KnownSince is { } date ? Label("判明開始日　" + DateText(date)) : null),
+                input.KnownSince is { } date ? Label((right.EntryKind == EntryKind.Succession ? "承継日　" : "判明開始日　") + DateText(date)) : null,
+                right.EndedOn is { } end ? Label((right.EntryKind == EntryKind.Relinquished ? "返還日　" : "終了日　") + DateText(end)) : null,
+                right.PredecessorId is { } previous && space!.Rights.FirstOrDefault(r => r.Id == previous) is { } prior
+                    ? Label("前名義　" + Holder(prior.Input), 12) : null,
+                CanEdit && right.Status == CurrentRecordStatus.Current ? Toolbar(
+                    Btn("SucceedRight-" + right.Id, "名義を承継…", () => Close(() =>
+                        BeginForm(new Right(Guid.NewGuid(), right.Id, right.Revision, new(input.BurialSpaceId), new(), true))), !Dirty),
+                    Btn("RelinquishRight-" + right.Id, "返還…", () => Close(() => BeginForm(
+                        new Relinquish(Guid.NewGuid(), right.Id, right.Revision, space!.Revision, UsageStatus.UnderMaintenance, new()))), !Dirty)) : null),
             () => new Right(Guid.NewGuid(), right.Id, right.Revision, input, DateInput.From(input.KnownSince)),
             new VoidRight(right.Id, right.Revision));
     }
@@ -53,7 +61,14 @@ internal sealed partial class BurialWorkspace
         item.EntryKind, item.CorrectionReason, VStack(4,
             Link("Deceased", item.Id, "故人", item.Input.DeceasedRecordId, Area.Memorial),
             item.Input.IntermentDate is { } date ? Label("納骨日　" + DateText(date)) : null,
-            item.Input.NoteRaw is { } note ? Label(note) : null),
+            Label("納骨の種別　" + DisplayText.Of(item.IntermentKind)),
+            item.EndedOn is { } end ? Label("改葬日　" + DateText(end)) : null,
+            item.Input.NoteRaw is { } note ? Label(note) : null,
+            CanEdit && item.Status == CurrentRecordStatus.Current ? Toolbar(
+                Btn("SplitInterment-" + item.Id, "分骨…", () => StartTransfer(item, EntryKind.Split), !Dirty),
+                Btn("Rebury-" + item.Id, "改葬…", () => StartTransfer(item, EntryKind.Reburial), !Dirty)) : null,
+            Btn("IntermentHistory-" + item.Id, historySelection == item.Id ? "履歴を閉じる" : "納骨先の履歴", () => ToggleHistory(item)).SubtleButton(),
+            historySelection == item.Id ? HistoryRows() : null),
         () => new Interment(Guid.NewGuid(), item.Id, item.Revision, item.Input, DateInput.From(item.Input.IntermentDate)),
         new CancelInterment(item.Id, item.Revision));
 
@@ -66,9 +81,9 @@ internal sealed partial class BurialWorkspace
         Element data, Func<BurialForm> correct, BurialForm invalidate)
     {
         var current = state == CurrentRecordStatus.Current;
-        var label = current && entry == EntryKind.Correction ? "現在・訂正済み" : DisplayText.Of(state);
+        var label = entry == EntryKind.Baseline ? DisplayText.Of(state) : $"{DisplayText.Of(state)}・{DisplayText.Of(entry)}";
         return Grid([Star(), Auto], [Auto],
-            VStack(4, Badge(label, !current), data, correction is null ? null : Label("訂正理由　" + correction, 12)),
+            VStack(4, Badge(label, state == CurrentRecordStatus.Voided), data, correction is null ? null : Label("訂正理由　" + correction, 12)),
             current && CanCorrect ? DropDownButton("…", ContentFlyout(VStack(4,
                 Btn($"Correct{type}-{id}", "記載誤りを訂正…", () => Close(() => BeginForm(correct()))),
                 Btn($"Void{type}-{id}", "記録を無効にする…", () => Close(() => BeginForm(invalidate))))))
@@ -83,7 +98,8 @@ internal sealed partial class BurialWorkspace
             Edit(form, item => item with { Input = update(item.Input) });
         return VStack(12,
             form.Correction ? Badge("使用権の記載誤りを訂正します。承継には使えません。", true) : null,
-            Label("世帯または使用者を指定してください。", 12),
+            form.Succession ? Label("現在の名義　" + Holder(space!.Rights.Single(r => r.Id == form.PriorId).Input)) : null,
+            Label(form.Succession ? "承継先の世帯または使用者を指定してください。" : "世帯または使用者を指定してください。", 12),
             Reference("RightHousehold", "世帯", LookupKindTarget.Household, input.HouseholdId,
                 id => Change(i => i with { HouseholdId = id })),
             Reference("RightHolder", "使用者", LookupKindTarget.Person, input.HolderPersonId,
@@ -92,7 +108,7 @@ internal sealed partial class BurialWorkspace
                 id => Change(i => i with { ContactPersonId = id }), s => { addContact = s; Changed(); }, addContact),
             Field("RightContactNote", "連絡先の備考", input.ContactNoteRaw,
                 s => Change(i => i with { ContactNoteRaw = OptionalText(s) }), !pending),
-            HistoricalDateInput("KnownSince", "判明開始日", form.Date, change => Edit(form, item => item with { Date = change(item.Date) }), !pending));
+            HistoricalDateInput("KnownSince", form.Succession ? "承継日（必須）" : "判明開始日", form.Date, change => Edit(form, item => item with { Date = change(item.Date) }), !pending));
     }
 
     private Element IntermentForm(Interment form) =>
@@ -126,6 +142,10 @@ internal sealed partial class BurialWorkspace
         DeleteSpace deletion => $"区画「{space!.Input.CodeRaw}」を{(deletion.Delete ? "削除" : "復元")}します。",
         VoidRight right => $"「{Holder(space!.Rights.Single(r => r.Id == right.Id).Input)}」の使用権を無効にします。承継には使えません。",
         CancelInterment item => $"「{Name(space!.Interments.Single(i => i.Id == item.Id).Input.DeceasedRecordId)}」の納骨記録を無効にします。移動には使えません。",
+        Right { Succession: true } right => $"「{Holder(space!.Rights.Single(r => r.Id == right.PriorId).Input)}」から「{Holder(right.Input)}」に名義を変更します。前の使用権は履歴に残ります。",
+        Relinquish release => $"「{space!.Input.CodeRaw}」の使用権を返還し、区画を「{DisplayText.Of(release.After)}」にします。",
+        Transfer { Target: { } target } move => $"「{Name(move.DeceasedId)}」を「{space!.Input.CodeRaw}」から「{target.Name}」へ{DisplayText.Of(move.Kind)}します。" +
+            (move.Kind == EntryKind.Split ? "移動元にも納骨記録が残ります。" : "移動元の納骨記録は過去の記録になります。") + UsageChange(target),
         _ => form.Action
     };
 }

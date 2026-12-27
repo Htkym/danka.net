@@ -14,7 +14,7 @@ Rootが所有するAPI契約。namespaceはDanka.NET.Domain配下のCommon、Dat
 - HistoricalDate.Validate(): IReadOnlyList<DomainIssue>。未知enumも拒否。精度と成分、年1..9999、実在日、暦と根拠、換算時の確認者/確認日時/根拠を検証。Unknownは成分なしで原文を保持できる。未確認の明示西暦は保存可能だが年忌で要確認。GetDateOrNull(): DateOnly?は構造が有効なFullDateのときだけ値を返す。エラーを隠して仮日付を作らない。
 - AgeResult(int? Years,string? UnavailableReason): sealed record。
 - AgeCalculator.Calculate(HistoricalDate? birth,HistoricalDate death): static、AgeResult。確認済み完全日付から参考満年齢だけ。原文は変更しない。欠落/不完全/未確認/逆転は理由とnull。閏日生の扱いを日本の法的年齢規則として断定しない（通常の誕生日比較による参考値）。
-- SearchText.Normalize(string? value): static string。Version const int=1。nullは空文字、Trim/FormKC/ToUpperInvariant/ひらがな→カタカナを検索キーだけへ適用。元文字列は触らず、異体字・IVSを削除しない。不正UTF16はVALIDATION_FAILED。区画番号にはこの強い正規化を転用せず別の番号規則へ渡す。
+- `SearchText.Identity` は UTF-16 検査、前後の空白除去、FormKC、大文字化、カタカナ化を行う。`SearchText.Normalize` の第2版はさらに検索用に空白・電話番号の区切りを除き、髙と高、齋と斎など特定の異体字をまとめる。元の文字列は書き換えない。検索一致だけで同一人物や同一区画とは判定しない。
 
 ## 年忌計算
 

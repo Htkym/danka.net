@@ -1,3 +1,3 @@
 namespace Danka.NET.Domain.Records;
 
-public enum UsageStatus { Unknown, Vacant, InUse }
+public enum UsageStatus { Unknown, Vacant, InUse, UnderMaintenance }

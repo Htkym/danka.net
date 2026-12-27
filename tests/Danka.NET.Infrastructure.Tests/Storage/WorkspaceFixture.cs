@@ -32,7 +32,7 @@ internal sealed class WorkspaceFixture : IDisposable
         using (var connection = EncryptedSqlite.Open(path, keys.DatabaseKey, true))
         using (var db = new DankaDbContext(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options, Clock))
         {
-            db.Database.EnsureCreated();
+            db.CreateSchema();
             foreach (var (id, role, login) in new[] { (AdministratorId, UserRole.Administrator, "admin"), (EditorId, UserRole.Editor, "editor"), (ViewerId, UserRole.Viewer, "viewer") })
                 db.Add(new AppUser { Id = id, LoginName = login, NormalizedLoginName = login.ToUpperInvariant(), DisplayNameRaw = "架空利用者", Role = role, CredentialHash = "fixture-not-a-password-hash" });
             db.Add(new DatasetMetadata { DatasetId = keys.DatasetId, IsDemo = true, TempleNameRaw = "架空寺院" });

@@ -1,10 +1,17 @@
 # Danka.NET
 
-[日本語](README.ja.md) · [User guide (日本語)](https://htkym.github.io/danka.net/) · [Trial scope](docs/V0.1-SCOPE.md) · [Walkthrough](docs/V0.1-OPERATION-CHECK.md)
+[日本語](README.ja.md) · [User guide (日本語)](https://htkym.github.io/danka.net/) · [Trial scope](docs/V0.3-SCOPE.md) · [Walkthrough](docs/V0.3-OPERATION-CHECK.md)
 
 Danka.NET is a Windows desktop application for Buddhist temple records. A local workspace holds households, people, historical death records, memorial rules, burial spaces, maps and audit history. The interface is in Japanese.
 
-**Use fictional records for the v0.1 trial.** Temple staff still need to check source records, historical dates, glyphs, site numbering and printed guides on the intended PCs. Production use and real data imports have not been approved.
+This branch contains the v0.2–v0.3 changes. Use the [build instructions](#build-and-run) to try them. The installer below is the earlier beta.
+
+- Register a household and its members together. Use `Ctrl+K` to find records across the directory, death register and burial ledger.
+- Review [CSV imports](docs/CSV-IMPORT.md) before committing a batch. Track succession, split interment and relocation with links to the original entries.
+- Prepare memorial schedules and fixed PDF reports. Keep internal maps and mailing lists separate from visitor guides.
+- Check the [measurement procedure](docs/PERFORMANCE.md) for large encrypted workspaces.
+
+**Use fictional records for this trial.** Temple staff still need to check source records, historical dates, glyphs, site numbering and printed guides on the intended PCs. Production use and real data imports have not been approved.
 
 ## Install the Windows beta
 
@@ -29,11 +36,13 @@ winapp run src/Danka.NET.UI.WinUI/Danka.NET.UI.WinUI.csproj --arch x64 --detach
 
 The solution covers Domain, Application, Infrastructure and headless UI logic. Build the WinUI and packaged test projects separately on Windows. The native tests exercise actual Reactor controls, a virtualized grid, Win2D and image decoding.
 
+Before opening an older workspace, make a backup in the previous version and check your recovery code. Opening a copy upgrades its storage format. Keep the original and the backup separate.
+
 Start with **新規作成**. Choose an empty local folder and mark it as a trial workspace. Store the recovery code separately from the data. The administrator menu in the title bar can enable automatic sign-in on this PC. Anyone who can open the workspace can then act as an administrator, even after a lock. Leave it off on shared PCs and with real records.
 
 ## Build a tagged installer
 
-Windows installers use [Semantic Versioning](https://semver.org/). Check out the release tag, for example `v0.1.0-beta.1`, in a clean Git checkout. With .NET SDK 11.0.101 or later, PowerShell 7.4 or later and [Inno Setup 7](https://jrsoftware.org/isdl.php), run `./scripts/Build-WindowsInstaller.ps1 -Compiler 'C:\path\to\ISCC.exe'`. The script derives the application and installer versions from the tag and writes the setup file and `SHA256SUMS.txt` under `artifacts/fleet-mvp/installer/`. Mark versions with a prerelease suffix as prereleases on GitHub.
+Windows installers use [Semantic Versioning](https://semver.org/). Check out the release tag, for example `v0.1.0-beta.1`, in a clean Git checkout. With .NET SDK 11.0.101 or later, PowerShell 7.4 or later and [Inno Setup 7](https://jrsoftware.org/isdl.php), run `./scripts/Build-WindowsInstaller.ps1 -Compiler 'C:\path\to\ISCC.exe'`. The script derives the application and installer versions from the tag and writes the setup file and `SHA256SUMS.txt` under `artifacts/fleet-mvp/installer/`. Pass `-SignTool` only with a configured Inno Setup signing command. Mark versions with a prerelease suffix as prereleases on GitHub.
 
 ## Check the interface
 

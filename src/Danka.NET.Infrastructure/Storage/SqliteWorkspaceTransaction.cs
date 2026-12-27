@@ -5,15 +5,27 @@ using Danka.NET.Application.Storage;
 using Danka.NET.Domain.Records;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Danka.NET.Infrastructure.Storage;
 
-internal sealed class SqliteWorkspaceTransaction(DankaDbContext db, IDbContextTransaction transaction, DatasetMetadata metadata) : IWorkspaceTransaction
+internal sealed class SqliteWorkspaceTransaction(DankaDbContext db, SqliteTransaction transaction, DatasetMetadata metadata,
+    Guid? reader, UserAccess? actor, Action returnConnection, Action? release) : IWorkspaceTransaction, IWorkspaceReadSnapshot
 {
+    private int disposed;
     private bool committed;
+    public UserAccess? Actor => actor;
+
+    public ValueTask<UserAccess?> FinishAsync(CancellationToken cancellationToken)
+    {
+        if (reader is not { } id) throw new InvalidOperationException();
+        transaction.Rollback();
+        db.Database.UseTransaction(null);
+        return ReadUserAccessAsync(id, cancellationToken);
+    }
+
     public long ContentChangeSequence => metadata.ContentChangeSequence;
     public Guid DatasetId => metadata.DatasetId;
+    public Danka.NET.Application.Import.ICsvImportRepository Imports { get; } = new SqliteCsvImportRepository(db);
     public IHouseholdRepository Households { get; } = new SqliteHouseholdRepository(db);
     public IPeopleRepository People { get; } = new SqlitePeopleRepository(db);
     public Danka.NET.Application.Memorial.IMemorialRepository Memorials { get; } = new SqliteMemorialRepository(db);
@@ -33,7 +45,7 @@ internal sealed class SqliteWorkspaceTransaction(DankaDbContext db, IDbContextTr
 
     public void Commit(OperationReceipt receipt, IReadOnlyList<AuditEvent> audits, CancellationToken cancellationToken)
     {
-        if (committed || audits.Count == 0) throw new InvalidOperationException("An active audited transaction is required.");
+        if (reader.HasValue || committed || audits.Count == 0) throw new InvalidOperationException("An active audited transaction is required.");
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
@@ -57,13 +69,25 @@ internal sealed class SqliteWorkspaceTransaction(DankaDbContext db, IDbContextTr
 
     public async ValueTask DisposeAsync()
     {
-        try { await transaction.DisposeAsync().ConfigureAwait(false); }
-        finally { await db.DisposeAsync().ConfigureAwait(false); }
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        var connection = db.Database.GetDbConnection();
+        try
+        {
+            try { await transaction.DisposeAsync().ConfigureAwait(false); }
+            finally { await db.DisposeAsync().ConfigureAwait(false); }
+            returnConnection();
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+        finally { release?.Invoke(); }
     }
 
     public void CommitMaintenance(IReadOnlyList<AuditEvent> audits, CancellationToken cancellationToken)
     {
-        if (committed || audits.Count == 0) throw new InvalidOperationException("An active audited maintenance transaction is required.");
+        if (reader.HasValue || committed || audits.Count == 0) throw new InvalidOperationException("An active audited maintenance transaction is required.");
         cancellationToken.ThrowIfCancellationRequested();
         db.AddRange(audits);
         db.ChangeTracker.DetectChanges();

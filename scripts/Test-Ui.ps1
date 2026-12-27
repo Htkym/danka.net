@@ -10,6 +10,7 @@ $project = Join-Path $root 'src/Danka.NET.UI.WinUI/Danka.NET.UI.WinUI.csproj'
 $results = [Collections.Generic.List[object]]::new()
 
 function Invoke-DankaUI {
+    if ($ExerciseDemo -and $owned.HasExited) { throw "The demo exited with code $($owned.ExitCode) before $($args[0])." }
     $output = & winapp ui @args -a $script:AppPid
     if ($LASTEXITCODE) { throw "winapp ui $($args[0]) failed on $($args[1])" }
     $output
@@ -62,19 +63,32 @@ function Find-Control([string]$Pattern) {
 }
 
 function Start-Demo {
-    if (Get-Process -Name Danka.NET.UI.WinUI -ErrorAction SilentlyContinue) { throw 'Close Danka.NET before starting the demo.' }
+    $running = @(Get-Process -Name Danka.NET.UI.WinUI -ErrorAction SilentlyContinue | Where-Object { !$_.HasExited })
+    if ($running) { throw "Close Danka.NET before starting the demo (PID $($running.Id -join ', '))." }
     $options = @(if ($script:owned) { '--no-build' })
-    $instance = & winapp run $project --arch x64 --detach --devtools off --json @options | ConvertFrom-Json
+    $instance = & winapp run $project --arch x64 --unique-identity --detach --devtools off --json @options | ConvertFrom-Json
     if ($LASTEXITCODE -or !$instance.ProcessId) { throw "The packaged application did not start ($LASTEXITCODE) $($instance | ConvertTo-Json -Compress)" }
     $script:AppPid = $instance.ProcessId
     $script:owned = Get-Process -Id $AppPid
-    Wait-Control HubCreate
+    [void]$owned.Handle
+    $family = ($instance.AUMID -split '!')[0]
+    if ($family -notmatch '^[a-zA-Z0-9.-]+[.]w[a-f0-9]{24}_[a-z0-9]+$') { throw 'The demo package identity is not isolated.' }
+    $path = Join-Path $env:LOCALAPPDATA "Packages/$family/LocalCache/Local/Danka.NET/preferences.json"
+    if (!$script:prefs) {
+        $script:prefs = $path
+        $script:original = if (Test-Path -LiteralPath $prefs) { [IO.File]::ReadAllText($prefs) }
+        if ($original -and ($original | ConvertFrom-Json).SkipSignIn) { throw 'The demo identity has automatic sign-in enabled.' }
+        Write-Host "Demo package $family"
+    } elseif ($prefs -ne $path) { throw 'The demo package identity changed after reopening.' }
+    Invoke-DankaUI wait-for HubCreate -t 60000 | Out-Null
 }
 
 function Close-Demo {
     if ($owned -and !$owned.HasExited) {
-        if (!$owned.CloseMainWindow() -or !$owned.WaitForExit(12000)) { throw 'The demo did not close.' }
+        if (!$owned.CloseMainWindow()) { throw "Cannot request window close for the demo (PID $AppPid)." }
+        if (!$owned.WaitForExit(12000)) { throw "The demo did not close within 12 seconds (PID $AppPid)." }
     }
+    if ($owned.ExitCode -ne 0) { throw "The demo exited with code $($owned.ExitCode) (PID $AppPid)." }
 }
 
 function Open-Demo {
@@ -91,8 +105,9 @@ function Set-Credentials {
     Set-Field PasswordConfirmation $password
 }
 
-function Save-OutputFile([string]$Path) {
-    if (Test-Path -LiteralPath $Path) { throw 'This test only writes new archives.' }
+function Save-OutputFile([string]$Path,[switch]$Existing) {
+    if ($Existing -and !(Test-Path -LiteralPath $Path -PathType Leaf)) { throw 'Input file is missing.' }
+    if (!$Existing -and (Test-Path -LiteralPath $Path)) { throw 'This test only writes new files.' }
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
         $picker = (Invoke-DankaUI list-windows --json | ConvertFrom-Json | Where-Object className -eq '#32770').hwnd
@@ -108,6 +123,25 @@ function Save-OutputFile([string]$Path) {
         }
     } while ($timer.Elapsed.TotalSeconds -lt 12)
     throw 'The file picker did not open.'
+}
+
+function Close-OutputDialog([string]$Name, [switch]$Document) {
+    Wait-Enabled ShowOutputFolder
+    $required = @('ShowOutputFolder','CloseButton')
+    if ($Document) {
+        Invoke-DankaUI wait-for PrimaryButton -p Name --value 'ファイルを開く' -t 3000 | Out-Null
+        Invoke-DankaUI wait-for SecondaryButton -p Name --value 'このまま印刷' -t 3000 | Out-Null
+        $required += 'PrimaryButton','SecondaryButton'
+    }
+    Test-UiPage "$Name-saved" $required
+    Invoke-Control CloseButton
+    Wait-Closed ShowOutputFolder
+}
+
+function Get-ControlWidth([string]$Id) {
+    $width = (Get-UiControls | Where-Object automationId -eq $Id | Select-Object -First 1).width
+    if (!$width) { throw "No visible width for $Id" }
+    $width
 }
 
 function Restore-Demo([string]$Archive,[string]$Name) {
@@ -130,11 +164,15 @@ function Restore-Demo([string]$Archive,[string]$Name) {
     if (!$restoredCode -or (($restoredCode -ceq $recovery) -ne ($Name -eq 'backup'))) { throw 'Unexpected recovery code rotation.' }
     Invoke-Control PrimaryButton
     Open-Demo
-    $row = Find-Control '^HouseholdsGrid-[0-9a-f]{32}$'
-    Invoke-Control $row
-    Wait-Control HouseholdName
+    Wait-Control 'HouseholdsGrid-Sort-世帯名'
+    if ((Get-ControlWidth 'HouseholdsGrid-Sort-世帯名') -ne $columnWidth) { throw "Column width was lost in $Name" }
+    Set-Field RosterSearch '架空山田家'
+    Invoke-DankaUI wait-for HouseholdsGrid-Count -p Name --value '1 件' -t 12000 | Out-Null
+    Invoke-Control (Find-Control '^HouseholdsGrid-[0-9a-f]{32}$')
+    Wait-Enabled HouseholdName
     if ((Get-Field HouseholdName) -cne '架空山田家') { throw "Missing restored household in $Name" }
     Test-UiPage $Name @('HouseholdName','AddFamily')
+    if ((Get-ControlWidth 'HouseholdName') -ne $detailWidth) { throw "Pane width was lost in $Name" }
     Close-Demo
 }
 
@@ -144,13 +182,23 @@ function Select-Option([string]$Id,[int]$Index) {
     Send-Keys ('alt+down home ' + ('down ' * $Index) + 'enter')
 }
 
-function Select-Relation([string]$Id,[string]$Value) {
+function Select-Relation([string]$Id,[string]$Value,[string]$HitId,[string]$ExpectedName = $Value) {
     Invoke-DankaUI focus TextBox --root $Id | Out-Null
     Invoke-DankaUI send-keys $Value --via send-input --verbatim | Out-Null
-    Wait-Control $Value
-    $hit = Find-Control "^$Id-[0-9a-f]{32}$"
+    if (!$HitId) {
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            $hits = @(Get-UiControls | Where-Object {
+                $_.automationId -match "^$Id-[0-9a-f]{32}$" -and $_.name.StartsWith("$ExpectedName　", [StringComparison]::Ordinal)
+            })
+            if ($hits.Count -gt 1) { throw "Ambiguous match for $Value in $Id" }
+            if ($hits.Count -eq 1) { $HitId = $hits[0].automationId; break }
+        } while ($timer.Elapsed.TotalSeconds -lt 12)
+        if (!$HitId) { throw "No suggestion for $Value in $Id" }
+    }
+    Wait-Control $HitId
     Send-Keys 'down enter'
-    Wait-Closed $hit
+    Wait-Closed $HitId
 }
 
 function Test-JapaneseInput {
@@ -182,7 +230,9 @@ public static class DemoInput {
         $expected = 'かくうやまだたろうのかぞく' * 10
         Invoke-DankaUI wait-for HouseholdName -p Value --value $expected -t 12000 | Out-Null
         if (![string]::Equals((Get-Field HouseholdName), $expected, [StringComparison]::Ordinal)) { throw 'IME text mismatch.' }
-        Write-Host "IME committed $($expected.Length) characters"
+        Invoke-DankaUI wait-for HouseholdReading -p Value --value $expected -t 12000 | Out-Null
+        if (![string]::Equals((Get-Field HouseholdReading), $expected, [StringComparison]::Ordinal)) { throw 'IME reading mismatch.' }
+        Write-Host "IME committed $($expected.Length) characters and suggested the matching reading"
         return $expected
     } finally {
         if (!$before -and [DemoInput]::Open($window)) { Send-Keys 'vk=0x1A' }
@@ -211,8 +261,14 @@ function Test-Roster {
     Wait-Enabled HouseholdName
     Invoke-DankaUI wait-for HouseholdName -p HasKeyboardFocus --value True -t 3000 | Out-Null
     if (![string]::Equals((Get-Field HouseholdName), $name, [StringComparison]::Ordinal)) { throw 'Close cancelled but draft not retained.' }
-    if ($JapaneseIme) { Set-Field HouseholdName '架空山田家' }
+    if ($JapaneseIme) {
+        if (![string]::Equals((Get-Field HouseholdReading), $name, [StringComparison]::Ordinal)) { throw 'The suggested reading was lost.' }
+        Set-Field HouseholdName '架空山田家'
+        Set-Field HouseholdReading 'かくうやまだけ'
+    }
     Send-Keys 'ctrl+s'
+    Wait-Enabled AddFamily
+    if ($JapaneseIme -and (Get-Field HouseholdReading) -cne 'かくうやまだけ') { throw 'The edited reading was not retained on save.' }
     Invoke-Control AddFamily
     Wait-Enabled PersonName
     Set-Field PersonName '架空山田太郎'
@@ -228,10 +284,23 @@ function Test-Roster {
     Set-Field ChangeReason '代表者を指定'
     Send-Keys 'ctrl+s'
     Wait-Closed ChangeReason
+    Wait-Enabled HouseholdName
+    Invoke-DankaUI focus HouseholdName | Out-Null
+    Invoke-DankaUI wait-for HouseholdName -p HasKeyboardFocus --value True -t 3000 | Out-Null
+    $before = Get-ControlWidth 'HouseholdName'
+    Invoke-Control DetailSplitter
+    $script:detailWidth = Get-ControlWidth 'HouseholdName'
+    if ($detailWidth -eq $before) { throw 'The detail pane did not resize.' }
     Invoke-DankaUI focus HouseholdName | Out-Null
     Send-Keys 'esc'
     Wait-Closed HouseholdName
     Invoke-DankaUI wait-for HouseholdsGrid-Count -p Name --value '1 件' -t 3000 | Out-Null
+    $header = 'HouseholdsGrid-Sort-世帯名'
+    $before = Get-ControlWidth $header
+    Invoke-DankaUI focus $header | Out-Null
+    Send-Keys 'ctrl+right'
+    $script:columnWidth = Get-ControlWidth $header
+    if ($columnWidth -le $before) { throw 'The household column did not expand.' }
     $row = Find-Control '^HouseholdsGrid-[0-9a-f]{32}$'
     Invoke-DankaUI focus $row | Out-Null
     Send-Keys 'ctrl+enter'
@@ -243,6 +312,14 @@ function Test-Roster {
     Invoke-Control RosterView1
     Wait-Control 'PeopleGrid-Sort-氏名'
     Test-UiPage 'people' @('RosterSearch','NewPerson')
+    Invoke-Control NavBurial
+    Wait-Enabled BurialNewSite
+    Invoke-Control NavMemorial
+    Wait-Enabled NewDeceased
+    Invoke-Control NavRoster
+    Wait-Control 'PeopleGrid-Sort-氏名'
+    Send-Keys 'ctrl+f'
+    Invoke-DankaUI wait-for RosterSearch -p HasKeyboardFocus --value True -t 3000 | Out-Null
 }
 
 function Test-Memorial {
@@ -250,10 +327,13 @@ function Test-Memorial {
     Invoke-Control NewDeceased
     Wait-Control DeceasedSubject
     Select-Relation DeceasedSubject '架空山田太郎'
+    Wait-Enabled SecularName
     if ((Get-Field SecularName) -cne '架空山田太郎') { throw 'Wrong person.' }
     Set-Field DeathDate '2025年'
     Set-Field DharmaName '架空院釋明信'
-    Select-Relation DeceasedHousehold '架空山田家'
+    $inherited = Find-Control '^DeceasedFamily[0-9a-f]{32}Relation$'
+    if ((Get-Field $inherited) -cne '本人') { throw 'Household membership was not inherited.' }
+    $successor = Find-Control '^DeathSuccessor[0-9a-f]{32}$'
     Test-UiPage 'register' @('DeathDateDetails','Save') @('DeathDateDay','ChangeReason')
     Invoke-Control DeathDateDetails
     Wait-Control DeathDateYear
@@ -273,7 +353,11 @@ function Test-Memorial {
     Wait-Closed InlineName
     $relation = Find-Control '^DeceasedPerson[0-9a-f]{32}Relation$'
     Set-Field $relation '姪'
+    if ((Get-UiControls | Where-Object automationId -eq 'Save').isEnabled) { throw 'Representative replacement is required.' }
+    Wait-Enabled $successor
+    Select-Relation $successor '架空親族花子'
     Invoke-Control Save
+    Invoke-Control PrimaryButton
     Wait-Closed Save
     if ((Get-Field $relation) -cne '姪') { throw 'Inline relationship was lost.' }
     Invoke-Control MemorialSections2
@@ -313,8 +397,9 @@ function Test-Memorial {
     Invoke-Control PrimaryButton
     $csv = Join-Path $run 'candidates.csv'
     Save-OutputFile $csv
+    Close-OutputDialog 'candidates' -Document
     Wait-Enabled ExportMemorialCsv
-    if ((Get-Content -LiteralPath $csv -Raw) -notmatch 'YearOnly') { throw 'Expected year precision in CSV.' }
+    if ((Get-Content -LiteralPath $csv -Raw) -notmatch '月日不明') { throw 'Expected year precision in CSV.' }
 }
 
 
@@ -338,6 +423,90 @@ function Test-BurialRecord($Kind,$Lookup,$Target,$DateField,$Date,$NoteField) {
     Invoke-Control Save
     Wait-Closed Save
     if ((Find-Control "^Actions$Kind-") -eq $actions) { throw "No correction recorded for $Kind" }
+}
+
+function Test-BurialHistory {
+    $rowPattern = '^BurialSpacesGrid-[0-9a-f-]{36}$'
+    $source = Find-Control $rowPattern
+    $split = Find-Control '^SplitInterment-'
+    $previous = Find-Control '^SucceedRight-'
+    Invoke-Control $previous
+    Wait-Enabled RightHolder
+    Select-Relation RightHolder '架空親族花子'
+    Set-Field KnownSince '2026年'
+    Set-Field ChangeReason '架空の名義承継'
+    Test-UiPage 'succession' @('RightContactNote','KnownSince','ChangeReason','Save')
+    Invoke-Control Save
+    Invoke-Control PrimaryButton
+    Wait-Closed Save
+    Wait-Enabled $split
+    if ((Find-Control '^SucceedRight-') -eq $previous) { throw 'Missing successor.' }
+    $release = Find-Control '^RelinquishRight-'
+    Invoke-Control $release
+    Wait-Enabled RelinquishedOn
+    Set-Field RelinquishedOn '2026年'
+    Set-Field ChangeReason '納骨中の返還を禁止'
+    Invoke-DankaUI wait-for Save -p IsEnabled --value False -t 3000 | Out-Null
+    Invoke-Control CancelEdit
+    Wait-Enabled $split
+    foreach ($code in 'B-02','C-03') {
+        $rows = (Get-UiControls).automationId -match $rowPattern
+        Invoke-Control BurialNewSpace
+        Wait-Closed NewBurialRight
+        Wait-Enabled BurialCode
+        Set-Field BurialCode $code
+        Select-Option BurialUsage 1
+        if ($code -eq 'C-03') { Select-Option BurialKind 2 }
+        Invoke-Control Save
+        Wait-Closed Save
+        Wait-Control NewInterment
+        $new = @((Get-UiControls).automationId -match $rowPattern | Where-Object { $_ -notin $rows })
+        if ($new.Count -ne 1) { throw "Missing new plot $code." }
+        $target = [guid]($new[0] -replace '^BurialSpacesGrid-','')
+        Invoke-Control $source
+        $action = if ($code -eq 'B-02') { $split } else { $split -replace '^SplitInterment-','Rebury-' }
+        Invoke-Control $action
+        Wait-Enabled TransferSpace
+        Select-Relation TransferSpace $code ('TransferSpace-' + $target.ToString('N'))
+        Wait-Enabled TransferSpaceClear
+        Set-Field TransferDate '2026年'
+        Set-Field ChangeReason "架空記録の移動先 $code"
+        Test-UiPage "transfer-$code" @('TransferSpaceClear','TransferDate','TransferNote','ChangeReason','Save')
+        Invoke-Control Save
+        Invoke-Control PrimaryButton
+        Wait-Closed Save
+        Wait-Enabled NewInterment
+        if ((Get-Field BurialCode) -cne $code) { throw "Wrong destination after transfer to $code." }
+        if ($code -eq 'B-02') {
+            $script:activeBurialRow = $new[0]
+            Invoke-Control NewBurialRight
+            Wait-Enabled RightHousehold
+            Select-Relation RightHousehold '架空山田家'
+            Set-Field KnownSince '2026年'
+            Invoke-Control Save
+            Wait-Closed Save
+            Wait-Enabled NewInterment
+        }
+    }
+    Invoke-Control (Find-Control '^IntermentHistory-')
+    $originalLink = $split -replace '^SplitInterment-','HistorySpace-'
+    Wait-Enabled $originalLink
+    Invoke-DankaUI scroll-into-view $originalLink | Out-Null
+    Test-UiPage 'reburial-history' @($originalLink,'NewInterment')
+    Invoke-Control $originalLink
+    Invoke-Control $release
+    Wait-Enabled RelinquishedOn
+    Set-Field RelinquishedOn '2026年'
+    Select-Option AfterReturn 1
+    Set-Field ChangeReason '架空の区画を返還'
+    Test-UiPage 'relinquish' @('RelinquishedOn','AfterReturn','ChangeReason','Save')
+    Invoke-Control Save
+    Invoke-Control PrimaryButton
+    Wait-Closed Save
+    Invoke-DankaUI wait-for NewInterment -p IsEnabled --value False -t 12000 | Out-Null
+    if ((Get-Field BurialCode) -cne 'A-01' -or (Get-UiControls).automationId -match '^(SucceedRight|Rebury)-') {
+        throw 'The returned plot still has current records.'
+    }
 }
 
 function Get-MapNumber([string]$Id) {
@@ -409,13 +578,17 @@ function Test-Burial {
     Wait-Enabled MapCopyDraft
     Invoke-Control BurialSurface2
     Wait-Control 'BurialSpacesGrid-Sort-区画番号'
-    Test-UiPage 'comparison' @($shape,'MapFit','BurialSearch','MapSections3')
+    Test-UiPage 'comparison' @($shape,'MapFit','BurialSearch','MapSections3','ComparisonLayout')
+    Invoke-Control ComparisonLayout
+    Test-UiPage 'comparison-alternate' @('BurialSpacesGrid-Sort-区画番号','MapFit','MapSections3','ComparisonLayout')
+    Invoke-Control ComparisonLayout
     Invoke-Control MapSections3
     Wait-Enabled MapPreviewGuide
     Test-UiPage 'guide' @('MapPlaceEntrance','MapPlaceArrow','MapPreviewGuide')
     Invoke-Control BurialSurface0
     Wait-Enabled BurialCode
     if ((Get-Field BurialCode) -cne 'A-01') { throw 'Map selection was lost.' }
+    Test-BurialHistory
 }
 
 function Test-Admin {
@@ -424,7 +597,12 @@ function Test-Admin {
     $row = Find-Control '^AuditEventsGrid-\d+$'
     Invoke-Control $row
     Wait-Control AuditChangesJson
-    Test-UiPage 'audit' @('AuditEntity','AuditActor','AuditAction','ResetAuditFilters')
+    Test-UiPage 'audit' @('AuditEntity','AuditActor','AuditAction','AuditFrom','AuditTo','ResetAuditFilters','ApplyAuditFilters')
+    Set-Field AuditFrom (Get-Date -Format 'yyyy/MM/dd')
+    Set-Field AuditTo (Get-Date -Format 'yyyy/MM/dd')
+    Invoke-Control ApplyAuditFilters
+    Wait-Enabled ResetAuditFilters
+    Invoke-Control ResetAuditFilters
     Invoke-Control AdminPages2
     Wait-Enabled NewDistrict
     Test-UiPage 'settings' @('NewDistrict','NewHouseholdCategory','EditTempleName')
@@ -449,16 +627,32 @@ function Test-Admin {
     Set-Field AppUserPassword $password
     Invoke-Control Save
     Wait-Closed Save
+    Invoke-Control NewAppUser
+    Wait-Enabled AppUserLogin
+    Set-Field AppUserLogin editor
+    Set-Field AppUserDisplayName '試用入力担当'
+    Select-Option AppUserRole 1
+    Set-Field AppUserPassword $password
+    Invoke-Control Save
+    Wait-Closed Save
     Invoke-Control Lock
     Wait-Enabled Password
     Test-UiPage 'locked' @('LoginName','Password') @('NavRoster','AppUserLogin','AuditActor','Lock')
+    Set-Field LoginName editor
+    Set-Field Password $password
+    Invoke-Control HubPrimary
+    Wait-Enabled RosterSearch
+    Test-OwnPassword editor NewHousehold
+    Invoke-Control Lock
+    Wait-Enabled Password
     Set-Field LoginName reader
     Set-Field Password $password
     Invoke-Control HubPrimary
     Wait-Enabled RosterSearch
+    Test-OwnPassword reader NavRoster
     Invoke-Control (Find-Control '^HouseholdsGrid-[0-9a-f]{32}$')
     Wait-Control HouseholdName
-    Test-UiPage 'viewer' @('HouseholdName','NavMemorial','NavBurial') @('NewHousehold','NavAdmin','NavProtection','Save','AddFamily')
+    Test-UiPage 'viewer' @('HouseholdName','NavMemorial','NavBurial') @('OpenCsvImport','NewHousehold','NavAdmin','NavProtection','Save','AddFamily')
     if ((Get-UiControls | Where-Object automationId -eq 'HouseholdName').isEnabled) { throw 'Viewing must be read only.' }
     Invoke-Control NavMemorial
     Wait-Control DeceasedSearch
@@ -466,11 +660,23 @@ function Test-Admin {
     Wait-Control DeathDate
     Test-UiPage 'viewer-register' @('DeathDate','SecularName') @('NewDeceased','Save','DeceasedTrashAction','DeceasedRelated')
     Invoke-Control NavBurial
+    Wait-Enabled BurialSearch
+    Set-Field BurialSearch 'C-03'
+    Invoke-DankaUI wait-for BurialSpacesGrid-Count -p Name --value '1 件' -t 12000 | Out-Null
+    Invoke-Control NavRoster
+    Wait-Control HouseholdName
+    Invoke-Control NavBurial
+    Invoke-DankaUI wait-for BurialSpacesGrid-Count -p Name --value '1 件' -t 12000 | Out-Null
+    if ((Get-Field BurialSearch) -cne 'C-03') { throw 'The plot search was lost on return.' }
+    Set-Field BurialSearch ''
     Wait-Control BurialSurface0
-    Invoke-Control (Find-Control '^BurialSpacesGrid-[0-9a-f-]{36}$')
+    Invoke-Control $script:activeBurialRow
     Wait-Control BurialCode
+    Wait-Enabled BurialSurface1
     Test-UiPage 'viewer-burial' @('BurialCode','BurialSurface1') @('NewBurialRight','NewInterment','BurialNewSpace','Save')
-    if ((Get-UiControls).automationId -match '^Actions(Right|Interment)-') { throw 'Correction actions exposed to viewer.' }
+    if ((Get-UiControls).automationId -match '^(Actions(Right|Interment)|SplitInterment|Rebury|SucceedRight|RelinquishRight)-') {
+        throw 'Burial editing actions exposed to viewer.'
+    }
 }
 
 if (!$ExerciseDemo) {
@@ -484,13 +690,11 @@ $run = Join-Path $root ('artifacts/fleet-mvp/ui/' + [guid]::NewGuid().ToString('
 $workspace = Join-Path $run 'demo'
 [void][IO.Directory]::CreateDirectory($workspace)
 $password = [guid]::NewGuid().ToString('N')
-$prefs = Join-Path $env:LOCALAPPDATA 'Packages/21C4EF77-3453-47E3-9308-09EF46D53F2E_1z32rh13vfry6/LocalCache/Local/Danka.NET/preferences.json'
-$original = if (Test-Path -LiteralPath $prefs) { [IO.File]::ReadAllText($prefs) }
-if ($original -and ($original | ConvertFrom-Json).SkipSignIn) { throw 'Turn off automatic sign-in before the interactive demo.' }
+$prefs = $original = $null
 Write-Host $run
 try {
     Start-Demo
-    Test-UiPage 'start' @('HubCreate','HubRestore','HubPrimary') -NoScreenshot
+    Test-UiPage 'start' @('HubCreate','HubRestore','HubPrimary','UserGuide') -NoScreenshot
     Invoke-Control HubCreate
     Wait-Control TempleName
     Set-Field WorkspaceDirectory $workspace
@@ -511,20 +715,24 @@ try {
     if ((Get-Field RecoveryCodeValue) -cne $recovery) { throw 'Recovery code changed before acknowledgement.' }
     Invoke-Control PrimaryButton
     Open-Demo
+    . "$PSScriptRoot/Test-Import.ps1"
     Test-Roster
     Test-Memorial
     Test-Burial
-    Invoke-Control NavProtection
+    . "$PSScriptRoot/Test-Registration.ps1"
+    . "$PSScriptRoot/Test-MapEditing.ps1"
+    Test-MapEditing
+    . "$PSScriptRoot/Test-LivingName.ps1"
+    Test-LivingName
+    Test-Registration
+    Invoke-Control BackupStatus
     Wait-Enabled CreateBackup
-    Test-UiPage 'protection' @('CreateBackup','OpenPortableExport','AutomaticBackupSettings')
-    Invoke-Control AutomaticBackupSettings
-    Wait-Control AutoLockMinutes
-    Test-UiPage 'automatic' @('ChooseAutomaticBackupDirectory','AutomaticBackupIntervalMinutes','AutomaticBackupRetainedCount','AutoLockMinutes')
-    Invoke-Control ClosePane
-    Wait-Closed AutoLockMinutes
+    Test-UiPage 'protection' @('CreateBackup','OpenPortableExport','AutomaticBackupSettings','CheckRecovery','InspectIntegrity')
+    Test-RecoveryAndLock
     $backup = Join-Path $run 'manual.dankabackup'
     Invoke-Control CreateBackup
     Save-OutputFile $backup
+    Close-OutputDialog 'backup'
     Wait-Enabled CreateBackup
     if (!(Test-Path -LiteralPath $backup)) { throw 'No encrypted backup.' }
     $portable = Join-Path $run 'portable.dankaexport'
@@ -535,11 +743,16 @@ try {
     Invoke-Control ExportPortable
     Save-OutputFile $portable
     Invoke-Control PrimaryButton
+    Close-OutputDialog 'portable'
     Wait-Enabled CreateBackup
     if (!(Test-Path -LiteralPath $portable)) { throw 'No portable export.' }
     Test-UiPage 'history' @('CreateBackup',(Find-Control '^MaintenanceRunsGrid-[0-9a-f]'))
     Test-Admin
     Close-Demo
+    $saved = Get-Content -LiteralPath $prefs -Raw | ConvertFrom-Json
+    if ($saved.LastWorkspaceDirectory -ne $workspace -or !$saved.Placement -or [guid]$saved.MemorialRuleId -eq [guid]::Empty) {
+        throw 'The demo did not persist its window placement and confirmed rule.'
+    }
     Restore-Demo $backup 'backup'
     Restore-Demo $portable 'portable'
 } finally {
@@ -550,6 +763,12 @@ try {
         while (!$owned.WaitForExit(250) -and $closing.Elapsed.TotalSeconds -lt 12) {
             try { $controls = @(Get-UiControls) }
             catch { if (!$owned.HasExited) { Write-Warning $_ }; break }
+            if ('ShowOutputFolder' -in $controls.automationId) {
+                Invoke-Control CloseButton
+                Wait-Closed ShowOutputFolder
+                [void]$owned.CloseMainWindow()
+                continue
+            }
             if ($controls | Where-Object { $_.automationId -eq 'SecondaryButton' -and $_.name -eq '破棄' }) {
                 Invoke-Control SecondaryButton
                 break
@@ -561,7 +780,7 @@ try {
         }
         if (!$owned.WaitForExit(12000)) { Write-Warning "The demo process $AppPid is still open." }
     }
-    if ($owned -and $owned.HasExited -and (Test-Path -LiteralPath $prefs)) {
+    if ($prefs -and $owned -and $owned.HasExited -and (Test-Path -LiteralPath $prefs)) {
         $last = (Get-Content -LiteralPath $prefs -Raw | ConvertFrom-Json).LastWorkspaceDirectory
         if ($last -in $workspace,(Join-Path $run 'backup'),(Join-Path $run 'portable')) {
             if ($original) { [IO.File]::WriteAllText($prefs, $original) }

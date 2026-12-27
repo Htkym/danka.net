@@ -14,17 +14,18 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     private enum Filter { Active, Review, Trash }
 
     private sealed record Catalog(IReadOnlyList<BurialSiteDetails> Sites, BurialSiteDetails? Site, BurialTree Tree,
-        IReadOnlyList<BurialSpaceDetails> Spaces, Dictionary<Guid, string> Names, string Search, Filter Filter, Guid? Scope);
+        IReadOnlyList<BurialSpaceListRow> Spaces, Dictionary<Guid, string> Names, string Search, Filter Filter, Guid? Scope);
 
     private Catalog catalog = new([], null, new([]), [], [], "", Filter.Active, null);
     private Surface surface;
     private bool ready;
-    private bool? showTree;
+    private bool? showTree, stacked;
+    private bool Stacked => stacked ?? CompactComparison;
     private bool TreeVisible => showTree ?? (surface != Surface.Compare &&
         (InMap ? !mapInspector : draft is null));
     private Guid? SiteId => catalog.Site?.Id;
     private Guid? SelectedSpaceId { get; set; }
-    private IReadOnlyList<BurialSpaceDetails> Spaces => catalog.Spaces;
+    private IReadOnlyList<BurialSpaceListRow> Spaces => catalog.Spaces;
     private BurialSpaceDetails? space;
     private PublishedMapTargets? targets;
     private BurialForm? draft;
@@ -39,45 +40,38 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     protected override bool Dirty => InMap ? MapDirty :
         draft is not null && (pending || draft != baseline || draft.Correction || draft.Consequential);
     protected override bool CanSave => InMap ? CanSaveMap :
-        draft is not null && Allowed(draft.Access) && draft.CanSubmit(baseline, reason);
+        draft is not null && Allowed(draft.Access) && draft.CanSubmit(baseline, reason) &&
+        (draft is not Relinquish release || !ReturnBlocked(release));
 
     protected override async Task LoadAsync(CancellationToken ct)
     {
-        var selected = Runtime.TakeTarget(Area.Burial) is { } id ? await GetSpaceAsync(id, ct) : null;
-        catalog = await ReadCatalogAsync(selected?.Input.BurialSiteId, "", Filter.Active, null, ct);
+        var (target, initial) = Runtime.TakeBurialTarget();
+        var selected = target is { } id ? await GetSpaceAsync(id, ct) : null;
+        catalog = initial is null ? await ReadCatalogAsync(selected?.Input.BurialSiteId, "", Filter.Active, null, ct)
+            : CreateCatalog(initial, null, "", Filter.Active, null);
         ready = true;
         if (selected is not null) await OpenSpaceAsync(selected, ct);
     }
 
     private async Task<Catalog> ReadCatalogAsync(Guid? siteId, string search, Filter filter, Guid? scope, CancellationToken ct)
     {
-        var sites = await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetBurialSites(), token), ct);
-        var site = siteId.HasValue ? sites.SingleOrDefault(s => s.Id == siteId) : sites.FirstOrDefault();
-        if (site is null)
-        {
-            if (siteId.HasValue) throw Missing();
-            return new(sites, null, new([]), [], [], "", Filter.Active, null);
-        }
-        var locations = await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetLocations(site.Id), token), ct);
-        return await ReadRowsAsync(new(sites, site, new(locations), [], [], search, filter, scope), ct);
+        var query = new GetBurialCatalog(siteId, search, filter == Filter.Trash);
+        var rows = await Send(query.Deleted ? Permission.DeleteOrRestore : Permission.Read, (bus, token) => bus.SendAsync(query, token), ct);
+        return CreateCatalog(rows, siteId, search, filter, scope);
+    }
+
+    private static Catalog CreateCatalog(BurialCatalog rows, Guid? siteId, string search, Filter filter, Guid? scope)
+    {
+        var site = siteId.HasValue ? rows.Sites.SingleOrDefault(s => s.Id == siteId) ?? throw Missing() : rows.Sites.FirstOrDefault();
+        return new(rows.Sites, site, new(rows.Locations), rows.Spaces, [], search, filter, scope);
     }
 
     private async Task<Catalog> ReadRowsAsync(Catalog next, CancellationToken ct)
     {
-        var spaces = new List<BurialSpaceDetails>();
         var deleted = next.Filter == Filter.Trash;
-        for (var skip = 0; ; skip += 100)
-        {
-            var query = new GetBurialSpaces(next.Site?.Id, Search: next.Search, Deleted: deleted, Skip: skip);
-            var page = await Send(deleted ? Permission.DeleteOrRestore : Permission.Read,
-                (bus, token) => bus.SendAsync(query, token), ct);
-            spaces.AddRange(page);
-            if (page.Count < 100) break;
-        }
-        var names = new Dictionary<Guid, string>(next.Names);
-        foreach (var right in spaces.SelectMany(s => s.Rights).Where(r => r.Status == CurrentRecordStatus.Current))
-            await ResolveRightAsync(right.Input, names, ct);
-        return next with { Spaces = spaces, Names = names };
+        var query = new GetBurialSpaceList(next.Site?.Id, Search: next.Search, Deleted: deleted);
+        var spaces = await Send(deleted ? Permission.DeleteOrRestore : Permission.Read, (bus, token) => bus.SendAsync(query, token), ct);
+        return next with { Spaces = spaces };
     }
 
     private async Task ResolveRightAsync(BurialRightInput input, Dictionary<Guid, string> names, CancellationToken ct)
@@ -91,8 +85,8 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
                     ?.Input.NameRaw ?? "削除済み人物";
     }
 
-    private async Task<BurialSpaceDetails> GetSpaceAsync(Guid id, CancellationToken ct) =>
-        await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetBurialSpace(id), token), ct) ?? throw Missing();
+    private async Task<BurialSpaceDetails> GetSpaceAsync(Guid id, CancellationToken ct, bool deleted = false) =>
+        await Send(deleted ? Permission.DeleteOrRestore : Permission.Read, (bus, token) => bus.SendAsync(new GetBurialSpace(id, deleted), token), ct) ?? throw Missing();
 
     private static UseCaseException Missing() => new("BURIAL_NOT_FOUND", "対象の施設・区画が見つかりません。");
 
@@ -114,7 +108,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
         BeginForm(new Space(row.Id, row.Revision, row.Input));
     }
 
-    private void SelectSpace(BurialSpaceDetails row)
+    private void SelectSpace(BurialSpaceListRow row)
     {
         if (InMap)
         {
@@ -126,7 +120,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
                 catch { SelectedSpaceId = previous; throw; }
             });
         }
-        else Navigate(async ct => await OpenSpaceAsync(row.IsDeleted ? row : await GetSpaceAsync(row.Id, ct), ct));
+        else Navigate(async ct => await OpenSpaceAsync(await GetSpaceAsync(row.Id, ct, row.IsDeleted), ct));
     }
 
     private void ChangeSite(BurialSiteDetails site) => Navigate(async ct =>
@@ -160,6 +154,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     {
         var next = (Surface)index;
         if (next == surface) return;
+        if (next == Surface.Compare && CompactComparison) showTree = null;
         if (InMap && next != Surface.Table)
         {
             surface = next;
@@ -197,6 +192,8 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     private void BeginForm(BurialForm? form)
     {
         draft = baseline = form;
+        historySelection = null;
+        intermentHistory = [];
         reason = "";
         pending = false;
         addHolder = addContact = null;
@@ -214,7 +211,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     {
         if (pending || draft is not T latest || latest.Id != shown.Id || latest.Revision != shown.Revision || !Allowed(latest.Access)) return;
         draft = change(latest);
-        Changed();
+        DetailChanged();
     }
 
     protected override void Escape()
@@ -239,6 +236,11 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
         var empty = catalog.Site is null;
         var toolbar = Toolbar(
             empty ? null : Switcher("BurialSurface", ["台帳", "区画図", "分割照合"], (int)surface, SwitchSurface),
+            !empty && surface == Surface.Compare ? Btn("ComparisonLayout", Stacked ? "左右に分割" : "上下に分割", () =>
+            {
+                stacked = !Stacked;
+                Changed();
+            }) : null,
             empty ? null : Choice("BurialSite", "施設", catalog.Sites, catalog.Site!, s => s.Input.NameRaw, ChangeSite)
                 .Header("").Width(148).ToolTip("施設"),
             empty ? null : Btn("BurialTreeToggle", TreeVisible ? "階層を隠す" : "階層を表示", () => { showTree = !TreeVisible; Changed(); })
@@ -246,15 +248,17 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
             empty ? null : Search("BurialSearch", catalog.Search, s => ApplyFilter(s, catalog.Filter), "区画・氏名・世帯・法名"),
             empty ? null : Switcher("BurialFilter", CanCorrect && !InMap ? ["すべて", "未確認", "ごみ箱"] : ["すべて", "未確認"],
                 (int)catalog.Filter, i => ApplyFilter(catalog.Search, (Filter)i)),
+            !InMap && !empty && CanEdit && catalog.Filter != Filter.Trash ? Btn("BurialNewSeries", "連番区画を追加", NewSeries) : null,
             !InMap && !empty && CanEdit && catalog.Filter != Filter.Trash ? Btn("BurialNewSpace", "区画を追加", NewSpace, true, true) : null);
         var table = empty ? Empty("施設がありません。", CanEdit ? SiteButton() : null) : SpaceTable();
         if (InMap && !empty) return WithToolbar(toolbar, MapWin2DWorkspace(surface == Surface.Compare ? table : null))
             .WithKey(surface.ToString());
-        return WithToolbar(toolbar, Split(WithTree(table), draft is null ? null : FormTitle(draft), draft is null ? null : Editor(draft),
-            Escape, pending ? "保存結果を再確認" : draft?.Action ?? "保存", draft?.Revision > 0 ? reason : null,
-            draft?.Revision > 0 ? s => { if (!pending) { reason = s; Changed(); } } : null,
-            header: FormHeader()));
+        return WithToolbar(toolbar, Split(WithTree(table), draft is null ? null : Editor));
     }
+
+    private Element Editor() => Detail(FormTitle(draft!), Editor(draft!), Escape, pending ? "保存結果を再確認" : draft!.Action,
+        draft!.Revision > 0 ? reason : null, draft.Revision > 0 ? s => { if (!pending) { reason = s; DetailChanged(); } } : null,
+        header: FormHeader());
 
     private Element WithTree(Element main)
     {

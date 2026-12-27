@@ -1,10 +1,31 @@
-# v0.1 受入ケースの追跡
+# Danka.NET 受入ケースの追跡
 
-正本は concept/v0.1/DankaNET_v0.1_Test_Spec.md。全84ケース。各ケースは資料の全期待結果を満たした時だけ完了にする。部分的な単体成功は総合成功にしない。実見本・別PC・利用者確認は自動fixtureと別に記録する。
+旧版の正本は `concept/v0.1/DankaNET_v0.1_Test_Spec.md` の84ケースです。各ケースは資料の全期待結果を満たした時だけ完了にする。部分的な単体成功は総合成功にしない。実見本・別PC・利用者確認は自動fixtureと別に記録する。
 
 現行の画面、検証コマンド、開発側の確認範囲は [Reactor 統合仕様](REACTOR-INTEGRATION.md) を参照してください。下記の日付付き試験は各時点の記録です。
 
-主要画面の利用者による通し操作には[V0.1-OPERATION-CHECK.md](V0.1-OPERATION-CHECK.md)を使う。手順書の結果欄は未記入で、利用者受入済みとは扱わない。
+主要画面の利用者による通し操作には[V0.3-OPERATION-CHECK.md](V0.3-OPERATION-CHECK.md)を使う。手順書の結果欄は未記入で、利用者受入済みとは扱わない。
+
+## v0.2〜v0.3 で追加・変更した検査
+
+[2026年12月27日の検証記録](verification/2026-12-27.md)に、旧版からの移行、実機での通し操作、帳票、状態モデルと更新時の確認結果をまとめました。
+
+下表は変更した振る舞いと検査の対応です。自動試験は実機・見本の確認を兼ねません。自動試験の追加分のうち、`Acceptance` 属性があるものは識別子を併記しました。
+
+| 項目 | 自動検査と確認点 | 実機・担当者が確認すること |
+|---|---|---|
+| 保存形式と復旧 | `WorkspaceUpgradeTests`、`WorkspaceRestoreTests`、`PortableTableCodecTests` で旧形式からの更新、破損時の中止、原記載、地図の版と旧世代の扱いを確認 | 更新前の控えを別の場所へ復旧し、双方の件数と記載を確認 |
+| 並行読取・性能 | [WorkspaceLifetime](../tests/properties/WorkspaceLifetime.spock)、`WorkspaceExecutorTests`、`LocalWorkspaceManagerTests`、[暗号化台帳の交互比較](PERFORMANCE.md) | 長文の確定、500行のスクロールと1,000図形の操作 |
+| 名簿と日付 | `HouseholdServiceTests`、`DateInputTests`、`PostalDirectoryTests`、`ImeReadingTests`、`LivingNameTests` で一括登録、異体字、住所と旧暦の精度、生前法名を確認 | `Ctrl+K`、読み、授与簿、実際の字形と照合 |
+| T-AUTH-09 | `AdminSecurityServiceTests` で本人のパスワード変更、セッションの維持と古い権限の失効を確認 | 入力担当・閲覧者がそれぞれ変更し、新しいパスワードで再ログイン |
+| T-AUTH-10 | 同テストで失敗回数、ロックアウトと管理者の解除を確認。自動ロック予告の境界と監査の期間・操作者も検査 | 端末の時刻、ロック予告、解除した利用者、変更前後と回復コードの照合 |
+| 取込と持出し | `CsvImportTests`、`MemorialAddressTests` で全行検査、再送、ロールバック、取消と差し込み対象を確認 | 移行元の列・文字コード・外字、絞り込み結果、保存先、出力監査 |
+| 使用権・納骨 | [BurialLifecycle](../tests/properties/BurialLifecycle.spock)、`BurialServiceTests`、`DeathRegistrationTests` で承継・返還、分骨・移動と誤記訂正を区別 | 逝去、納骨、代表者変更、移動前後の記録を相互に確認 |
+| 区画図 | `MapServiceTests`、`MapGeometryTests`、`VisitorGuideServiceTests` で回転・多角形、施設、公開条件を確認 | PDF 下絵、300区画の登録、格子配置、範囲選択、一括照合、全体図と拡大図 |
+| T-MEM-10 | `DayScheduleTests` と `ReportPdfServiceTests` で当日・翌日起算、初盆、規則と故人の変更、1ページの忌日表を確認 | 寺院が確認した起算日と月日、遺族控えの印字 |
+| 帳票と配布 | `ReportPdfServiceTests` と `GuidePdfRendererTests` などで用紙、文字、対象、失効時の出力中止を検査 | 寺院の紙見本、宛名と敬称、印刷、内部用資料の扱い、旧版からの更新と版数 |
+
+## v0.1 の受入記録
 
 2026-09-19のユーザー変更: 別PCの実機試験は不要。元環境のDPAPIに依存しない隔離環境へのexport/importと、件数・原文・関連・全地図版・素材・監査の一致を確認する。T-P0-04/T-SAFE/T-UATの別PC条件はこの試験へ置き換える。寺院見本担当は未定。PDFはMIT/Apache 2.0/自作に限定する。
 

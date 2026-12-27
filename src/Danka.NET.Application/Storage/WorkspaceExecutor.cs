@@ -9,23 +9,22 @@ namespace Danka.NET.Application.Storage;
 /// <summary>Application-only write boundary. Request DTOs must not contain credentials or keys.</summary>
 internal sealed class WorkspaceExecutor(IWorkspaceTransactionFactory factory, AuthenticationSession session, TimeProvider clock)
 {
-    internal async ValueTask<TResult> ReadAsync<TResult>(Permission permission, Func<IWorkspaceTransaction, CancellationToken, ValueTask<TResult>> read, CancellationToken cancellationToken)
+    internal async ValueTask<TResult> ReadAsync<TResult>(Permission permission, Func<IReadOnlyWorkspaceTransaction, CancellationToken, ValueTask<TResult>> read, CancellationToken cancellationToken)
     {
         var lease = session.Capture(permission);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lease.CancellationToken);
         var token = linked.Token;
-        // ponytail: short bounded reads use the same writer reservation. Split read transactions if report concurrency requires it.
-        await using var transaction = await factory.BeginAsync(token).ConfigureAwait(false);
-        var actor = await transaction.ReadUserAccessAsync(lease.User.UserId, token).ConfigureAwait(false);
-        session.Commit(lease, permission, actor, static () => true);
+        await using var transaction = await factory.BeginReadAsync(lease.User.UserId, token).ConfigureAwait(false);
+        session.Commit(lease, permission, transaction.Actor, static () => true);
         var result = await read(transaction, token).ConfigureAwait(false);
+        var actor = await transaction.FinishAsync(token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         return session.Commit(lease, permission, actor, () => result);
     }
 
     internal async ValueTask<TResult> ExecuteAsync<TRequest, TResult>(Guid operationId, string operationKind, Permission permission,
         TRequest request, Func<WorkspaceOperation, TRequest, CancellationToken, ValueTask<TResult>> execute, CancellationToken cancellationToken,
-        Action<TResult>? afterCommit = null)
+        Action<TResult>? afterCommit = null, Func<CancellationToken, ValueTask>? prepare = null)
         where TRequest : notnull where TResult : notnull
     {
         var lease = session.Capture(permission);
@@ -46,6 +45,12 @@ internal sealed class WorkspaceExecutor(IWorkspaceTransactionFactory factory, Au
         }
         finally { CryptographicOperations.ZeroMemory(bytes); }
 
+        if (prepare is not null)
+        {
+            var recorded = await ReadAsync(permission, (read, ct) => read.FindReceiptAsync(operationId, ct), token).ConfigureAwait(false);
+            if (recorded is null) await prepare(token).ConfigureAwait(false);
+            session.EnsureCurrent(lease);
+        }
         await using var transaction = await factory.BeginAsync(token).ConfigureAwait(false);
         var actor = await transaction.ReadUserAccessAsync(lease.User.UserId, token).ConfigureAwait(false);
         session.Commit(lease, permission, actor, static () => true);

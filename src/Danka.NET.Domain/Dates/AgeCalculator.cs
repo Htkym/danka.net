@@ -12,10 +12,14 @@ public static class AgeCalculator
         var deathDate = death.GetDateOrNull();
         if (birthDate is null) return new(null, "BirthDateIncompleteOrInvalid");
         if (deathDate is null) return new(null, "DeathDateIncompleteOrInvalid");
-        if (birthDate > deathDate) return new(null, "DeathBeforeBirth");
+        return Between(birthDate.Value, deathDate.Value);
+    }
 
-        var years = deathDate.Value.Year - birthDate.Value.Year;
-        if (deathDate.Value < birthDate.Value.AddYears(years)) years--;
+    public static AgeResult Between(DateOnly birth, DateOnly end)
+    {
+        if (birth > end) return new(null, "DeathBeforeBirth");
+        var years = end.Year - birth.Year;
+        if (end < birth.AddYears(years)) years--;
         return new(years, null);
     }
 }

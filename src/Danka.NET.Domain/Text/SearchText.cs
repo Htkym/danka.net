@@ -5,9 +5,26 @@ namespace Danka.NET.Domain.Text;
 
 public static class SearchText
 {
-    public const int Version = 1;
+    public const int Version = 2;
 
     public static string Normalize(string? value)
+    {
+        var text = Identity(value);
+        var key = new StringBuilder(text.Length);
+        foreach (var c in text)
+        {
+            if (char.IsWhiteSpace(c) || c is '-' or '‐' or '‑' or '−' or '–' or '—' or '(' or ')') continue;
+            key.Append(c switch
+            {
+                '齋' => '斎', '髙' => '高', '邊' or '邉' => '辺', '澤' => '沢',
+                '﨑' => '崎', '濵' or '濱' => '浜', '廣' => '広', '櫻' => '桜',
+                _ => c
+            });
+        }
+        return key.ToString();
+    }
+
+    public static string Identity(string? value)
     {
         if (value is null) return string.Empty;
         if (!HasValidUtf16(value))

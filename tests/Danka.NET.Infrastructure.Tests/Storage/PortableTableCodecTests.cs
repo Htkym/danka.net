@@ -42,13 +42,14 @@ public sealed class PortableTableCodecTests : IDisposable
         }
 
         var inventory = await PortableTableCodec.InspectAsync(source);
-        Assert.Equal(30, inventory.Length);
+        Assert.Equal(33, inventory.Length);
+        Assert.Equal(30, PortableTableCodec.TablesFor(2).Count);
         Assert.Equal(PortableTableCodec.Tables, inventory.Select(value => value.Table));
         Assert.All(inventory, value => Assert.Equal("data/" + value.Table.ToLowerInvariant() + ".jsonl", value.LogicalPath));
         Assert.DoesNotContain(inventory.Single(value => value.Table == "AppUser").Columns, value => value.Name == "CredentialHash");
 
         var sources = PortableTableCodec.CreateSources(source);
-        Assert.Equal(34, sources.Count);
+        Assert.Equal(37, sources.Count);
         Assert.Contains(sources, value => value.Name == "schema/portable-v1.json");
         var personJson = await WriteAsync(sources, "data/person.jsonl");
         var userJson = await WriteAsync(sources, "data/appuser.jsonl");
@@ -204,7 +205,7 @@ public sealed class PortableTableCodecTests : IDisposable
         var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
         using var db = Context(connection);
-        await db.Database.EnsureCreatedAsync();
+        db.CreateSchema();
         return connection;
     }
 

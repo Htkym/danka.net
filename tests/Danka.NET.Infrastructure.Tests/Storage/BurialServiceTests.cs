@@ -1,6 +1,7 @@
 using Danka.NET.Application.Burial;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Ledger;
+using Danka.NET.Application.Settings;
 using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Records;
 using Danka.NET.Domain.Text;
@@ -41,6 +42,70 @@ public sealed class BurialServiceTests : IDisposable
         foreach (var name in new[] { "a-01", "架空世帯甲", "架空保持者", "旧字体別名", "架空過去帳名", "架空法名", "架空関係者" })
             Assert.Equal(space, Assert.Single(await service.SearchAsync(search: name)).Id);
         Assert.Empty(await service.SearchAsync(search: "取消済み保持者"));
+        Assert.Equal("架空世帯甲 ・ 架空保持者", Assert.Single(await service.ListAsync(search: "旧 字体別名")).CurrentHolders);
+        Assert.Equal("A-01", Assert.Single(await service.ListAsync(search: "０１")).Input.CodeRaw);
+        Assert.Empty(await service.ListAsync(search: "取消済み保持者"));
+        Assert.Empty(await service.ListAsync(search: "甲\" OR 乙"));
+        var homes = new Danka.NET.Application.Ledger.HouseholdService(fixture.Transactions, fixture.Session);
+        Assert.Equal(household.Id, Assert.Single(await homes.ListAsync("架空 世帯")).Id);
+        var people = new Danka.NET.Application.Ledger.PersonService(fixture.Transactions, fixture.Session);
+        Assert.Equal("旧字体別名", Assert.Single(await people.ListAsync("旧字体")).Aliases);
+        var register = new Danka.NET.Application.Ledger.DeceasedService(fixture.Transactions, fixture.Session);
+        Assert.Equal(deceased.Id, Assert.Single(await register.ListAsync("架空法名")).Id);
+
+        using (var db = fixture.Database.OpenContext())
+        {
+            SoftDeletableEntity[] rows = [db.Set<Household>().Single(row => row.Id == household.Id),
+                db.Set<Person>().Single(row => row.Id == holder.Id), db.Set<DeceasedRecord>().Single(row => row.Id == deceased.Id)];
+            foreach (var row in rows)
+            {
+                row.IsDeleted = true;
+                row.DeletedAtUtc = fixture.Clock.GetUtcNow();
+                row.DeletedByUserId = fixture.AdministratorId;
+                row.DeleteReason = "非表示の確認";
+            }
+            await db.SaveChangesAsync();
+        }
+        foreach (var name in new[] { "架空世帯甲", "旧字体別名", "架空過去帳名", "架空法名", "架空関係者" })
+            Assert.Empty(await service.ListAsync(search: name));
+        Assert.Equal("削除済み世帯 ・ 削除済み人物", Assert.Single(await service.ListAsync(search: "a-01")).CurrentHolders);
+    }
+
+    [Fact]
+    public async Task CatalogKeepsAllSiteChoicesAndOnlyTheSelectedTreeAndMatchingPlots()
+    {
+        await fixture.SignInAsync();
+        var service = Service;
+        Assert.Empty((await service.CatalogAsync()).Sites);
+        var east = Guid.NewGuid();
+        var west = Guid.NewGuid();
+        await service.SaveSiteAsync(new(Guid.NewGuid(), west, 0, new("B棟", BurialSiteKind.Columbarium)));
+        await service.SaveSiteAsync(new(Guid.NewGuid(), east, 0, new("A棟", BurialSiteKind.Columbarium, "正面")));
+        var root = Assert.Single(await service.LocationsAsync(west));
+        var floor = Guid.NewGuid();
+        await service.SaveLocationAsync(new(Guid.NewGuid(), floor, 0, new(west, root.Id, LocationKind.Floor, "二階", "２", 12)));
+        var slot = new BurialSpaceInput(west, floor, "東-０１", BurialSpaceKind.ColumbariumSlot, NoteRaw: "二列目");
+        var id = Guid.NewGuid();
+        await service.SaveSpaceAsync(new(Guid.NewGuid(), id, 0, slot));
+        var initial = await service.CatalogAsync();
+        var settings = new DirectorySettingsService(fixture.Transactions, fixture.Session, fixture.Clock);
+        Assert.Equal((await settings.GetAsync()).ContentChangeSequence, initial.ContentChangeSequence);
+        Assert.Equal([east, west], initial.Sites.Select(row => row.Id));
+        Assert.Equal("正面", initial.Sites[0].Input.NoteRaw);
+        Assert.Equal(root.Id, initial.Sites[1].RootNodeId);
+        Assert.Equal(east, Assert.Single(initial.Locations).BurialSiteId);
+        Assert.Empty(initial.Spaces);
+        var selected = await service.CatalogAsync(west, "東 01");
+        Assert.Equal(await service.SitesAsync(), selected.Sites);
+        Assert.Equal(await service.LocationsAsync(west), selected.Locations);
+        Assert.Equal(slot, Assert.Single(selected.Spaces).Input);
+        await service.SetDeletedAsync(new(Guid.NewGuid(), id, 1, true, "重複"));
+        var afterDeletion = await service.CatalogAsync(west);
+        Assert.Empty(afterDeletion.Spaces);
+        Assert.True(afterDeletion.ContentChangeSequence > selected.ContentChangeSequence);
+        Assert.True(Assert.Single((await service.CatalogAsync(west, "０１", deleted: true)).Spaces).IsDeleted);
+        await fixture.SignInAsync("viewer");
+        await Assert.ThrowsAsync<UseCaseException>(() => service.CatalogAsync(west, deleted: true).AsTask());
     }
 
     [Fact, Trait("Acceptance", "T-BUR-01"), Trait("Acceptance", "T-BUR-02")]
@@ -136,6 +201,94 @@ public sealed class BurialServiceTests : IDisposable
         Assert.Equal(2, updated.Rights.Count);
         Assert.All(updated.Rights, item => Assert.Equal(right.Input.KnownSince, item.Input.KnownSince));
         Assert.Equal("訂正後", updated.Rights.Single(item => item.Status == CurrentRecordStatus.Current).Input.ContactNoteRaw);
+    }
+
+    [Fact, Trait("Acceptance", "H02"), Trait("Acceptance", "H03")]
+    public async Task SuccessionSplitReburialAndReturnKeepOperationalHistoryAndRequireValidCurrentRecords()
+    {
+        await fixture.SignInAsync();
+        var service = Service;
+        var site = Guid.NewGuid();
+        await service.SaveSiteAsync(new(Guid.NewGuid(), site, 0, new("架空墓地", BurialSiteKind.Cemetery)));
+        var root = Assert.Single(await service.LocationsAsync(site)).Id;
+        var source = Guid.NewGuid();
+        var split = Guid.NewGuid();
+        var collective = Guid.NewGuid();
+        await service.SaveSpaceAsync(new(Guid.NewGuid(), source, 0, new(site, root, "甲", BurialSpaceKind.GravePlot, UsageStatus.InUse)));
+        await service.SaveSpaceAsync(new(Guid.NewGuid(), split, 0, new(site, root, "乙", BurialSpaceKind.ColumbariumSlot, UsageStatus.Vacant)));
+        await service.SaveSpaceAsync(new(Guid.NewGuid(), collective, 0, new(site, root, "丙", BurialSpaceKind.CollectiveSpace, UsageStatus.InUse)));
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var deceased = Guid.NewGuid();
+        var people = new PersonService(fixture.Transactions, fixture.Session);
+        await people.SaveAsync(new(Guid.NewGuid(), first, 0, new("先代")));
+        await people.SaveAsync(new(Guid.NewGuid(), second, 0, new("承継者")));
+        var date = new HistoricalDate
+        {
+            RawText = "令和七年", GregorianYear = 2025, SourceCalendar = CalendarKind.JapaneseEra,
+            GregorianBasis = GregorianBasis.HumanConfirmedConversion, BasisNoteRaw = "原記載", Precision = DatePrecision.Year,
+            VerificationStatus = VerificationStatus.Confirmed
+        };
+        await new DeceasedService(fixture.Transactions, fixture.Session).SaveAsync(new(Guid.NewGuid(), deceased, 0, new(first, "先代", date)));
+        var previous = await service.RecordRightAsync(new(Guid.NewGuid(), Guid.NewGuid(), new(source, HolderPersonId: first, KnownSince: date)));
+        var original = await service.RecordIntermentAsync(new(Guid.NewGuid(), Guid.NewGuid(), new(deceased, source, date)));
+        var since = date with { GregorianYear = 2026, RawText = "令和八年" };
+        var succeed = new SucceedBurialRight(Guid.NewGuid(), Guid.NewGuid(), previous.Id, 1, new(source, HolderPersonId: second, KnownSince: since), "世代交代");
+        await fixture.SignInAsync("viewer");
+        Assert.Equal("ACCESS_DENIED", (await Assert.ThrowsAsync<UseCaseException>(() => service.SucceedRightAsync(succeed).AsTask())).Code);
+        await fixture.SignInAsync("editor");
+        Assert.Equal("DATE_ORDER", (await Assert.ThrowsAsync<UseCaseException>(() => service.SucceedRightAsync(succeed with
+        {
+            Successor = succeed.Successor with { KnownSince = since with { GregorianYear = 2024 } }
+        }).AsTask())).Code);
+        var successor = await service.SucceedRightAsync(succeed);
+        Assert.Equal(successor, await service.SucceedRightAsync(succeed));
+        Assert.Equal("CONFLICT", (await Assert.ThrowsAsync<UseCaseException>(() => service.SucceedRightAsync(succeed with
+        {
+            OperationId = Guid.NewGuid(), RecordId = Guid.NewGuid()
+        }).AsTask())).Code);
+        var rights = (await service.GetAsync(source))!.Rights;
+        var historical = Assert.Single(rights, r => r.Status == CurrentRecordStatus.Historical);
+        var active = Assert.Single(rights, r => r.Status == CurrentRecordStatus.Current);
+        Assert.Equal(previous.Id, active.PredecessorId);
+        Assert.Equal(EntryKind.Succession, active.EntryKind);
+        Assert.Equal(first, historical.Input.HolderPersonId);
+        Assert.Equal(second, active.Input.HolderPersonId);
+        Assert.Equal(historical.EndedOn, active.Input.KnownSince);
+        Assert.Equal(fixture.EditorId, historical.EndedOn?.VerifiedByUserId);
+        Assert.Equal(fixture.AdministratorId, historical.Input.KnownSince?.VerifiedByUserId);
+        var relinquish = new RelinquishBurialRight(Guid.NewGuid(), Guid.NewGuid(), successor.Id, 1, 1, since, UsageStatus.UnderMaintenance, "墓じまい");
+        Assert.Equal("SPACE_OCCUPIED", (await Assert.ThrowsAsync<UseCaseException>(() => service.RelinquishRightAsync(relinquish).AsTask())).Code);
+        var placement = new TransferInterment(Guid.NewGuid(), Guid.NewGuid(), original.Id, 1, EntryKind.Split, new(split, 1, since), "分骨");
+        var fragment = await service.TransferIntermentAsync(placement);
+        Assert.Equal(fragment, await service.TransferIntermentAsync(placement));
+        Assert.Equal(UsageStatus.InUse, (await service.GetAsync(split))!.Input.UsageStatus);
+        var move = new TransferInterment(Guid.NewGuid(), Guid.NewGuid(), original.Id, 1, EntryKind.Reburial, new(collective, 1, since), "改葬");
+        Assert.Equal("INTERMENT_ALREADY_EXISTS", (await Assert.ThrowsAsync<UseCaseException>(() =>
+            service.TransferIntermentAsync(move with { Destination = new(split, 2, since) }).AsTask())).Code);
+        Assert.Equal(2, (await service.HistoryAsync(deceased)).Count(item => item.Status == CurrentRecordStatus.Current));
+        var merged = await service.TransferIntermentAsync(move);
+        var history = await service.HistoryAsync(deceased);
+        Assert.Equal(3, history.Count);
+        Assert.Equal(CurrentRecordStatus.Historical, history.Single(item => item.Id == original.Id).Status);
+        Assert.Equal(IntermentKind.Collective, history.Single(item => item.Id == merged.Id).IntermentKind);
+        Assert.Equal(IntermentKind.Split, history.Single(item => item.Id == fragment.Id).IntermentKind);
+        Assert.All(history.Where(item => item.Status == CurrentRecordStatus.Current), item => Assert.Equal(original.Id, item.PredecessorId));
+        await service.RelinquishRightAsync(relinquish);
+        var closed = (await service.GetAsync(source))!;
+        Assert.Equal(UsageStatus.UnderMaintenance, closed.Input.UsageStatus);
+        Assert.All(closed.Rights, entry => Assert.Equal(CurrentRecordStatus.Historical, entry.Status));
+        Assert.Equal(successor.Id, closed.Rights.Single(entry => entry.EntryKind == EntryKind.Relinquished).PredecessorId);
+        Assert.Equal("SPACE_MAINTENANCE", (await Assert.ThrowsAsync<UseCaseException>(() =>
+            service.RecordRightAsync(new(Guid.NewGuid(), Guid.NewGuid(), new(source, HolderPersonId: first))).AsTask())).Code);
+        await fixture.SignInAsync();
+        await service.RecordIntermentAsync(new(Guid.NewGuid(), Guid.NewGuid(), new(deceased, split, since, "訂正済"), fragment.Id, 1, "記載誤り"));
+        var corrected = Assert.Single(await service.HistoryAsync(deceased), item => item.EntryKind == EntryKind.Correction);
+        Assert.Equal(fragment.Id, corrected.CorrectsRecordId);
+        Assert.Null(corrected.PredecessorId);
+        Assert.Equal(IntermentKind.Split, corrected.IntermentKind);
+        Assert.Equal("CONFLICT", (await Assert.ThrowsAsync<UseCaseException>(() =>
+            service.VoidIntermentAsync(new(Guid.NewGuid(), original.Id, 2, "過去履歴は変更不可")).AsTask())).Code);
     }
 
     public void Dispose() => fixture.Dispose();

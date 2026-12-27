@@ -34,6 +34,7 @@ public sealed class GuidePdfRendererTests
     public void RendersOneLandscapeA4PageWithOnlyFixedTextAndSafeMetadata()
     {
         var bytes = new GuidePdfRenderer().Render(CreateGuide());
+        Assert.InRange(bytes.Length, 1, 150_000);
         File.WriteAllBytes(Path.Combine(CreateArtifactDirectory(), "visitor-guide.pdf"), bytes);
 
         using var document = PdfDocument.Open(bytes);
@@ -77,6 +78,18 @@ public sealed class GuidePdfRendererTests
         Assert.DoesNotContain(Encoding.UTF8.GetBytes(PrivatePngText), decodedPng);
         Assert.DoesNotContain(Encoding.UTF8.GetBytes(PrivatePngText), bytes);
         Assert.DoesNotContain(PrivatePngText, page.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RejectsCorruptPngChunksAndExtraRows()
+    {
+        var corrupt = CreatePngWithText(PrivatePngText);
+        corrupt[^13] ^= 1;
+        foreach (var png in new[] { corrupt, CreatePngWithText(PrivatePngText, extraRow: true) })
+        {
+            var guide = CreateGuide() with { Background = new VisitorGuideBackground(png, 1, new MapPoint(0, 0)) };
+            Assert.Throws<InvalidDataException>(() => new GuidePdfRenderer().Render(guide));
+        }
     }
 
     [Fact]
@@ -157,7 +170,7 @@ public sealed class GuidePdfRendererTests
             Entrance: new MapPoint(2, 70), ArrowStart: new MapPoint(5, 65), ArrowEnd: new MapPoint(35, 45));
     }
 
-    internal static byte[] CreatePngWithText(string text)
+    internal static byte[] CreatePngWithText(string text, bool extraRow = false, byte red = 0x20)
     {
         using var output = new MemoryStream();
         output.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
@@ -165,7 +178,11 @@ public sealed class GuidePdfRendererTests
         AppendChunk(output, "tEXt"u8, Encoding.Latin1.GetBytes("Comment\0" + text));
         using (var compressed = new MemoryStream())
         {
-            using (var stream = new ZLibStream(compressed, CompressionLevel.SmallestSize, leaveOpen: true)) stream.Write([0, 0x20, 0x80, 0xC0]);
+            using (var stream = new ZLibStream(compressed, CompressionLevel.SmallestSize, leaveOpen: true))
+            {
+                stream.Write([0, red, 0x80, 0xC0]);
+                if (extraRow) stream.Write([0, 0x20, 0x80, 0xC0]);
+            }
             AppendChunk(output, "IDAT"u8, compressed.ToArray());
         }
         AppendChunk(output, "IEND"u8, []);
@@ -208,7 +225,7 @@ public sealed class GuidePdfRendererTests
     private static object ReadProperty(object value, string name) =>
         value.GetType().GetProperty(name)?.GetValue(value) ?? throw new InvalidOperationException("PDF structure was incomplete.");
 
-    private static string CreateArtifactDirectory()
+    internal static string CreateArtifactDirectory()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(root.FullName, "danka.net.slnx")))

@@ -11,6 +11,27 @@ namespace Danka.NET.Infrastructure.Tests.Storage;
 
 public sealed class WorkspaceMaintenanceTests
 {
+    [Fact]
+    public async Task RecoveryCheckIsReadOnlyAndDeepInspectionReadsTheBackupPayload()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ConfigureAsync();
+        var sequence = await fixture.SequenceAsync();
+        Assert.False(await fixture.Service.VerifyRecoveryCodeAsync("invalid"));
+        Assert.False(await fixture.Service.VerifyRecoveryCodeAsync(new string('0', 64)));
+        Assert.True(await fixture.Service.VerifyRecoveryCodeAsync(fixture.Code));
+        Assert.Equal(sequence, await fixture.SequenceAsync());
+        Assert.Equal(AutomaticBackupState.Succeeded, (await fixture.Service.RunDueBackupAsync(MaintenanceTrigger.Startup)).State);
+        var backup = Assert.Single((await fixture.Service.GetOverviewAsync()).Runs);
+        Assert.NotNull(backup.VerificationJson);
+        Assert.Equal(1, await fixture.Service.VerifyIntegrityAsync());
+        var data = await File.ReadAllBytesAsync(backup.OutputReference!);
+        data[data.Length / 2] ^= 1;
+        await File.WriteAllBytesAsync(backup.OutputReference!, data);
+        await Assert.ThrowsAnyAsync<Exception>(() => fixture.Service.VerifyIntegrityAsync().AsTask());
+        Assert.True(File.Exists(backup.OutputReference));
+    }
+
     [Fact, Trait("Acceptance", "T-AUTH-04")]
     public async Task ShorterSavedAutoLockExpiresCurrentSessionAndAppliesAfterRelogin()
     {
@@ -46,7 +67,7 @@ public sealed class WorkspaceMaintenanceTests
     {
         await using var fixture = await Fixture.CreateAsync();
         var initial = (await fixture.Service.GetOverviewAsync()).Configuration;
-        var service = new WorkspaceProtectionService(new FailSecondTransaction(fixture.Manager), fixture.Session,
+        var service = new WorkspaceProtectionService(new FailReadback(fixture.Manager), fixture.Session,
             fixture.Writer, fixture.Manager, fixture.Clock);
         await Assert.ThrowsAsync<IOException>(() => service.SaveConfigurationAsync(new(Guid.NewGuid(), initial.Revision, null,
             initial.BackupIntervalMinutes, initial.RetainedBackupCount, 1, "自動ロックの短縮")).AsTask());
@@ -55,12 +76,13 @@ public sealed class WorkspaceMaintenanceTests
         Assert.Null(fixture.Session.Current);
     }
 
-    private sealed class FailSecondTransaction(IWorkspaceTransactionFactory inner) : IWorkspaceTransactionFactory
+    private sealed class FailReadback(IWorkspaceTransactionFactory inner) : IWorkspaceTransactionFactory
     {
-        private int calls;
+        public ValueTask<IWorkspaceReadSnapshot> BeginReadAsync(Guid userId, CancellationToken cancellationToken) =>
+            ValueTask.FromException<IWorkspaceReadSnapshot>(new IOException("readback-failure"));
+
         public ValueTask<IWorkspaceTransaction> BeginAsync(CancellationToken cancellationToken) =>
-            ++calls == 2 ? ValueTask.FromException<IWorkspaceTransaction>(new IOException("readback-failure"))
-                : inner.BeginAsync(cancellationToken);
+            inner.BeginAsync(cancellationToken);
     }
 
     [Fact, Trait("Acceptance", "T-SAFE-06")]
@@ -198,6 +220,7 @@ public sealed class WorkspaceMaintenanceTests
     {
         internal const string Password = "Maintenance-Fixture-Only!";
         private readonly string root = Path.Combine(Path.GetTempPath(), "Danka.NET.Maintenance", Guid.NewGuid().ToString("N"));
+        internal string Code { get; private set; } = "";
         internal string Output => Path.Combine(root, "backups");
         internal FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 9, 21, 0, 0, 0, TimeSpan.Zero));
         internal LocalWorkspaceManager Manager { get; }
@@ -218,7 +241,7 @@ public sealed class WorkspaceMaintenanceTests
             try
             {
                 var data = Path.Combine(result.root, "workspace"); Directory.CreateDirectory(data); Directory.CreateDirectory(result.Output);
-                await result.Manager.CreateAsync(data, new("架空保全寺", true, "admin", "管理者", Password));
+                result.Code = (await result.Manager.CreateAsync(data, new("架空保全寺", true, "admin", "管理者", Password))).RecoveryCode;
                 await result.Manager.UseWorkspaceAsync(async (workspace, token) =>
                 {
                     await using var db = workspace.Database.OpenContext();

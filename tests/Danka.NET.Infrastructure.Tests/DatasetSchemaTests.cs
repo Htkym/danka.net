@@ -9,6 +9,17 @@ namespace Danka.NET.Infrastructure.Tests;
 
 public sealed class DatasetSchemaTests : IDisposable
 {
+    [Fact]
+    public void CompiledSchemaMatchesStartupFingerprint()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var db = new DankaDbContext(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options);
+        db.CreateSchema();
+        var actual = DatasetSchemaValidator.Fingerprint(connection);
+        Assert.True(DatasetSchemaValidator.CurrentFingerprint == actual, $"Expected startup fingerprint {actual}");
+    }
+
     private readonly string directory = Path.Combine(Path.GetTempPath(), "Danka.NET.SchemaTests", Guid.NewGuid().ToString("N"));
     private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
     private readonly SqliteConnection connection;
@@ -21,6 +32,20 @@ public sealed class DatasetSchemaTests : IDisposable
         options = new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options;
         using var db = new DankaDbContext(options);
         db.Database.EnsureCreated();
+    }
+
+    [Fact]
+    public void DharmaRevisionCannotReferenceAnotherPerson()
+    {
+        using var db = new DankaDbContext(options);
+        var original = new Person { Id = Guid.NewGuid(), NameRaw = "原記載者" };
+        var other = new Person { Id = Guid.NewGuid(), NameRaw = "別の人物" };
+        var name = new DharmaNameRecord { Id = Guid.NewGuid(), PersonId = original.Id, NameRaw = "寿号", Status = CurrentRecordStatus.Historical };
+        db.AddRange(original, other, name);
+        db.SaveChanges();
+        db.Add(new DharmaNameRecord { Id = Guid.NewGuid(), PersonId = other.Id, NameRaw = "改訂", CorrectionOfId = name.Id });
+        var error = Assert.Throws<DbUpdateException>(() => db.SaveChanges());
+        Assert.Equal(787, Assert.IsType<SqliteException>(error.InnerException).SqliteExtendedErrorCode);
     }
 
     [Fact, Trait("Acceptance", "T-ARC-02"), Trait("Acceptance", "T-LED-03"), Trait("Acceptance", "T-LED-06")]

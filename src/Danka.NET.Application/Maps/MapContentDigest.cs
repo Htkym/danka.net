@@ -15,6 +15,15 @@ internal static class MapContentDigest
         AppendBackground(text, content.InternalBackground, internalAsset?.PlaintextSha256);
         AppendBackground(text, content.VisitorBackground, visitorAsset?.PlaintextSha256);
         foreach (var shape in content.Shapes.OrderBy(value => value.ZIndex).ThenBy(value => value.ShapeId)) AppendShape(text, shape);
+        if (content.Markers is { Count: > 0 } markers)
+        {
+            text.Append("markers|");
+            foreach (var marker in markers.OrderBy(value => value.Id))
+            {
+                Append(text, marker.Id); Append(text, marker.Kind.ToString());
+                Append(text, marker.Position.X); Append(text, marker.Position.Y);
+            }
+        }
         return Hash(text);
     }
 
@@ -39,6 +48,13 @@ internal static class MapContentDigest
     {
         Append(text, shape.ShapeId); Append(text, shape.Bounds.X); Append(text, shape.Bounds.Y);
         Append(text, shape.Bounds.Width); Append(text, shape.Bounds.Height); Append(text, shape.BurialSpaceId); Append(text, shape.ZIndex);
+        if (shape.RotationDegrees != 0 || shape.Polygon is not null)
+        {
+            text.Append("outline|");
+            Append(text, shape.RotationDegrees);
+            Append(text, shape.Polygon?.Vertices.Count ?? 0);
+            foreach (var point in shape.Polygon?.Vertices ?? []) { Append(text, point.X); Append(text, point.Y); }
+        }
     }
 
     private static void AppendBackground(StringBuilder text, MapBackgroundInput? background, string? plaintextSha256)

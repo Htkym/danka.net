@@ -9,7 +9,7 @@ internal sealed partial class BurialWorkspace
 {
     private Catalog? displayed;
     private Guid? displayedId;
-    private BurialSpaceDetails[] visible = [];
+    private BurialSpaceListRow[] visible = [];
 
     private Element LocationFilter()
     {
@@ -84,10 +84,9 @@ internal sealed partial class BurialWorkspace
                 ("区画番号", 148, row => row.Input.CodeRaw + (row.Id == SelectedSpaceId ? "　選択中" : "")),
                 ("施設・階層", 188, row => $"{catalog.Site!.Input.NameRaw} › {catalog.Tree.Path(row.Input.NumberingScopeNodeId)}"),
                 ("種別", 116, row => DisplayText.Of(row.Input.Kind)),
-                ("使用状況", 108, row => Badge(DisplayText.Of(row.Input.UsageStatus), row.Input.UsageStatus == UsageStatus.Unknown)),
-                ("確認状況", 120, row => Badge(DisplayText.Of(row.Input.CheckStatus), row.Input.CheckStatus != VerificationStatus.Confirmed)),
-                ("現在の使用者", 208, row => string.Join("、", row.Rights
-                    .Where(right => right.Status == CurrentRecordStatus.Current).Select(right => Holder(right.Input)))),
+                ("使用状況", 108, row => new StatusCell(DisplayText.Of(row.Input.UsageStatus), row.Input.UsageStatus == UsageStatus.Unknown)),
+                ("確認状況", 120, row => new StatusCell(DisplayText.Of(row.Input.CheckStatus), row.Input.CheckStatus != VerificationStatus.Confirmed)),
+                ("現在の使用者", 208, row => row.CurrentHolders),
                 ("利用制限", 108, row => DisplayText.Of(row.Input.RestrictionStatus)));
         return !selectedOutside ? rows : Grid([Star()], [Auto, Star()],
             Badge($"絞り込み外の選択　{space?.Input.CodeRaw ?? MapCode(SelectedSpaceId)}", true).Margin(8),
@@ -139,7 +138,10 @@ internal sealed partial class BurialWorkspace
                     s => Edit(node, item => item with { Input = item.Input with { CodeRaw = OptionalText(s) } }), enabled),
                 Field("BurialLocationOrder", "表示順", node.Order, s => Edit(node, item => item with { Order = s }), enabled)),
             Space record => SpaceForm(record, enabled && space?.IsDeleted != true),
+            Series series => SeriesForm(series, enabled),
             Right right => RightForm(right),
+            Relinquish release => ReturnForm(release),
+            Transfer move => TransferForm(move),
             Interment interment => IntermentForm(interment),
             _ => VStack(12, Badge(form.Action, true), Label(Confirmation(form)))
         };

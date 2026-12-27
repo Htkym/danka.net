@@ -1,3 +1,4 @@
+using System.Reflection;
 using Danka.NET.Application.Common;
 using Microsoft.UI.Reactor.Layout;
 using Microsoft.UI.Xaml;
@@ -7,6 +8,14 @@ namespace Danka.NET.UI.WinUI;
 
 internal static partial class DankaUI
 {
+    private static readonly string Version = typeof(DankaUI).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+
+    public static Element Guide() =>
+        HyperlinkButton($"ガイド　v{Version}", new Uri("https://htkym.github.io/danka.net/"))
+            .AutomationId("UserGuide").AutomationName($"利用者ガイド　バージョン {Version}")
+            .ToolTip("利用者ガイドをブラウザーで開く");
+
     public static TextBlockElement Label(string text, double size = 14, bool bold = false)
     {
         var label = TextBlock(text).FontFamily("Segoe UI Variable, Yu Gothic UI").FontSize(size).TextWrapping();
@@ -18,35 +27,97 @@ internal static partial class DankaUI
                 .Foreground(warning ? Theme.SystemCaution : Theme.SystemAttention).VAlign(VerticalAlignment.Center),
             Label(text, 12, true).VAlign(VerticalAlignment.Center)).VAlign(VerticalAlignment.Center);
 
-    public static ButtonElement Btn(string id, string label, Action click, bool enabled = true, bool primary = false)
+    public static ButtonElement Btn(string id, string label, Action click, bool enabled = true, bool? primary = null)
     {
         var button = Button(label, click).AutomationId(id).AutomationName(label).IsEnabled(enabled);
-        return primary ? button.AccentButton().WithKey(id + "-primary") : button.WithKey(id);
+        if (primary is { } accent)
+            button = button.Set(control =>
+            {
+                if (accent) control.Style = (Style)Microsoft.UI.Xaml.Application.Current.Resources["AccentButtonStyle"];
+                else control.ClearValue(FrameworkElement.StyleProperty);
+            });
+        return button.WithKey(id);
     }
 
-    public static TextBoxElement Field(string id, string label, string? value, Action<string> change, bool enabled = true) =>
+    public static Element Field(string id, string label, string? value, Action<string> change, bool enabled = true) =>
         TextInput(value ?? "", change, header: label)
             .AutomationId(id).AutomationName(label).IsEnabled(enabled).WithKey(id);
 
-    private sealed record InputHandler(Action<string> Change, bool Search);
+    public static Element NameField(string id, string label, string? value, Action<string> change,
+        Action<Func<string?, string?>> suggest, bool enabled = true) =>
+        TextInput(value ?? "", change, header: label, suggest: suggest)
+            .AutomationId(id).AutomationName(label).IsEnabled(enabled).WithKey(id);
+
+    public static (Element Name, Element Reading) NameInputs(string id, string label, string name, Action<string> change,
+        string? reading, Action<Func<string?, string?>> updateReading, bool enabled)
+    {
+        Native.TextBox? target = null;
+        void ChangeReading(string text) => updateReading(_ => text.Length == 0 ? null : text);
+        var value = NameField(id + "Name", label, name, change, suggest =>
+        {
+            string? next = null;
+            updateReading(current => next = suggest(current));
+            if (next is null || target is not { Tag: InputHandler handler } box || handler.Change != ChangeReading || box.Text == next) return;
+            box.Tag = null;
+            try { box.Text = next; }
+            finally { box.Tag = handler; }
+        }, enabled);
+        var phonetic = TextInput(reading ?? "", ChangeReading,
+                header: "読み", capture: box => target = box)
+            .AutomationId(id + "Reading").AutomationName("読み").IsEnabled(enabled).WithKey(id + "Reading");
+        return (value, phonetic);
+    }
+
+    private sealed record InputHandler(Action<string> Change, bool Search, ImeReading? Ime, Action<Func<string?, string?>>? Suggest);
 
     public static bool IsSearchField(Native.TextBox input) => input.Tag is InputHandler { Search: true };
 
-    private static TextBoxElement TextInput(string value, Action<string> change, string? header = null, string? placeholder = null) =>
-        TextBox(placeholderText: placeholder, header: header).Set(box =>
+    private static Element TextInput(string value, Action<string> change, string? header = null, string? placeholder = null,
+        Action<Func<string?, string?>>? suggest = null, Action<Native.TextBox>? capture = null) =>
+        XamlHost(static () => new Native.TextBox(), element =>
         {
+            var box = (Native.TextBox)element;
+            capture?.Invoke(box);
+            box.Header = header;
+            box.PlaceholderText = placeholder ?? "";
             if (box.Text != value)
             {
                 box.Tag = null;
                 box.Text = value;
             }
-            box.Tag = new InputHandler(change, placeholder is not null);
-        }).OnMount(element => ((Native.TextBox)element).TextChanging += ApplyInput)
+            var ime = suggest is null ? null : (box.Tag as InputHandler)?.Ime ?? new ImeReading();
+            box.Tag = new InputHandler(change, placeholder is not null, ime, suggest);
+        }, nameof(TextInput)).OnMount(element =>
+        {
+            var box = (Native.TextBox)element;
+            box.TextChanging += ApplyInput;
+            box.TextCompositionStarted += StartReading;
+            box.TextCompositionChanged += TrackReading;
+            box.TextCompositionEnded += CompleteReading;
+        })
             .OnUnmount(element =>
             {
-                ((Native.TextBox)element).TextChanging -= ApplyInput;
-                element.Tag = null;
+                var box = (Native.TextBox)element;
+                box.TextChanging -= ApplyInput;
+                box.TextCompositionStarted -= StartReading;
+                box.TextCompositionChanged -= TrackReading;
+                box.TextCompositionEnded -= CompleteReading;
+                box.Tag = null;
+                box.Text = "";
             });
+
+    private static void StartReading(Native.TextBox box, Native.TextCompositionStartedEventArgs args) =>
+        (box.Tag as InputHandler)?.Ime?.Start();
+
+    private static void TrackReading(Native.TextBox box, Native.TextCompositionChangedEventArgs args) =>
+        (box.Tag as InputHandler)?.Ime?.Observe(box.Text, args.StartIndex, args.Length);
+
+    private static void CompleteReading(Native.TextBox box, Native.TextCompositionEndedEventArgs args)
+    {
+        if (box.Tag is not InputHandler { Ime: { } ime, Suggest: { } suggest }) return;
+        var (value, start, length) = (box.Text, args.StartIndex, args.Length);
+        suggest(current => ime.Finish(value, start, length, current) ?? current);
+    }
 
     private static void ApplyInput(Native.TextBox box, Native.TextBoxTextChangingEventArgs args)
     {
@@ -76,7 +147,7 @@ internal static partial class DankaUI
 
     public static Element Switcher(string id, string[] labels, int selected, Action<int> change) =>
         HStack(4, labels.Select((label, i) => Btn(id + i, label, () => { if (i != selected) change(i); }, primary: i == selected)
-            .AutomationName(i == selected ? label + "（選択中）" : label).WithKey($"{id}{i}-{i == selected}")).ToArray());
+            .AutomationName(i == selected ? label + "（選択中）" : label).WithKey(id + i)).ToArray());
 
     public static ScrollViewerElement FormScroll(Element body) => ScrollViewer(body) with
     {

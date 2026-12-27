@@ -5,9 +5,36 @@ namespace Danka.NET.Infrastructure.Storage;
 
 internal static class LedgerSchema
 {
-    internal static void Configure(ModelBuilder model)
+    internal static void Configure(ModelBuilder model, int version)
     {
         var households = DatasetSchema.Row<Household>(model);
+        if (version < 3)
+        {
+            households.Ignore(value => value.PhoneKey);
+            households.Ignore(value => value.HouseholdCode);
+            households.Ignore(value => value.HouseholdCodeKey);
+        }
+        else
+        {
+            households.HasIndex(value => value.Id).HasFilter("IsDeleted = 1");
+            households.HasIndex(value => value.PhoneKey);
+            households.HasIndex(value => value.HouseholdCodeKey).IsUnique();
+            DatasetSchema.Check(households, "Code", "(HouseholdCode IS NULL AND HouseholdCodeKey IS NULL) OR " +
+                "(HouseholdCode IS NOT NULL AND HouseholdCodeKey IS NOT NULL AND length(trim(HouseholdCodeKey)) > 0)");
+            var schedule = DatasetSchema.Row<DayScheduleRule>(model);
+            schedule.HasIndex(value => value.Version).IsUnique();
+            schedule.HasOne<AppUser>().WithMany().HasForeignKey(value => value.ConfirmedByUserId);
+            DatasetSchema.Check(schedule, "Confirmation", "Version > 0 AND length(trim(ConfirmationNoteRaw)) > 0");
+            DatasetSchema.Check(schedule, "Obon", "ObonMonth BETWEEN 1 AND 12 AND ObonDay BETWEEN 1 AND " +
+                "CASE WHEN ObonMonth IN (4,6,9,11) THEN 30 WHEN ObonMonth = 2 THEN 28 ELSE 31 END");
+            var batches = DatasetSchema.Row<CsvImportBatch>(model);
+            batches.HasOne<AppUser>().WithMany().HasForeignKey(b => b.ApprovedByUserId);
+            batches.HasOne<AppUser>().WithMany().HasForeignKey(b => b.CancelledByUserId);
+            DatasetSchema.Check(batches, "Size", "RowCount > 0 AND RecordCount >= RowCount");
+            DatasetSchema.Check(batches, "Cancellation",
+                "(CancelledAtUtc IS NULL AND CancelledByUserId IS NULL AND CancelReason IS NULL) OR " +
+                "(CancelledAtUtc IS NOT NULL AND CancelledByUserId IS NOT NULL AND CancelReason IS NOT NULL AND length(trim(CancelReason)) > 0)");
+        }
         households.HasIndex(value => value.SearchKey);
         households.HasIndex(value => new { value.DistrictId, value.CategoryId });
         households.HasOne<BasicLookup>().WithMany().HasForeignKey(value => value.DistrictId);
@@ -16,6 +43,12 @@ internal static class LedgerSchema
         DatasetSchema.Check(households, "Name", "length(trim(DisplayNameRaw)) > 0");
 
         var people = DatasetSchema.Row<Person>(model);
+        if (version < 3) people.Ignore(value => value.PhoneKey);
+        else
+        {
+            people.HasIndex(value => value.Id).HasFilter("IsDeleted = 1");
+            people.HasIndex(value => value.PhoneKey);
+        }
         people.HasIndex(value => value.SearchKey);
         DatasetSchema.Check(people, "Name", "length(trim(NameRaw)) > 0");
         DatasetSchema.Date(people, value => value.BirthDate, "BirthDate");
@@ -23,7 +56,12 @@ internal static class LedgerSchema
         var aliases = DatasetSchema.Row<PersonSearchAlias>(model);
         aliases.HasOne<Person>().WithMany().HasForeignKey(value => value.PersonId);
         aliases.HasIndex(value => value.SearchKey);
-        aliases.HasIndex(value => new { value.PersonId, value.Kind, value.SearchKey }).IsUnique().HasFilter("IsDeleted = 0");
+        if (version < 3)
+        {
+            aliases.Ignore(value => value.IdentityKey);
+            aliases.HasIndex(value => new { value.PersonId, value.Kind, value.SearchKey }).IsUnique().HasFilter("IsDeleted = 0");
+        }
+        else aliases.HasIndex(value => new { value.PersonId, value.Kind, value.IdentityKey }).IsUnique().HasFilter("IsDeleted = 0");
         DatasetSchema.Check(aliases, "Name", "length(trim(TextRaw)) > 0");
 
         var peopleHouseholds = DatasetSchema.Row<PersonHouseholdLink>(model);
@@ -47,9 +85,31 @@ internal static class LedgerSchema
         related.HasOne<Person>().WithMany().HasForeignKey(value => value.RelatedPersonId);
         related.HasIndex(value => new { value.DeceasedRecordId, value.RelatedPersonId }).IsUnique().HasFilter("IsDeleted = 0");
 
+        if (version >= 3)
+        {
+            deceased.HasIndex(value => new { value.IsDeleted, value.PersonId, value.Id });
+            deceasedHouseholds.HasIndex(value => new { value.HouseholdId, value.IsDeleted, value.DeceasedRecordId });
+            related.HasIndex(value => new { value.RelatedPersonId, value.IsDeleted, value.DeceasedRecordId });
+        }
+
         var names = DatasetSchema.Row<DharmaNameRecord>(model);
         names.HasOne<Person>().WithMany().HasForeignKey(value => value.PersonId);
-        names.HasOne<DharmaNameRecord>().WithMany().HasForeignKey(value => value.CorrectionOfId);
+        if (version < 3)
+        {
+            names.Ignore(value => value.Kind);
+            names.Ignore(value => value.GrantedOn);
+            names.Ignore(value => value.NoteRaw);
+            names.Ignore(value => value.ChangeReasonRaw);
+            names.HasOne<DharmaNameRecord>().WithMany().HasForeignKey(value => value.CorrectionOfId);
+        }
+        else
+        {
+            DatasetSchema.Date(names, value => value.GrantedOn, "GrantedOn");
+            names.HasOne<DharmaNameRecord>().WithMany().HasForeignKey(value => new { value.PersonId, value.CorrectionOfId })
+                .HasPrincipalKey(value => new { value.PersonId, value.Id });
+            names.HasIndex(value => value.CorrectionOfId).IsUnique().HasFilter("CorrectionOfId IS NOT NULL");
+            DatasetSchema.Check(names, "Predecessor", "CorrectionOfId IS NULL OR CorrectionOfId <> Id");
+        }
         names.HasIndex(value => value.PersonId).IsUnique().HasFilter("Status = 'Current'");
         names.HasIndex(value => value.SearchKey);
         DatasetSchema.Check(names, "Name", "length(trim(NameRaw)) > 0");

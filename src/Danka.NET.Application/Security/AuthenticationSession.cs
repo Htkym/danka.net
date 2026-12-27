@@ -66,11 +66,14 @@ public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if (generation != attempt) throw Expired();
+            var lifetime = new CancellationTokenSource();
+            try { gateway.StartSession(lifetime.Token); }
+            catch { lifetime.Dispose(); throw; }
             user = authenticated;
             if (!fixedIdleTimeout) idleTimeout = TimeSpan.FromMinutes(authenticated.AutoLockMinutes);
             protectionSettingsRevision = authenticated.ProtectionSettingsRevision;
             sessionId = Guid.NewGuid();
-            cancellation = new CancellationTokenSource();
+            cancellation = lifetime;
             lastActivity = clock.GetTimestamp();
             timer.Change(this.idleTimeout, Timeout.InfiniteTimeSpan);
         }
@@ -115,6 +118,28 @@ public sealed class AuthenticationSession : IAuthenticationSession, IDisposable
         }
         NotifyEnded(invalidated, changed: true);
         throw Expired();
+    }
+
+    internal void CommitPasswordChange(SessionLease lease, UserAccess? actor, long newVersion, Action commit)
+    {
+        Commit(lease, Permission.Read, actor, () =>
+        {
+            if (newVersion != checked(lease.User.SecurityVersion + 1)) throw Expired();
+            var updated = lease.User with { SecurityVersion = newVersion };
+            commit();
+            user = updated;
+            return true;
+        });
+        NotifyChanged();
+    }
+
+    public TimeSpan? TimeUntilLock
+    {
+        get
+        {
+            ExpireIfIdle();
+            lock (gate) return user is null ? null : idleTimeout - clock.GetElapsedTime(lastActivity);
+        }
     }
 
     public void RecordActivity()

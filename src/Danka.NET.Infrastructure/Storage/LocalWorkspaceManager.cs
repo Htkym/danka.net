@@ -1,5 +1,4 @@
 using Danka.NET.Application.Common;
-using Danka.NET.Application.Ledger;
 using Danka.NET.Application.Security;
 using Danka.NET.Application.Storage;
 using Danka.NET.Domain.Records;
@@ -18,6 +17,33 @@ public sealed class LocalWorkspaceManager(WorkspaceBootstrap bootstrap, Password
     private WorkspaceHandle? workspace;
     private bool opening, closing, isDemo;
     private int activeOperations;
+    private CancellationToken? lifetime;
+    private bool locked;
+
+    public void StartSession(CancellationToken token)
+    {
+        lock (gate)
+        {
+            EnsureNotClosing();
+            var current = workspace ?? throw new InvalidOperationException();
+            current.Unlock();
+            locked = false;
+            lifetime = token;
+            current.Database.SetSession(token);
+            token.Register(() =>
+            {
+                lock (gate)
+                {
+                    if (lifetime != token || closing) return;
+                    lifetime = null;
+                    locked = true;
+                    current.Database.SetSession(null);
+                    if (activeOperations == 0) current.Clear();
+                }
+            });
+        }
+    }
+
     private Task? closeTask;
 
     public bool IsOpen { get { lock (gate) return !closing && workspace is not null; } }
@@ -66,9 +92,7 @@ public sealed class LocalWorkspaceManager(WorkspaceBootstrap bootstrap, Password
         try
         {
             candidate = await bootstrap.OpenAsync(directory, cancellationToken).ConfigureAwait(false);
-            await using var db = candidate.Database.OpenContext();
-            var demo = await db.Set<DatasetMetadata>().Select(value => value.IsDemo).SingleAsync(cancellationToken).ConfigureAwait(false);
-            Attach(candidate, demo);
+            Attach(candidate, candidate.OpenedDemo);
             candidate = null;
         }
         finally { candidate?.Dispose(); FinishOpening(); }
@@ -79,7 +103,7 @@ public sealed class LocalWorkspaceManager(WorkspaceBootstrap bootstrap, Password
         var current = Acquire();
         try
         {
-            using var gateway = new SqliteAuthenticationGateway(current.Database, passwords, clock);
+            var gateway = current.Gateway(passwords, clock);
             return await gateway.AuthenticateAsync(loginName, password, cancellationToken).ConfigureAwait(false);
         }
         finally { Release(); }
@@ -90,7 +114,7 @@ public sealed class LocalWorkspaceManager(WorkspaceBootstrap bootstrap, Password
         var current = Acquire();
         try
         {
-            using var gateway = new SqliteAuthenticationGateway(current.Database, passwords, clock);
+            var gateway = current.Gateway(passwords, clock);
             return await gateway.AuthenticateAutomaticallyAsync(cancellationToken).ConfigureAwait(false);
         }
         finally { Release(); }
@@ -110,16 +134,38 @@ public sealed class LocalWorkspaceManager(WorkspaceBootstrap bootstrap, Password
         finally { candidate?.Dispose(); FinishOpening(); }
     }
 
-    public async ValueTask<IWorkspaceTransaction> BeginAsync(CancellationToken cancellationToken)
+    public async ValueTask<IWorkspaceTransaction> BeginAsync(CancellationToken cancellationToken) =>
+        await OpenTransactionAsync(null, cancellationToken).ConfigureAwait(false);
+
+    public async ValueTask<IWorkspaceReadSnapshot> BeginReadAsync(Guid userId, CancellationToken cancellationToken) =>
+        await OpenTransactionAsync(userId, cancellationToken).ConfigureAwait(false);
+
+    private async ValueTask<SqliteWorkspaceTransaction> OpenTransactionAsync(Guid? reader, CancellationToken cancellationToken)
     {
         var current = Acquire();
         try
         {
-            var transaction = await new SqliteWorkspaceTransactionFactory(current.Database).BeginAsync(cancellationToken).ConfigureAwait(false);
-            return new LeasedTransaction(transaction, this);
+            return await new SqliteWorkspaceTransactionFactory(current.Database).OpenAsync(reader, Release, cancellationToken).ConfigureAwait(false);
         }
         catch { Release(); throw; }
     }
+
+    public ValueTask<bool> VerifyRecoveryCodeAsync(string recoveryCode, CancellationToken cancellationToken) =>
+        UseWorkspaceAsync((current, _) => ValueTask.FromResult(current.VerifyRecoveryCode(recoveryCode)), cancellationToken);
+
+    public ValueTask<int> VerifyIntegrityAsync(CancellationToken cancellationToken) =>
+        new(Task.Run(async () => await UseWorkspaceAsync(async (current, token) =>
+        {
+            using var snapshot = await WorkspaceSnapshot.CreateAsync(current, clock, token).ConfigureAwait(false);
+            await WorkspaceBootstrap.ValidateDatabaseAsync(snapshot.Database, current.Keys.KeyId, token).ConfigureAwait(false);
+            await snapshot.VerifyAssetsAsync(token).ConfigureAwait(false);
+            await using var db = snapshot.Database.OpenContext();
+            var repository = new SqliteProtectionRepository(db);
+            var settings = await repository.GetSettingsAsync(token).ConfigureAwait(false);
+            if (settings.BackupTarget is null) return 0;
+            var runs = await repository.ListAutomaticBackupsAsync(token).ConfigureAwait(false);
+            return await WorkspaceArchiveWriter.InspectBackupsAsync(current, settings.BackupTarget, runs, token).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false), cancellationToken));
 
     public async ValueTask<StoredAsset> WriteAsync(Guid assetId, ReadOnlyMemory<byte> plaintext, CancellationToken cancellationToken = default)
     {
@@ -171,6 +217,7 @@ public sealed class LocalWorkspaceManager(WorkspaceBootstrap bootstrap, Password
         {
             EnsureNotClosing();
             if (workspace is null) throw new UseCaseException("WORKSPACE_REQUIRED", "保存先を開くか、新規作成してください。");
+            workspace.Unlock();
             activeOperations++;
             return workspace;
         }
@@ -181,6 +228,7 @@ public sealed class LocalWorkspaceManager(WorkspaceBootstrap bootstrap, Password
         lock (gate)
         {
             activeOperations--;
+            if (locked && activeOperations == 0) workspace?.Clear();
             if (closing && activeOperations == 0) drained.TrySetResult();
         }
     }
@@ -206,30 +254,5 @@ public sealed class LocalWorkspaceManager(WorkspaceBootstrap bootstrap, Password
     {
         await drained.Task.ConfigureAwait(false);
         workspace?.Dispose();
-    }
-
-    private sealed class LeasedTransaction(IWorkspaceTransaction inner, LocalWorkspaceManager owner) : IWorkspaceTransaction
-    {
-        private int disposed;
-        public long ContentChangeSequence => inner.ContentChangeSequence;
-        public Guid DatasetId => inner.DatasetId;
-        public IHouseholdRepository Households => inner.Households;
-        public IPeopleRepository People => inner.People;
-        public Danka.NET.Application.Memorial.IMemorialRepository Memorials => inner.Memorials;
-        public Danka.NET.Application.Burial.IBurialRepository Burials => inner.Burials;
-        public Danka.NET.Application.Maps.IMapRepository Maps => inner.Maps;
-        public IProtectionRepository Protection => inner.Protection;
-        public IAdminRepository Admin => inner.Admin;
-        public Danka.NET.Application.Settings.IDirectoryRepository Directory => inner.Directory;
-        public ValueTask<UserAccess?> ReadUserAccessAsync(Guid userId, CancellationToken cancellationToken) => inner.ReadUserAccessAsync(userId, cancellationToken);
-        public ValueTask<OperationReceipt?> FindReceiptAsync(Guid operationId, CancellationToken cancellationToken) => inner.FindReceiptAsync(operationId, cancellationToken);
-        public void Commit(OperationReceipt receipt, IReadOnlyList<AuditEvent> audits, CancellationToken cancellationToken) => inner.Commit(receipt, audits, cancellationToken);
-        public void CommitMaintenance(IReadOnlyList<AuditEvent> audits, CancellationToken cancellationToken) => inner.CommitMaintenance(audits, cancellationToken);
-        public async ValueTask DisposeAsync()
-        {
-            if (Interlocked.Exchange(ref disposed, 1) != 0) return;
-            try { await inner.DisposeAsync().ConfigureAwait(false); }
-            finally { owner.Release(); }
-        }
     }
 }

@@ -7,4 +7,5 @@ public sealed record VisitorGuide(
     double CanvasWidth, double CanvasHeight,
     IReadOnlyList<VisitorGuideShape> Shapes, Guid SelectedShapeId,
     VisitorGuideBackground? Background = null,
-    MapPoint? Entrance = null, MapPoint? ArrowStart = null, MapPoint? ArrowEnd = null);
+    MapPoint? Entrance = null, MapPoint? ArrowStart = null, MapPoint? ArrowEnd = null,
+    IReadOnlyList<FacilityMarker>? Markers = null, bool ZoomToSelection = false);

@@ -8,9 +8,11 @@ global using Danka.NET.Domain.Records;
 global using Zendiator;
 using Danka.NET.Application;
 using Danka.NET.Application.Assets;
+using Danka.NET.Application.Burial;
 using Danka.NET.Application.Storage;
 using Danka.NET.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI.Reactor.Hosting.Persistence;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using Windows.System;
@@ -19,20 +21,33 @@ namespace Danka.NET.UI.WinUI;
 
 internal static class Program
 {
+    private sealed class PlacementStore : IWindowPersistenceStore
+    {
+        private readonly LocalAppPreferences preferences = new();
+
+        public bool TryRead(string id, out byte[] data)
+        {
+            data = preferences.Placement ?? [];
+            return data.Length != 0;
+        }
+
+        public void Write(string id, byte[] data) => preferences.RememberPlacement(data);
+    }
+
     [STAThread]
     public static void Main()
     {
+        ReactorApp.WindowPersistenceStore = new PlacementStore();
         var area = ReactorDisplay.Primary.WorkAreaDip;
         ReactorApp.Run<WorkspaceRoot>(new WindowSpec
         {
             Title = "Danka.NET",
             Width = Math.Min(1360, area.Width), Height = Math.Min(880, area.Height),
             MinWidth = Math.Min(960, area.Width), MinHeight = Math.Min(600, area.Height),
-            StartPosition = WindowStartPosition.CenterOnPrimary,
             Backdrop = BackdropChoice.Of(BackdropKind.Mica),
             Icon = WindowIcon.FromPath(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico")),
             ExtendsContentIntoTitleBar = true
-        }, host => host.Reconciler.Pool.Enabled = false);
+        }.WithPersistence("main", WindowStartPosition.CenterOnPrimary), host => host.Reconciler.Pool.Enabled = true);
     }
 }
 
@@ -61,19 +76,40 @@ internal sealed class WorkspaceRuntime : IAsyncDisposable
     public event Action? SettingsChanged;
     public void RefreshSettings() => SettingsChanged?.Invoke();
     public static readonly Context<SessionLease> Lease = new(null!);
-    private (Area Area, Guid Id)? destination;
-    public Guid? TakeTarget(Area area)
+    public static readonly Context<bool> Visible = new(true);
+    private (Area Area, Guid? Id, bool RegisterDeath, BurialCatalog? Catalog)? destination;
+    public bool HasTarget => destination.HasValue;
+    public Guid? TakeTarget(Area area) => TakeTarget(area, out _);
+    public Guid? TakeTarget(Area area, out bool registerDeath)
     {
         var link = destination;
         destination = null;
+        registerDeath = link is { RegisterDeath: true } && area == Area.Memorial;
         return link?.Area == area ? link.Value.Id : null;
+    }
+    public (Guid? Id, BurialCatalog? Catalog) TakeBurialTarget()
+    {
+        var catalog = destination?.Catalog;
+        return (TakeTarget(Area.Burial), catalog);
     }
     public void ClearTarget() => destination = null;
     public event Action<Area>? Navigated;
     public void Open(Area area, Guid? target = null)
     {
-        destination = target is { } id ? (area, id) : null;
+        destination = target is { } id ? (area, id, false, null) : null;
         Navigated?.Invoke(area);
+    }
+
+    public void Open(BurialCatalog catalog)
+    {
+        destination = (Area.Burial, null, false, catalog);
+        Navigated?.Invoke(Area.Burial);
+    }
+
+    public void OpenDeath(Guid personId)
+    {
+        destination = (Area.Memorial, personId, true, null);
+        Navigated?.Invoke(Area.Memorial);
     }
 
     public WorkspaceRuntime(Window window)
@@ -142,6 +178,7 @@ internal sealed class WorkspaceRoot : Component
         var window = UseWindow()!;
         var runtime = UseMemo(() => new WorkspaceRuntime(window.NativeWindow));
         var session = UseSession(runtime);
+        UseEffect(() => window.Host.Reconciler.Pool.Clear(), session?.SessionId);
         UseClosingGuard(() =>
         {
             if (closed) return true;
@@ -162,6 +199,7 @@ internal sealed class WorkspaceRoot : Component
                 if (args.Key == VirtualKey.Escape) runtime.Guard.Current?.Escape();
                 else if (ctrl && args.Key == VirtualKey.S) runtime.Guard.Current?.Save();
                 else if (ctrl && args.Key == VirtualKey.F) FocusSearch(root);
+                else if (ctrl && args.Key == VirtualKey.K) FocusSearch(root, global: true);
                 else return;
                 args.Handled = true;
             }
@@ -178,6 +216,7 @@ internal sealed class WorkspaceRoot : Component
         return Grid([GridSize.Star()], [GridSize.Star()],
             session is null ? Component<AuthenticationHub>() :
                 Component<AuthenticatedShell, SessionLease>(session).WithKey(session.SessionId.ToString()))
+            .Provide(TablePreferences, runtime.Preferences)
             .Provide(WorkspaceRuntime.Context, runtime);
     }
 
@@ -200,15 +239,19 @@ internal sealed class WorkspaceRoot : Component
         return session;
     }
 
-    private static bool FocusSearch(DependencyObject node)
+    private static bool FocusSearch(DependencyObject node, bool global = false)
     {
-        if (node is Microsoft.UI.Xaml.Controls.TextBox input && IsSearchField(input) && input.Focus(FocusState.Keyboard))
+        if (node is UIElement { Visibility: Visibility.Collapsed }) return false;
+        if (global && node is Microsoft.UI.Xaml.Controls.AutoSuggestBox suggest &&
+            Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(suggest) == "GlobalSearch")
+            return suggest.Focus(FocusState.Keyboard);
+        if (!global && node is Microsoft.UI.Xaml.Controls.TextBox input && IsSearchField(input) && input.Focus(FocusState.Keyboard))
         {
             input.SelectAll();
             return true;
         }
         for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node); i++)
-            if (FocusSearch(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(node, i))) return true;
+            if (FocusSearch(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(node, i), global)) return true;
         return false;
     }
 

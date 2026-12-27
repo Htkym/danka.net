@@ -1,3 +1,5 @@
+using Danka.NET.Domain.Maps;
+
 namespace Danka.NET.Domain.Records;
 
 public sealed class MapShape
@@ -10,6 +12,7 @@ public sealed class MapShape
     public double Width { get; set; }
     public double Height { get; set; }
     public double RotationDegrees { get; set; }
+    public MapPolygon? Polygon { get; set; }
     public Guid? BurialSpaceId { get; set; }
     public Guid? VerificationRecordId { get; set; }
     public int DisplayOrder { get; set; }

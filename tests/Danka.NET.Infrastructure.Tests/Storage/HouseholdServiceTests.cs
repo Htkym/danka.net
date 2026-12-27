@@ -10,6 +10,61 @@ public sealed class HouseholdServiceTests : IDisposable
     private readonly WorkspaceFixture fixture = new();
     private HouseholdService Service => new(fixture.Transactions, fixture.Session, fixture.Clock);
 
+    [Fact, Trait("Acceptance", "T-LED-01")]
+    public async Task OneSaveRegistersTheWholeFamilyOnceWithTheFirstMemberAsRepresentative()
+    {
+        await fixture.SignInAsync("editor");
+        var command = new RegisterHouseholdBundle(Guid.NewGuid(), Guid.NewGuid(), new("架空家"),
+            new(new("架空　花子", "かくうはなこ"), "本人"), [new(new("架空　太郎"), "子")]);
+        var result = await Service.RegisterAsync(command);
+        Assert.Equal(result, await Service.RegisterAsync(command));
+        using var db = fixture.Database.OpenContext();
+        var household = Assert.Single(db.Set<Household>());
+        Assert.Equal(command.HouseholdId, household.Id);
+        var members = db.Set<PersonHouseholdLink>().Join(db.Set<Person>(), l => l.PersonId, p => p.Id,
+            (l, p) => new { l.HouseholdId, l.RelationshipRaw, p.Id, p.NameRaw, p.ReadingRaw }).ToArray();
+        Assert.Equal(2, members.Length);
+        Assert.All(members, row => Assert.Equal(household.Id, row.HouseholdId));
+        var representative = Assert.Single(members, row => row.Id == household.RepresentativePersonId);
+        Assert.Equal(("架空　花子", "かくうはなこ", "本人"), (representative.NameRaw, representative.ReadingRaw, representative.RelationshipRaw));
+        Assert.Contains(members, row => row.NameRaw == "架空　太郎" && row.RelationshipRaw == "子");
+        Assert.Single(db.Set<OperationReceipt>());
+        Assert.Equal(5, db.Set<AuditEvent>().Count());
+        Assert.Equal(1, db.Set<DatasetMetadata>().Single().ContentChangeSequence);
+    }
+
+    [Fact]
+    public async Task GlobalSearchUsesCurrentPermissionsAndReturnsBoundedLinkedCandidatesWithOriginalGlyphs()
+    {
+        await fixture.SignInAsync("editor");
+        var id = Guid.NewGuid();
+        await Service.RegisterAsync(new(Guid.NewGuid(), id, new("架空家", PhoneRaw: "０３－１２３４－５６７８"),
+            new(new("髙橋　花子")), [new(new("髙橋　太郎"))]));
+        var search = new SearchDirectoryHandler(fixture.Transactions, fixture.Session);
+        await fixture.SignInAsync("viewer");
+        var found = await search.HandleAsync(new("高橋 花子"), default);
+        Assert.Equal("髙橋　花子", Assert.Single(found.People).NameRaw);
+        Assert.Equal(id, Assert.Single(found.Households).Id);
+        Assert.Equal(id, Assert.Single((await search.HandleAsync(new("0312345678"), default)).Households).Id);
+        Assert.Empty((await search.HandleAsync(new(" － -"), default)).People);
+        fixture.Session.Lock();
+        await Assert.ThrowsAsync<UseCaseException>(() => search.HandleAsync(new("高橋"), default).AsTask());
+    }
+
+    [Fact]
+    public async Task InvalidFamilyMemberDoesNotLeaveAnEmptyHouseholdOrConsumeTheOperation()
+    {
+        await fixture.SignInAsync("editor");
+        var command = new RegisterHouseholdBundle(Guid.NewGuid(), Guid.NewGuid(), new("架空家"),
+            new(new("架空　甲")), [new(new("　"))]);
+        await Assert.ThrowsAsync<UseCaseException>(() => Service.RegisterAsync(command).AsTask());
+        using var db = fixture.Database.OpenContext();
+        Assert.Empty(db.Set<Household>());
+        Assert.Empty(db.Set<Person>());
+        Assert.Empty(db.Set<OperationReceipt>());
+        await Service.RegisterAsync(command with { Family = [] });
+    }
+
     [Fact, Trait("Acceptance", "T-LED-01"), Trait("Acceptance", "T-LED-03"), Trait("Acceptance", "T-ARC-03")]
     public async Task SaveSearchAndUpdatePreserveRawUnicodeAndRejectStaleRevisions()
     {
@@ -33,6 +88,21 @@ public sealed class HouseholdServiceTests : IDisposable
         Assert.Equal(2, db.Set<OperationReceipt>().Count());
         Assert.Equal(2, db.Set<DatasetMetadata>().Single().ContentChangeSequence);
         Assert.All(db.Set<AuditEvent>(), audit => Assert.Equal(fixture.EditorId, audit.ActorUserId));
+    }
+
+    [Fact]
+    public async Task HouseholdCodesPreserveTheOriginalAndReserveTheNormalizedNumberEvenAfterDeletion()
+    {
+        await fixture.SignInAsync();
+        var service = Service;
+        var first = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, new("架空世帯", HouseholdCode: "Ａ-０１"));
+        await service.SaveAsync(first);
+        Assert.Equal("Ａ-０１", Assert.Single(await service.ListAsync("a-01")).HouseholdCode);
+        await service.SetDeletedAsync(new(Guid.NewGuid(), first.HouseholdId, 1, true, "仮削除"));
+        var duplicate = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, new("別の架空世帯", HouseholdCode: "a-01"));
+        Assert.Equal("HOUSEHOLD_CODE_DUPLICATE",
+            (await Assert.ThrowsAsync<UseCaseException>(() => service.SaveAsync(duplicate).AsTask())).Code);
+        Assert.Equal(first.Input, (await service.GetAsync(first.HouseholdId, deleted: true))!.Input);
     }
 
     [Fact, Trait("Acceptance", "T-ARC-03")]

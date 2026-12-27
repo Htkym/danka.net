@@ -51,8 +51,14 @@ internal static class DatasetSchema
             $"CASE WHEN {month} IN (4,6,9,11) THEN 30 WHEN {month} = 2 THEN 28 + CASE WHEN {year} % 4 = 0 AND ({year} % 100 <> 0 OR {year} % 400 = 0) THEN 1 ELSE 0 END ELSE 31 END)");
     }
 
-    internal static void ConfigureCommon(ModelBuilder model)
+    internal static void ConfigureCommon(ModelBuilder model, int version)
     {
+        foreach (var entity in model.Model.GetEntityTypes().Where(e => typeof(ICsvImportedRecord).IsAssignableFrom(e.ClrType)).ToArray())
+        {
+            var row = model.Entity(entity.ClrType);
+            if (version < 3) row.Ignore(nameof(ICsvImportedRecord.ImportBatchId));
+            else row.HasOne(typeof(CsvImportBatch)).WithMany().HasForeignKey(nameof(ICsvImportedRecord.ImportBatchId));
+        }
         model.Ignore<Entity>();
         model.Ignore<SoftDeletableEntity>();
         foreach (var entity in model.Model.GetEntityTypes().ToArray())
@@ -69,7 +75,15 @@ internal static class DatasetSchema
                 }
                 if (type.IsEnum)
                 {
-                    var allowed = string.Join(",", Enum.GetNames(type).Select(name => "'" + name + "'"));
+                    var names = version >= 3 ? Enum.GetNames(type) : type.Name switch
+                    {
+                        nameof(EntryKind) => ["Baseline", "Correction"],
+                        nameof(CurrentRecordStatus) => ["Current", "Voided"],
+                        nameof(UsageStatus) => ["Unknown", "Vacant", "InUse"],
+                        nameof(ShapeKind) => ["Rectangle"],
+                        _ => Enum.GetNames(type)
+                    };
+                    var allowed = string.Join(",", names.Select(name => "'" + name + "'"));
                     var owner = entity.IsOwned() ? entity.FindOwnership()!.PrincipalEntityType : entity;
                     model.Entity(owner.ClrType).ToTable(table => table.HasCheckConstraint("CK_" + owner.GetTableName() + "_" + column, $"\"{column}\" IN ({allowed})"));
                 }

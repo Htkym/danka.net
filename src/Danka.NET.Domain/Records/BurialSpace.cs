@@ -2,10 +2,12 @@ using Danka.NET.Domain.Dates;
 
 namespace Danka.NET.Domain.Records;
 
-public sealed class BurialSpace : SoftDeletableEntity
+public sealed class BurialSpace : SoftDeletableEntity, ICsvImportedRecord
 {
+    public Guid? ImportBatchId { get; set; }
     public Guid BurialSiteId { get; set; }
     public Guid NumberingScopeNodeId { get; set; }
+    public string CodeSearchKey { get; set; } = "";
     public string CodeRaw { get; set; } = "";
     public string CodeKey { get; set; } = "";
     public BurialSpaceKind Kind { get; set; }

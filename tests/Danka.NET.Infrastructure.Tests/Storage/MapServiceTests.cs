@@ -2,6 +2,7 @@ using Danka.NET.Application.Burial;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Maps;
 using Danka.NET.Application.Storage;
+using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Maps;
 using Danka.NET.Domain.Records;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,101 @@ public sealed class MapServiceTests : IDisposable
 {
     private readonly WorkspaceFixture fixture = new();
     private MapService Service => new(fixture.Transactions, fixture.Session, new UnusedAssetStore(), fixture.Clock);
+
+    [Fact]
+    public async Task ThreeHundredPlotsLinkByScopedCodeAndVerifyInOneRevision()
+    {
+        await fixture.SignInAsync();
+        var burial = new BurialService(fixture.Transactions, fixture.Session, fixture.Clock);
+        var site = Guid.NewGuid();
+        await burial.SaveSiteAsync(new(Guid.NewGuid(), site, 0, new("架空墓地", BurialSiteKind.Cemetery)));
+        var scope = Assert.Single(await burial.LocationsAsync(site)).Id;
+        var series = new BurialSeries("東-A-", 1, 3, 300);
+        var request = new RegisterBurialSpaces(Guid.NewGuid(), Guid.NewGuid(), site, scope, BurialSpaceKind.GravePlot, series,
+            "全区画の所在を台帳と現地で確認", RestrictionStatus.None);
+        var result = await burial.RegisterSpacesAsync(request);
+        Assert.Equal(result, await burial.RegisterSpacesAsync(request));
+        var duplicate = request with { OperationId = Guid.NewGuid(), FirstSpaceId = Guid.NewGuid(), Series = new("東-Ａ-", 300, 3, 50) };
+        Assert.Equal("SPACE_CODE_EXISTS", (await Assert.ThrowsAsync<UseCaseException>(() => burial.RegisterSpacesAsync(duplicate).AsTask())).Code);
+        var spaces = await burial.ListAsync(site, scope);
+        Assert.Equal(300, spaces.Count);
+        Assert.All(spaces, value => Assert.Equal(UsageStatus.Unknown, value.Input.UsageStatus));
+        var ids = series.Resolve(spaces.Reverse().ToList(), site, scope);
+        Assert.Equal(request.FirstSpaceId, ids[0]);
+        Assert.Equal("東-A-300", spaces.Single(value => value.Id == ids[^1]).Input.CodeRaw);
+        var history = new MapEditHistory(1600, 1200, []);
+        history.AddGrid(15, 20, 4, ids);
+        var revision = Guid.NewGuid();
+        var saved = await Service.SaveDraftAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, revision, 0, site, "東区画", new(1600, 1200, history.Current)));
+        var shapes = history.Current.Select(shape => shape.ShapeId).ToArray();
+        var check = new VerifyMapShapes(Guid.NewGuid(), revision, saved.Revision, shapes, VerificationStatus.Confirmed, "全区画と地図を現地照合した");
+        var missing = check with { OperationId = Guid.NewGuid(), ShapeIds = [shapes[0], Guid.NewGuid()] };
+        await Assert.ThrowsAsync<UseCaseException>(() => Service.VerifyShapesAsync(missing).AsTask());
+        var verified = await Service.VerifyShapesAsync(check);
+        Assert.Equal(verified, await Service.VerifyShapesAsync(check));
+        Assert.Equal(saved.Revision + 1, verified.Revision);
+        Assert.Empty(await Service.DiagnosticsAsync(revision));
+        await Service.PublishAsync(new(Guid.NewGuid(), revision, verified.Revision, ""));
+        var published = (await Service.RevisionAsync(revision))!;
+        Assert.Equal(ids, published.Content.Shapes.Select(shape => shape.BurialSpaceId!.Value));
+        Assert.All(published.Content.Shapes, shape => Assert.NotNull(shape.VerificationRecordId));
+        using var db = fixture.Database.OpenContext();
+        Assert.Equal(300, db.Set<MapVerificationRecord>().Count());
+        var next = request with { OperationId = Guid.NewGuid(), FirstSpaceId = Guid.NewGuid(), Series = new("東-B-", 1, 2, 1), LocationEvidence = null };
+        await burial.RegisterSpacesAsync(next);
+        Assert.Equal(VerificationStatus.Unverified, Assert.Single(await burial.ListAsync(site, scope, "東-B-01")).Input.CheckStatus);
+    }
+
+    [Fact]
+    public async Task MapRevisionsPreserveFacilitiesAndInvalidateEvidenceForChangedContoursOnly()
+    {
+        await fixture.SignInAsync();
+        var (site, space) = await AddSiteAndSpaceAsync();
+        var shape = new MapShapeDraft(Guid.NewGuid(), new(20, 20, 40, 30), space, null, 0, 15,
+            new([new(0, 0), new(1, 0), new(1, 0.4), new(0.5, 0.4), new(0.5, 1), new(0, 1)]));
+        var markers = Enum.GetValues<FacilityKind>().Select((kind, i) => new MapMarkerDraft(Guid.NewGuid(), kind, new(10 + i * 15, 80))).ToArray();
+        var initial = new SaveMapDraft(Guid.NewGuid(), Guid.NewGuid(), 0, Guid.NewGuid(), 0, site, "架空図面", new(100, 100, [shape], Markers: markers));
+        var saved = await Service.SaveDraftAsync(initial);
+        Assert.Equal(saved, await Service.SaveDraftAsync(initial));
+        var read = (await Service.RevisionAsync(initial.RevisionId))!;
+        Assert.Equal(shape, read.Content.Shapes.Single());
+        Assert.Equal(markers.OrderBy(value => value.Id), read.Content.Markers!);
+        var verified = await Service.VerifyShapeAsync(new(Guid.NewGuid(), read.Id, read.Revision, shape.ShapeId,
+            Danka.NET.Domain.Dates.VerificationStatus.Confirmed, "現地で確認"));
+        var published = await Service.PublishAsync(new(Guid.NewGuid(), read.Id, verified.Revision, "区画は確認中"));
+        var source = (await Service.RevisionAsync(read.Id))!;
+        var copy = initial with
+        {
+            OperationId = Guid.NewGuid(), RevisionId = Guid.NewGuid(), BaseRevisionId = read.Id,
+            ExpectedDocumentRevision = published.DocumentRevision, Content = source.Content
+        };
+        var copied = await Service.SaveDraftAsync(copy);
+        var moved = markers[0] with { Position = new(40, 90) };
+        var edit = copy with
+        {
+            OperationId = Guid.NewGuid(), ExpectedRevision = copied.Revision, ExpectedDocumentRevision = copied.DocumentRevision,
+            Reason = "入口の位置を変更", Content = source.Content with { Markers = [moved] }
+        };
+        var adjusted = await Service.SaveDraftAsync(edit);
+        var draft = (await Service.RevisionAsync(copy.RevisionId))!;
+        Assert.NotEqual(source.ContentDigest, draft.ContentDigest);
+        Assert.Equal(moved, draft.Content.Markers!.Single());
+        var verifiedShape = draft.Content.Shapes.Single();
+        Assert.NotNull(verifiedShape.VerificationRecordId);
+        var rotated = edit with
+        {
+            OperationId = Guid.NewGuid(), ExpectedRevision = adjusted.Revision, ExpectedDocumentRevision = adjusted.DocumentRevision,
+            Reason = "向きを変更", Content = draft.Content with { Shapes = [verifiedShape with { RotationDegrees = 45 }] }
+        };
+        await Service.SaveDraftAsync(rotated);
+        var result = (await Service.RevisionAsync(copy.RevisionId))!;
+        Assert.Null(result.Content.Shapes.Single().VerificationRecordId);
+        Assert.NotEqual(draft.ContentDigest, result.ContentDigest);
+        var unchanged = (await Service.RevisionAsync(read.Id))!;
+        Assert.Equal(source.ContentDigest, unchanged.ContentDigest);
+        Assert.Equal(markers.Length, unchanged.Content.Markers!.Count);
+        Assert.Equal(source.Content.Shapes, unchanged.Content.Shapes);
+    }
 
     [Fact, Trait("Acceptance", "T-MAP-08")]
     public async Task DiagnosticsDistinguishUnconfirmedLocationFromMissingShape()
@@ -138,6 +234,33 @@ public sealed class MapServiceTests : IDisposable
         Assert.Equal("ACCESS_DENIED", (await Assert.ThrowsAsync<UseCaseException>(() => Service.PublishAsync(new(Guid.NewGuid(), revisionId, saved.Revision, "内部運用")).AsTask())).Code);
     }
 
+    [Fact]
+    public async Task DiagnosticAssetVerificationRejectsConcurrentLedgerChanges()
+    {
+        await fixture.SignInAsync();
+        var (site, _) = await AddSiteAndSpaceAsync();
+        var store = new FixturePngStore();
+        var service = new MapService(fixture.Transactions, fixture.Session, store, fixture.Clock);
+        var original = NewImage(AssetKind.OriginalImage);
+        var visitor = NewImage(AssetKind.VisitorMapImage);
+        visitor.DerivativeOfAssetId = original.Id;
+        visitor.MetadataPolicy = MetadataPolicy.ReencodedWithoutMetadata;
+        using (var db = fixture.Database.OpenContext()) { db.AddRange(original, visitor); db.SaveChanges(); }
+        var revision = Guid.NewGuid();
+        await service.SaveDraftAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, revision, 0, site, "照合中の図",
+            new(100, 100, [], VisitorBackground: new(visitor.Id, 1, 0, 0))));
+        store.OnRead = () =>
+        {
+            using var db = fixture.Database.OpenContext();
+            db.Set<DatasetMetadata>().Single().ContentChangeSequence++;
+            db.SaveChanges();
+        };
+        var failure = await Assert.ThrowsAsync<UseCaseException>(() => service.DiagnosticsAsync(revision).AsTask());
+        Assert.Equal("CONFLICT", failure.Code);
+        store.OnRead = fixture.Session.Lock;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.DiagnosticsAsync(revision).AsTask());
+    }
+
     [Fact, Trait("Acceptance", "T-MAP-10"), Trait("Acceptance", "T-MAP-11"), Trait("Acceptance", "T-PDF-02")]
     public async Task ApprovedBackgroundRoundTripsAndPublicationSwapRollsBackBeforeRetry()
     {
@@ -199,7 +322,13 @@ public sealed class MapServiceTests : IDisposable
     {
         internal static readonly byte[] Png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nQEAAAAASUVORK5CYII=");
         public ValueTask<StoredAsset> WriteAsync(Guid assetId, ReadOnlyMemory<byte> plaintext, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public ValueTask<byte[]> ReadAsync(StoredAsset asset, CancellationToken cancellationToken = default) => new(Png.ToArray());
+        internal Action? OnRead { get; set; }
+        public ValueTask<byte[]> ReadAsync(StoredAsset asset, CancellationToken cancellationToken = default)
+        {
+            OnRead?.Invoke();
+            cancellationToken.ThrowIfCancellationRequested();
+            return new(Png.ToArray());
+        }
     }
 
     private async Task<(Guid SiteId, Guid SpaceId)> AddSiteAndSpaceAsync()

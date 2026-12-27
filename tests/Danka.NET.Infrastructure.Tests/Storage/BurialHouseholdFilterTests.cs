@@ -46,6 +46,11 @@ public sealed class BurialHouseholdFilterTests : IDisposable
             await db.SaveChangesAsync();
         }
 
+        var list = await service.ListAsync(householdId: householdId);
+        Assert.Equal([rightSpace.Id, intermentSpace.Id], list.Select(row => row.Id));
+        Assert.Equal("対象世帯", list[0].CurrentHolders);
+        Assert.Equal("", list[1].CurrentHolders);
+        Assert.Equal(rightSpace.Id, Assert.Single(await service.ListAsync(siteId, rootId, householdId: householdId, take: 1)).Id);
         var handler = new GetBurialSpacesHandler(service);
         var first = await handler.HandleAsync(new GetBurialSpaces(HouseholdId: householdId, Take: 1), CancellationToken.None);
         var second = await handler.HandleAsync(new GetBurialSpaces(HouseholdId: householdId, Skip: 1, Take: 1), CancellationToken.None);

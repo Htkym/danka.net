@@ -85,7 +85,7 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
             mode is Mode.Create or Mode.Restore or Mode.Upgrade ? Link("Back", "戻る", Mode.Open) : null)
             .WithKey(mode.ToString()).Padding(32);
         return Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()],
-            TitleBar("Danka.NET"),
+            TitleBar("Danka.NET").AutoRefreshDragRegions().RightHeader(Guide()),
             FormScroll(Border(fields).Background(Theme.LayerFill).CornerRadius(8).MaxWidth(508).Margin(24)
                 .HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Center)).Grid(row: 1)
                 .IsEnabled(!Busy).Set(scroll => scroll.VerticalContentAlignment = VerticalAlignment.Center));

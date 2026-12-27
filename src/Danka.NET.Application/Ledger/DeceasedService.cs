@@ -6,7 +6,7 @@ using Danka.NET.Domain.Text;
 
 namespace Danka.NET.Application.Ledger;
 
-public sealed class DeceasedService
+public sealed partial class DeceasedService
 {
     private readonly WorkspaceExecutor executor;
     private readonly AuthenticationSession session;
@@ -18,16 +18,32 @@ public sealed class DeceasedService
 
     public ValueTask<LedgerSaveResult> SaveAsync(SaveDeceased request, CancellationToken cancellationToken = default)
     {
+        ValidateSave(request);
+        return executor.ExecuteAsync(request.OperationId, "Deceased.Save.v1", Permission.EditLedger, request, async (operation, input, token) =>
+        {
+            if (input.ExpectedRevision == 0 &&
+                (await operation.Transaction.People.DeathMembershipsAsync(input.Input.PersonId, token).ConfigureAwait(false)).Any(link => link.IsRepresentative))
+                throw SuccessorRequired();
+            return await SaveCoreAsync(operation, input, token).ConfigureAwait(false);
+        }, cancellationToken);
+    }
+
+    public ValueTask<IReadOnlyList<DeceasedListRow>> ListAsync(string? search = null, Guid? householdId = null, bool deleted = false, int? take = null, CancellationToken cancellationToken = default)
+    {
+        InputValidation.Text(search, "検索語", 1024);
+        if (take is < 1 or > 100) throw new UseCaseException("VALIDATION_FAILED", "一覧の表示範囲を確認してください。");
+        var key = Danka.NET.Domain.Text.SearchText.Normalize(search);
+        return executor.ReadAsync(deleted ? Permission.DeleteOrRestore : Permission.Read, (transaction, token) =>
+            transaction.People.ListDeceasedAsync(key, householdId, deleted, take, token), cancellationToken);
+    }
+
+    private static void ValidateSave(SaveDeceased request)
+    {
         ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(request.Input);
         var input = request.Input;
-        InputValidation.Text(input.SecularNameRaw, "俗名", 512, true); InputValidation.Text(input.SecularReadingRaw, "俗名の読み", 512);
-        InputValidation.Text(input.RecordedAgeLabel, "年齢の種別", 128); InputValidation.Text(input.RecordedAgeText, "年齢の原記載", 512);
-        InputValidation.Text(input.NoteRaw, "備考", 16384); InputValidation.Text(input.DharmaNameRaw, "法名", 4096); InputValidation.Text(input.DharmaReadingRaw, "法名の読み", 4096);
-        if (!string.IsNullOrEmpty(input.DharmaNameRaw) || !string.IsNullOrEmpty(input.DharmaReadingRaw))
-            InputValidation.Text(input.DharmaNameRaw, "法名", 4096, true);
+        ValidateInput(input);
         InputValidation.Text(request.Reason, "変更理由", 2048, request.ExpectedRevision != 0);
-        LedgerValidation.DateText(input.DeathDate);
-        if (input.DeathDate is null || input.PersonId == Guid.Empty) throw LedgerRelations.Invalid();
+        if (input.PersonId == Guid.Empty) throw LedgerRelations.Invalid();
         LedgerValidation.Relations(request.Households, value => value.HouseholdId);
         LedgerValidation.Relations(request.RelatedPeople, value => value.RelatedPersonId);
         foreach (var link in request.Households) { InputValidation.Text(link.RelationshipRaw, "家との関係", 512); InputValidation.Text(link.NoteRaw, "関係の備考", 4096); }
@@ -35,13 +51,25 @@ public sealed class DeceasedService
         {
             InputValidation.Text(link.RelationshipRaw, "人物との関係", 512); InputValidation.Text(link.RoleLabelRaw, "役割", 512); InputValidation.Text(link.NoteRaw, "関係の備考", 4096);
         }
-        return executor.ExecuteAsync(request.OperationId, "Deceased.Save.v1", Permission.EditLedger, request, SaveCoreAsync, cancellationToken);
     }
 
-    public ValueTask<DeceasedDetails?> GetAsync(Guid id, CancellationToken cancellationToken = default) => executor.ReadAsync<DeceasedDetails?>(Permission.Read, async (transaction, token) =>
+    internal static void ValidateInput(DeceasedInput input)
+    {
+        InputValidation.Text(input.SecularNameRaw, "俗名", 512, true); InputValidation.Text(input.SecularReadingRaw, "俗名の読み", 512);
+        InputValidation.Text(input.RecordedAgeLabel, "年齢の種別", 128); InputValidation.Text(input.RecordedAgeText, "年齢の原記載", 512);
+        InputValidation.Text(input.NoteRaw, "備考", 16384); InputValidation.Text(input.DharmaNameRaw, "法名", 4096); InputValidation.Text(input.DharmaReadingRaw, "法名の読み", 4096);
+        if (!string.IsNullOrEmpty(input.DharmaNameRaw) || !string.IsNullOrEmpty(input.DharmaReadingRaw))
+            InputValidation.Text(input.DharmaNameRaw, "法名", 4096, true);
+        LedgerValidation.DateText(input.DeathDate);
+        if (input.DeathDate is null) throw LedgerRelations.Invalid();
+    }
+
+    public ValueTask<DeceasedDetails?> GetAsync(Guid id, CancellationToken cancellationToken = default, bool deleted = false) => executor.ReadAsync<DeceasedDetails?>(deleted ? Permission.DeleteOrRestore : Permission.Read, async (transaction, token) =>
     {
         var row = await transaction.People.FindDeceasedAsync(id, token).ConfigureAwait(false);
-        return row is null || row.IsDeleted ? null : await DetailsAsync(transaction.People, row, token).ConfigureAwait(false);
+        if (row is null || row.IsDeleted != deleted) return null;
+        var details = (await DetailsAsync(transaction.People, [row], token).ConfigureAwait(false))[0];
+        return details with { DharmaNames = await DharmaNames.HistoryAsync(transaction.People, row.PersonId, token).ConfigureAwait(false) };
     }, cancellationToken);
 
     public ValueTask<IReadOnlyList<DeceasedDetails>> SearchAsync(string? search = null, Guid? householdId = null, bool deleted = false, int skip = 0, int take = 100, CancellationToken cancellationToken = default)
@@ -51,10 +79,7 @@ public sealed class DeceasedService
         return executor.ReadAsync<IReadOnlyList<DeceasedDetails>>(deleted ? Permission.DeleteOrRestore : Permission.Read, async (transaction, token) =>
         {
             var rows = await transaction.People.SearchDeceasedAsync(SearchText.Normalize(search), householdId, deleted, skip, take, token).ConfigureAwait(false);
-            var results = new List<DeceasedDetails>(rows.Count);
-            // ponytail: bounded per-row relations; batch if measured list latency requires it.
-            foreach (var row in rows) results.Add(await DetailsAsync(transaction.People, row, token).ConfigureAwait(false));
-            return results;
+            return await DetailsAsync(transaction.People, rows, token).ConfigureAwait(false);
         }, cancellationToken);
     }
 
@@ -89,52 +114,45 @@ public sealed class DeceasedService
         if ((await repository.FindPersonAsync(input.PersonId, token).ConfigureAwait(false)) is not { IsDeleted: false }) throw LedgerRelations.Invalid();
         if (await repository.HasDeceasedAsync(input.PersonId, request.DeceasedId, token).ConfigureAwait(false))
             throw new UseCaseException("DECEASED_ALREADY_EXISTS", "この人物の過去帳はすでにあります。既存の記録を編集または復元してください。");
-        var before = existing is null ? null : await DetailsAsync(repository, existing, token).ConfigureAwait(false);
+        var before = existing is null ? null : (await DetailsAsync(repository, [existing], token).ConfigureAwait(false))[0];
+        input = await DharmaNames.SaveDeceasedAsync(operation, input, existing is null, request.Reason, RequireRemoval, token).ConfigureAwait(false);
         var row = existing ?? new DeceasedRecord { Id = request.DeceasedId, PersonId = input.PersonId };
         row.SecularNameRaw = input.SecularNameRaw; row.SecularReadingRaw = input.SecularReadingRaw;
         row.SecularSearchKey = SearchText.Normalize(input.SecularNameRaw) + "\n" + SearchText.Normalize(input.SecularReadingRaw);
         row.DeathDate = LedgerValidation.Date(input.DeathDate, existing?.DeathDate, operation)!;
         row.RecordedAgeLabel = input.RecordedAgeLabel; row.RecordedAgeText = input.RecordedAgeText; row.NoteRaw = input.NoteRaw;
         if (existing is null) repository.Add(row); else repository.Update(row);
-        await LedgerRelations.ApplyAsync(operation, request.Households, await repository.DeceasedHouseholdsAsync(row.Id, token).ConfigureAwait(false), value => value.Id,
+        await LedgerRelations.ApplyAsync(operation, request.Households, await repository.DeceasedHouseholdsAsync([row.Id], token).ConfigureAwait(false), value => value.Id,
             async (value, ct) => { if ((await operation.Transaction.Households.FindAsync(value.HouseholdId, ct).ConfigureAwait(false)) is not { IsDeleted: false }) throw LedgerRelations.Invalid(); },
             value => new DeceasedHouseholdLink { Id = value.Id, DeceasedRecordId = row.Id, HouseholdId = value.HouseholdId, RelationshipRaw = value.RelationshipRaw, NoteRaw = value.NoteRaw },
             (link, value) => { if (link.HouseholdId != value.HouseholdId) throw LedgerRelations.Invalid(); link.RelationshipRaw = value.RelationshipRaw; link.NoteRaw = value.NoteRaw; },
             repository.Add, RequireRemoval, request.Reason, token).ConfigureAwait(false);
-        await LedgerRelations.ApplyAsync(operation, request.RelatedPeople, await repository.DeceasedPeopleAsync(row.Id, token).ConfigureAwait(false), value => value.Id,
+        await LedgerRelations.ApplyAsync(operation, request.RelatedPeople, await repository.DeceasedPeopleAsync([row.Id], token).ConfigureAwait(false), value => value.Id,
             async (value, ct) => { if ((await repository.FindPersonAsync(value.RelatedPersonId, ct).ConfigureAwait(false)) is not { IsDeleted: false }) throw LedgerRelations.Invalid(); },
             value => new DeceasedPersonLink { Id = value.Id, DeceasedRecordId = row.Id, RelatedPersonId = value.RelatedPersonId, RelationshipRaw = value.RelationshipRaw, RoleLabelRaw = value.RoleLabelRaw, NoteRaw = value.NoteRaw },
             (link, value) => { if (link.RelatedPersonId != value.RelatedPersonId) throw LedgerRelations.Invalid(); link.RelationshipRaw = value.RelationshipRaw; link.RoleLabelRaw = value.RoleLabelRaw; link.NoteRaw = value.NoteRaw; },
             repository.Add, RequireRemoval, request.Reason, token).ConfigureAwait(false);
-        var name = await repository.CurrentDharmaNameAsync(row.PersonId, token).ConfigureAwait(false);
-        var oldName = name is null ? null : new { name.NameRaw, name.ReadingRaw };
-        if (string.IsNullOrWhiteSpace(input.DharmaNameRaw))
-        {
-            if (name is not null)
-            {
-                RequireRemoval(); InputValidation.Text(request.Reason, "法名の解除理由", 2048, true);
-                name.Status = CurrentRecordStatus.Voided;
-                operation.Audit(nameof(DharmaNameRecord), name.Id, "RemoveName", request.Reason, new { before = oldName });
-            }
-        }
-        else
-        {
-            if (name is null) { name = new DharmaNameRecord { Id = Guid.NewGuid(), PersonId = row.PersonId }; repository.Add(name); }
-            name.NameRaw = input.DharmaNameRaw; name.ReadingRaw = input.DharmaReadingRaw;
-            name.SearchKey = SearchText.Normalize(input.DharmaNameRaw) + "\n" + SearchText.Normalize(input.DharmaReadingRaw);
-            operation.Audit(nameof(DharmaNameRecord), name.Id, "SaveName", request.Reason, new { before = oldName, after = new { name.NameRaw, name.ReadingRaw } });
-        }
         operation.Audit(nameof(DeceasedRecord), row.Id, existing is null ? "Create" : "Update", request.Reason, new { before = before?.Input, after = input with { DeathDate = row.DeathDate } });
         return new(row.Id, checked(request.ExpectedRevision + 1), operation.ResultContentSequence);
     }
 
     private void RequireRemoval() => session.Capture(Permission.DeleteOrRestore);
-    private static async ValueTask<DeceasedDetails> DetailsAsync(IPeopleRepository repository, DeceasedRecord row, CancellationToken token)
+    private static async ValueTask<DeceasedDetails[]> DetailsAsync(IPeopleRepository repository, IReadOnlyList<DeceasedRecord> rows, CancellationToken token)
     {
-        var name = await repository.CurrentDharmaNameAsync(row.PersonId, token).ConfigureAwait(false);
-        var person = await repository.FindPersonAsync(row.PersonId, token).ConfigureAwait(false);
-        return new(row.Id, row.Revision, new(row.PersonId, row.SecularNameRaw, row.DeathDate, row.SecularReadingRaw, row.RecordedAgeLabel, row.RecordedAgeText, row.NoteRaw, name?.NameRaw, name?.ReadingRaw),
-            (await repository.DeceasedHouseholdsAsync(row.Id, token).ConfigureAwait(false)).Select(link => new HouseholdRelationInput(link.Id, link.HouseholdId, link.RelationshipRaw, link.NoteRaw)).ToArray(),
-            (await repository.DeceasedPeopleAsync(row.Id, token).ConfigureAwait(false)).Select(link => new RelatedPersonInput(link.Id, link.RelatedPersonId, link.RelationshipRaw, link.RoleLabelRaw, link.NoteRaw)).ToArray(), person?.BirthDate, row.IsDeleted);
+        if (rows.Count == 0) return [];
+        var ids = rows.Select(row => row.Id).ToArray();
+        var people = (await repository.DeceasedPeopleInfoAsync(rows.Select(row => row.PersonId).ToArray(), token).ConfigureAwait(false))
+            .ToDictionary(p => p.PersonId);
+        var homes = (await repository.DeceasedHouseholdsAsync(ids, token).ConfigureAwait(false)).ToLookup(l => l.DeceasedRecordId);
+        var related = (await repository.DeceasedPeopleAsync(ids, token).ConfigureAwait(false)).ToLookup(l => l.DeceasedRecordId);
+        return rows.Select(row =>
+        {
+            var person = people[row.PersonId];
+            return new DeceasedDetails(row.Id, row.Revision, new(row.PersonId, row.SecularNameRaw, row.DeathDate, row.SecularReadingRaw,
+                row.RecordedAgeLabel, row.RecordedAgeText, row.NoteRaw, person.DharmaName, person.Reading),
+                homes[row.Id].Select(link => new HouseholdRelationInput(link.Id, link.HouseholdId, link.RelationshipRaw, link.NoteRaw)).ToArray(),
+                related[row.Id].Select(link => new RelatedPersonInput(link.Id, link.RelatedPersonId, link.RelationshipRaw, link.RoleLabelRaw, link.NoteRaw)).ToArray(),
+                person.BirthDate, row.IsDeleted);
+        }).ToArray();
     }
 }

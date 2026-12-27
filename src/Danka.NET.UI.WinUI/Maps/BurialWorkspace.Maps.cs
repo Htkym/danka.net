@@ -25,16 +25,25 @@ internal sealed partial class BurialWorkspace
     private string mapName = "";
     private string mapReason = "";
     private Guid? mapSelection;
+    private HashSet<Guid> mapSelected = [];
     private MapAction mapAction;
     private bool mapPending;
     private bool mapInspector;
     private int mapTab;
     private VirtualListRef? mapList;
 
-    private MapShapeDraft? MapShape => mapHistory.Current.FirstOrDefault(shape => shape.ShapeId == mapSelection);
+    private MapShapeIndex? mapIndex;
+    private MapShapeIndex ShapeIndex => mapIndex?.Source == mapHistory.Current ? mapIndex :
+        mapIndex = new(mapHistory.Current, mapContent.CanvasWidth, mapContent.CanvasHeight);
+    private MapShapeDraft? MapShape => ShapeIndex.Find(mapSelection);
+    private MapDraftInput CurrentMap => mapContent with
+    {
+        Shapes = mapHistory.Current, Markers = mapHistory.Markers.Count == 0 ? null : mapHistory.Markers
+    };
     private bool MapDirty => mapSource is { } source && (mapPending || mapAction != MapAction.Draft ||
         source.Version.Revision == 0 || mapName != source.Document.InternalNameRaw || mapContent != source.Version.Content ||
-        !mapHistory.Current.SequenceEqual(source.Version.Content.Shapes));
+        !mapHistory.Current.SequenceEqual(source.Version.Content.Shapes) ||
+        !mapHistory.Markers.SequenceEqual(source.Version.Content.Markers ?? []));
     private bool MapReasonRequired => MapDirty && mapSource?.Version.Revision > 0;
     private bool MapEditable => mapSource?.Version.Status == MapRevisionStatus.Draft && Allowed(Permission.EditDraftMap)
         && mapAction == MapAction.Draft && !mapPending;
@@ -60,7 +69,7 @@ internal sealed partial class BurialWorkspace
         {
             if (mapPending || mapAction != MapAction.Draft)
             {
-                SelectMapShape(mapSelection);
+                SelectedSpaceId = MapShape?.BurialSpaceId;
                 return;
             }
             SelectMapSpace();
@@ -105,12 +114,11 @@ internal sealed partial class BurialWorkspace
         var diagnostics = await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetMapDiagnostics(version.Id), token), ct);
         var codes = Spaces.Where(s => s.Input.BurialSiteId == site && !s.IsDeleted).ToDictionary(s => s.Id, s => s.Input.CodeRaw);
         var missing = version.Content.Shapes.Where(s => s.BurialSpaceId.HasValue).Select(s => s.BurialSpaceId!.Value).Except(codes.Keys).ToHashSet();
-        for (var skip = 0; missing.Count != 0; skip += 100)
+        if (missing.Count != 0)
         {
-            var page = await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetBurialSpaces(site, Skip: skip), token), ct);
+            var page = await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetBurialSpaceList(site), token), ct);
             foreach (var space in page)
                 if (missing.Remove(space.Id)) codes[space.Id] = space.Input.CodeRaw;
-            if (page.Count < 100) break;
         }
         if (target is not null)
         {
@@ -124,12 +132,12 @@ internal sealed partial class BurialWorkspace
         EnsureActive(ct);
         if (site != SiteId || selected != SelectedSpaceId) throw MapChanged();
         var same = version.Id == mapSource?.Version.Id;
-        var keep = same && selected is null ? mapSelection : null;
+        var keep = same && (mapPending || selected is null || selected == MapShape?.BurialSpaceId) ? mapSelected : null;
         mapDocuments = documents;
         mapSaved = new(document, version, diagnostics, codes);
         ResetMap(mapSaved, !same);
         if (target is not null) SelectMapShape(target.ShapeId, true);
-        else if (keep is not null) SelectMapShape(keep);
+        else if (keep is { Count: > 0 }) SelectMapShapes(keep);
         else SelectMapSpace();
     }
 
@@ -138,11 +146,14 @@ internal sealed partial class BurialWorkspace
         mapSource = source;
         mapName = source?.Document.InternalNameRaw ?? "";
         mapContent = source?.Version.Content ?? new(1000, 700, []);
-        mapHistory = new(mapContent.CanvasWidth, mapContent.CanvasHeight, mapContent.Shapes);
+        mapHistory = new(mapContent.CanvasWidth, mapContent.CanvasHeight, mapContent.Shapes, mapContent.Markers);
         mapReason = "";
         mapPending = false;
         mapAction = MapAction.Draft;
         mapSelection = null;
+        mapSelected = [];
+        mapMarkerId = null;
+        mapEditVertices = false;
         mapDrag = null;
         mapTool = MapTool.Select;
         if (resetView)
@@ -150,6 +161,9 @@ internal sealed partial class BurialWorkspace
             mapInspector = false;
             mapList = null;
             mapTab = 0;
+            mapGrid = null;
+            mapInternalBackground = false;
+            mapInternalZoom = false;
             mapLayer = mapContent.InternalBackground is not null ? 1 : 0;
             mapGuide = new();
             FitMap();
@@ -195,15 +209,19 @@ internal sealed partial class BurialWorkspace
         if (mapSource is not { } source || !CanSaveMap)
             throw new UseCaseException("MAP_SAVE_INVALID", "地図名と変更理由、選択中の版を確認してください。");
         var (document, version, _, _) = source;
-        var content = mapContent with { Shapes = mapHistory.Current };
+        var content = CurrentMap;
         var reason = MapReasonRequired ? mapReason : null;
-        var shapeId = mapSelection;
+        var selected = mapSelected;
         var name = mapName;
         var action = mapAction;
         if (!mapPending)
         {
             if (action == MapAction.Approve)
                 await ConfirmMapImageAsync(source, ct);
+            else if (action is MapAction.ConfirmShape or MapAction.FlagShape && selected.Count > 1 &&
+                !await Runtime.Interaction.ConfirmAsync(MapActionLabel,
+                    $"「{mapName}」第{version.Version}版で選択した{selected.Count}区画すべてに同じ照合理由を記録します。", ct))
+                return;
             else if (action is MapAction.Publish or MapAction.Revoke &&
                 !await Runtime.Interaction.ConfirmAsync(MapActionLabel, action == MapAction.Publish
                     ? $"「{mapName}」第{version.Version}版を公開します。診断結果と変更理由を確認しましたか。"
@@ -211,9 +229,9 @@ internal sealed partial class BurialWorkspace
                 throw new UseCaseException("MAP_CANCELLED", "処理を中止しました。");
         }
         EnsureActive(ct);
-        if (source != mapSource || name != mapName || shapeId != mapSelection || action != mapAction || content != (mapContent with { Shapes = mapHistory.Current }) ||
+        if (source != mapSource || name != mapName || selected != mapSelected || action != mapAction || content != CurrentMap ||
             reason != (MapReasonRequired ? mapReason : null)) throw MapChanged();
-        var operation = Operation((action, document.Id, document.Revision, version.Id, version.Revision, name, content, shapeId, reason));
+        var operation = Operation((action, document.Id, document.Revision, version.Id, version.Revision, name, content, selected, reason));
         var retry = mapPending;
         mapPending = true;
         try
@@ -233,8 +251,8 @@ internal sealed partial class BurialWorkspace
                     break;
                 case MapAction.ConfirmShape or MapAction.FlagShape:
                     var result = action == MapAction.ConfirmShape ? VerificationStatus.Confirmed : VerificationStatus.NeedsReview;
-                    await Send(MapPermission, (bus, t) => bus.SendAsync(new VerifyMapShape(operation, version.Id, version.Revision,
-                        shapeId ?? throw MapChanged(), result, reason!), t), ct);
+                    await Send(MapPermission, (bus, t) => bus.SendAsync(new VerifyMapShapes(operation, version.Id, version.Revision,
+                        selected.Order().ToArray(), result, reason!), t), ct);
                     break;
                 default:
                     var draft = new SaveMapDraft(operation, document.Id, document.Revision, version.Id, version.Revision,
@@ -249,21 +267,21 @@ internal sealed partial class BurialWorkspace
             throw;
         }
         await ReadMapAsync(document.Id, version.Id, ct);
-        SelectMapShape(shapeId);
+        SelectMapShapes(selected);
         Status = action switch
         {
             MapAction.Publish => "区画図を公開しました。",
             MapAction.Approve => "来訪者用背景を承認しました。",
             MapAction.Revoke => "背景の承認を取り消しました。",
             MapAction.Draft => "下書きを保存しました。",
-            _ => "図形の照合結果を保存しました。"
+            _ => $"{selected.Count}件の図形の照合結果を保存しました。"
         };
     }
 
     private string MapActionLabel => mapPending ? "保存結果を再確認" : mapAction switch
     {
-        MapAction.ConfirmShape => "照合済みにする",
-        MapAction.FlagShape => "要確認に戻す",
+        MapAction.ConfirmShape => mapSelected.Count > 1 ? $"{mapSelected.Count}件を照合済みにする" : "照合済みにする",
+        MapAction.FlagShape => mapSelected.Count > 1 ? $"{mapSelected.Count}件を要確認に戻す" : "要確認に戻す",
         MapAction.Approve => "原寸を確認して承認",
         MapAction.Revoke => "背景の承認を取り消す",
         MapAction.Publish => "この版を公開",
@@ -276,7 +294,7 @@ internal sealed partial class BurialWorkspace
         {
             mapDrag = null;
             mapCanvas?.ReleasePointerCaptures();
-            mapCanvas?.Invalidate();
+            InvalidateMap();
             mapTool = MapTool.Select;
             Changed();
         }

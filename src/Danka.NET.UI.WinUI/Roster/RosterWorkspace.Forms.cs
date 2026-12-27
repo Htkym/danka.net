@@ -10,17 +10,19 @@ internal sealed partial class RosterWorkspace
     private Element FamilyForm(Family draft, bool editable)
     {
         var input = draft.Value.Input;
-        void Update(Func<HouseholdInput, HouseholdInput> change) =>
-            Edit(draft, family => family with { Value = family.Value with { Input = change(family.Value.Input) } });
+        void Update(Func<HouseholdInput, HouseholdInput> change, bool textOnly = false) =>
+            Edit(draft, family => family with { Value = family.Value with { Input = change(family.Value.Input) } }, textOnly);
+        var fields = NameInputs("Household", "世帯名（必須）", input.DisplayNameRaw,
+            text => Update(i => i with { DisplayNameRaw = text }, textOnly: draft.Revision == 0),
+            input.ReadingRaw, apply => Update(i => i with { ReadingRaw = apply(i.ReadingRaw) }, textOnly: true), editable);
         var related = relatives;
         var members = related?.People ?? [];
         var selected = members.FirstOrDefault(p => p.Id == input.RepresentativePersonId);
         PersonListRow?[] options = [null, .. members];
         return VStack(12,
-            NameField("HouseholdName", "世帯名（必須）", input.DisplayNameRaw, x => Update(i => i with { DisplayNameRaw = x }),
-                suggest => Update(i => i with { ReadingRaw = suggest(i.ReadingRaw) }), editable),
+            fields.Name,
             Field("HouseholdCode", "世帯番号", input.HouseholdCode, x => Update(i => i with { HouseholdCode = Optional(x) }), editable),
-            Field("HouseholdReading", "読み", input.ReadingRaw, x => Update(i => i with { ReadingRaw = Optional(x) }), editable),
+            fields.Reading,
             draft.Revision == 0 ? InitialFamily(draft, editable) : null,
             related is not null ? VStack(8, Label("家族と関連記録", 16, true),
                 members.Count > 0 ? Choice("Representative", "代表者", options, selected,
@@ -55,19 +57,18 @@ internal sealed partial class RosterWorkspace
         Element Row(InitialFamilyMember member, int index)
         {
             var key = $"InitialMember{index}";
-            void Update(Func<InitialFamilyMember, InitialFamilyMember> change) =>
-                Edit(draft, family => family with { Initial = family.Initial.Select((row, i) => i == index ? change(row) : row).ToArray() });
+            void Update(Func<InitialFamilyMember, InitialFamilyMember> change, bool textOnly = false) =>
+                Edit(draft, family => family with { Initial = family.Initial.Select((row, i) => i == index ? change(row) : row).ToArray() }, textOnly);
+            var fields = NameInputs(key, index == 0 && draft.Initial.Count == 1 ? "氏名" : "氏名（必須）", member.Person.NameRaw,
+                text => Update(row => row with { Person = row.Person with { NameRaw = text } }, textOnly: true),
+                member.Person.ReadingRaw, apply => Update(row => row with { Person = row.Person with { ReadingRaw = apply(row.Person.ReadingRaw) } }, textOnly: true), editable);
             return VStack(6,
                 Toolbar(Label(index == 0 ? "代表者" : $"家族 {index}", 15, true),
                     index > 0 && editable ? Btn(key + "Remove", "行を削除", () => Edit(draft, family => family with
                     {
                         Initial = family.Initial.Where((_, i) => i != index).ToArray()
                     })).SubtleButton() : null),
-                NameField(key + "Name", index == 0 && draft.Initial.Count == 1 ? "氏名" : "氏名（必須）", member.Person.NameRaw,
-                    text => Update(row => row with { Person = row.Person with { NameRaw = text } }),
-                    suggest => Update(row => row with { Person = row.Person with { ReadingRaw = suggest(row.Person.ReadingRaw) } }), editable),
-                Field(key + "Reading", "読み", member.Person.ReadingRaw,
-                    text => Update(row => row with { Person = row.Person with { ReadingRaw = Optional(text) } }), editable),
+                fields.Name, fields.Reading,
                 Field(key + "Relation", "続柄", member.RelationshipRaw,
                     text => Update(row => row with { RelationshipRaw = Optional(text) }), editable)).WithKey(key);
         }
@@ -83,17 +84,19 @@ internal sealed partial class RosterWorkspace
     {
         var person = draft.Value;
         var input = person.Input;
-        void Update(Func<PersonInput, PersonInput> change) =>
-            Edit(draft, member => member with { Value = member.Value with { Input = change(member.Value.Input) } });
+        void Update(Func<PersonInput, PersonInput> change, bool textOnly = false) =>
+            Edit(draft, member => member with { Value = member.Value with { Input = change(member.Value.Input) } }, textOnly);
+        var fields = NameInputs("Person", "氏名（必須）", input.NameRaw,
+            text => Update(i => i with { NameRaw = text }, textOnly: draft.Revision == 0),
+            input.ReadingRaw, apply => Update(i => i with { ReadingRaw = apply(i.ReadingRaw) }, textOnly: true), editable);
         void AddHousehold(LookupHit hit)
         {
             names[hit.Id] = hit.Name;
             Edit(draft, member => member.Link(hit.Id));
         }
         return VStack(12,
-            NameField("PersonName", "氏名（必須）", input.NameRaw, x => Update(i => i with { NameRaw = x }),
-                suggest => Update(i => i with { ReadingRaw = suggest(i.ReadingRaw) }), editable),
-            Field("PersonReading", "読み", input.ReadingRaw, x => Update(i => i with { ReadingRaw = Optional(x) }), editable),
+            fields.Name,
+            fields.Reading,
             person.Death is { } death ? Btn("LinkedDeath", "過去帳を開く", () => Close(() => Runtime.Open(Area.Memorial, death.Id))) :
             editable && draft.Revision > 0 && !person.HasDeathRecord ? Btn("RegisterDeath", "逝去を登録…", () => Close(() => Runtime.OpenDeath(draft.Id))) : null,
             LivingNameEditor(draft, editable),

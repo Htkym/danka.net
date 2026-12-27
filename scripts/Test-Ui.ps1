@@ -267,6 +267,8 @@ function Test-Roster {
         Set-Field HouseholdReading 'かくうやまだけ'
     }
     Send-Keys 'ctrl+s'
+    Wait-Enabled AddFamily
+    if ($JapaneseIme -and (Get-Field HouseholdReading) -cne 'かくうやまだけ') { throw 'The edited reading was not retained on save.' }
     Invoke-Control AddFamily
     Wait-Enabled PersonName
     Set-Field PersonName '架空山田太郎'

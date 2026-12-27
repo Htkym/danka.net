@@ -163,11 +163,13 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
         Status = "保存しました。";
     }
 
-    private void Edit<T>(T shown, Func<T, T> change) where T : RosterDraft
+    private void Edit<T>(T shown, Func<T, T> change, bool textOnly = false) where T : RosterDraft
     {
         if (Busy || deleting || current is not T latest || latest.Id != shown.Id || latest.Revision != shown.Revision) return;
+        var alreadyDirty = textOnly && Dirty;
         current = change(latest);
         if (!Dirty) reason = "";
+        else if (alreadyDirty) return;
         DetailChanged();
     }
 

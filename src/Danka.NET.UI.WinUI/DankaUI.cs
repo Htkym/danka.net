@@ -48,15 +48,36 @@ internal static partial class DankaUI
         TextInput(value ?? "", change, header: label, suggest: suggest)
             .AutomationId(id).AutomationName(label).IsEnabled(enabled).WithKey(id);
 
+    public static (Element Name, Element Reading) NameInputs(string id, string label, string name, Action<string> change,
+        string? reading, Action<Func<string?, string?>> updateReading, bool enabled)
+    {
+        Native.TextBox? target = null;
+        void ChangeReading(string text) => updateReading(_ => text.Length == 0 ? null : text);
+        var value = NameField(id + "Name", label, name, change, suggest =>
+        {
+            string? next = null;
+            updateReading(current => next = suggest(current));
+            if (next is null || target is not { Tag: InputHandler handler } box || handler.Change != ChangeReading || box.Text == next) return;
+            box.Tag = null;
+            try { box.Text = next; }
+            finally { box.Tag = handler; }
+        }, enabled);
+        var phonetic = TextInput(reading ?? "", ChangeReading,
+                header: "読み", capture: box => target = box)
+            .AutomationId(id + "Reading").AutomationName("読み").IsEnabled(enabled).WithKey(id + "Reading");
+        return (value, phonetic);
+    }
+
     private sealed record InputHandler(Action<string> Change, bool Search, ImeReading? Ime, Action<Func<string?, string?>>? Suggest);
 
     public static bool IsSearchField(Native.TextBox input) => input.Tag is InputHandler { Search: true };
 
     private static Element TextInput(string value, Action<string> change, string? header = null, string? placeholder = null,
-        Action<Func<string?, string?>>? suggest = null) =>
+        Action<Func<string?, string?>>? suggest = null, Action<Native.TextBox>? capture = null) =>
         XamlHost(static () => new Native.TextBox(), element =>
         {
             var box = (Native.TextBox)element;
+            capture?.Invoke(box);
             box.Header = header;
             box.PlaceholderText = placeholder ?? "";
             if (box.Text != value)

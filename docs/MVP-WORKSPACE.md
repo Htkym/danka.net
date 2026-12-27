@@ -10,4 +10,4 @@
 
 LocalWorkspaceManagerが開始済みのDB取引・認証・素材I/Oを追跡し、新しい処理を停止して全処理の終了を待った後にWorkspaceHandleの鍵とファイルlockを破棄する。標準DIの同じsingletonを各Applicationポートから使い、重複したDisposeでも同じ終了Taskを待つ。画面のActivationScopeが取消を要求し、managerは実際の終了まで所有資源を維持する。保存先を変える際はアプリを終了して開き直す。
 
-2026-09-20に、DB保護設定と鍵束のRecoveryKeyIdの一致、構造不正な鍵束の安全なエラーへの変換、sqlite_の正確な接頭辞によるschema検査を追加した。bootstrapと寿命の対象10件、Zendiatorの作成→ログイン→世帯保存→検索1件を確認した。作成・開く・ログイン・世帯保存/削除/検索の入口をZendiatorへ接続し、WinUI構成ルートへDI登録した。この時点の検証に画面の通し操作と可搬形式の往復は含まれない。現在の操作は [動作確認手順](V0.1-OPERATION-CHECK.md) を参照。
+2026-09-20に、DB保護設定と鍵束のRecoveryKeyIdの一致、構造不正な鍵束の安全なエラーへの変換、sqlite_の正確な接頭辞によるschema検査を追加した。bootstrapと寿命の対象10件、Zendiatorの作成→ログイン→世帯保存→検索1件を確認した。作成・開く・ログイン・世帯保存/削除/検索の入口をZendiatorへ接続し、WinUI構成ルートへDI登録した。この時点の検証に画面の通し操作と可搬形式の往復は含まれない。現在の操作は [動作確認手順](V0.3-OPERATION-CHECK.md) を参照。

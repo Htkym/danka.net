@@ -109,8 +109,8 @@ internal sealed class AdminWorkspace : WorkspaceComponent
             Field("AuditTo", "終了日（年/月/日）", filter.To, text => Filter(filter with { To = text })).Width(142),
             Field("AuditTime", "日時に含む文字", filter.Time, text => Filter(filter with { Time = text })).Width(152),
             AuditChoice("AuditActor", "操作者", actors, filter.Actor, value => Filter(filter with { Actor = value })),
-            AuditChoice("AuditEntity", "対象の種類", entities, filter.Entity, value => Filter(filter with { Entity = value })),
-            AuditChoice("AuditAction", "操作", actions, filter.Action, value => Filter(filter with { Action = value })),
+            AuditChoice("AuditEntity", "対象の種類", entities, filter.Entity, value => Filter(filter with { Entity = value }), AuditText.Entity),
+            AuditChoice("AuditAction", "操作", actions, filter.Action, value => Filter(filter with { Action = value }), AuditText.Action),
             Btn("ApplyAuditFilters", "絞り込む", () => Run(ct => ReadAuditAsync(filter, false, ct)), primary: true),
             Btn("ResetAuditFilters", "条件をクリア", () => Run(ct => ReadAuditAsync(new(), false, ct)), filter != new AuditFilter() || filter != applied),
             Label($"{visible.Count:N0} 件を表示", 12),
@@ -121,15 +121,16 @@ internal sealed class AdminWorkspace : WorkspaceComponent
                 row => { selected = row; Changed(); },
                 ("日時", 172, row => row.LocalTime),
                 ("操作者", 172, row => row.Actor),
-                ("対象の種類", 160, row => row.Event.EntityType),
-                ("操作", 160, row => row.Event.Action),
+                ("対象の種類", 160, row => AuditText.Entity(row.Event.EntityType)),
+                ("操作", 160, row => AuditText.Action(row.Event.Action)),
                 ("理由", 224, row => row.Event.Reason),
                 ("連番", 92, row => row.Event.Sequence));
         return Listing(controls, grid);
     }
 
-    private static Element AuditChoice(string id, string header, string[] values, string selectedValue, Action<string> update) =>
-        Choice(id, header, values, selectedValue, value => value.Length == 0 ? "すべて" : value, update).Width(160);
+    private static Element AuditChoice(string id, string header, string[] values, string selectedValue, Action<string> update,
+        Func<string, string>? label = null) =>
+        Choice(id, header, values, selectedValue, value => value.Length == 0 ? "すべて" : label?.Invoke(value) ?? value, update).Width(160);
 
     private void Filter(AuditFilter next)
     {
@@ -166,11 +167,14 @@ internal sealed class AdminWorkspace : WorkspaceComponent
         Label(row.LocalTime),
         Label($"操作者　{row.Actor}"),
         row.Event.ActorUserId is { } id ? Label(id.ToString(), 12) : null,
-        Label($"{row.Event.EntityType} ・ {row.Event.Action}", 16, true),
+        Label($"{AuditText.Entity(row.Event.EntityType)} ・ {AuditText.Action(row.Event.Action)}", 16, true),
         Label(row.Event.EntityId.ToString(), 12),
         row.Event.Reason is { Length: > 0 } why ? Label($"理由　{why}") : null,
         AuditComparison(row),
-        Label("記録の詳細", 16, true),
+        VStack(6, row.RecordedValues().Select((item, index) =>
+            Label($"{item.Field}　{item.Value}", 13).TextWrapping().IsTextSelectionEnabled()
+                .WithKey($"{index}-{item.Field}")).ToArray()),
+        Label("元の記録（JSON）", 16, true),
         TextBlock(row.FormatChanges()).FontFamily("Cascadia Mono, Consolas").FontSize(12)
             .TextWrapping().IsTextSelectionEnabled().AutomationId("AuditChangesJson").AutomationName("変更内容の JSON"));
 

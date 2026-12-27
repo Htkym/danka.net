@@ -42,10 +42,12 @@ internal sealed record AuditRow(AuditEventDetails Event, string Actor)
         var next = root.TryGetProperty("after", out var after);
         if (!previous && !next) return [];
         var result = new List<AuditChange>();
-        Compare(before, after, "");
+        var scalar = before.ValueKind == JsonValueKind.Object || after.ValueKind == JsonValueKind.Object
+            ? "" : AuditText.ScalarField(Event.Action);
+        Compare(before, after, "", scalar);
         return result;
 
-        void Compare(JsonElement left, JsonElement right, string field)
+        void Compare(JsonElement left, JsonElement right, string field, string key)
         {
             if (left.ValueKind != JsonValueKind.Undefined && right.ValueKind != JsonValueKind.Undefined &&
                 JsonElement.DeepEquals(left, right)) return;
@@ -55,50 +57,44 @@ internal sealed record AuditRow(AuditEventDetails Event, string Actor)
             {
                 foreach (var name in Keys(left).Union(Keys(right)))
                 {
-                    var path = field.Length == 0 ? FieldName(name) : field + "・" + FieldName(name);
-                    Compare(Value(left, name), Value(right, name), path);
+                    var path = field.Length == 0 ? AuditText.Field(name) : field + "・" + AuditText.Field(name);
+                    Compare(Value(left, name), Value(right, name), path, name);
                 }
                 return;
             }
             if (left.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined &&
                 right.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return;
-            result.Add(new(field.Length == 0 ? "記録" : field, Display(left), Display(right)));
+            result.Add(new(field.Length == 0 ? AuditText.Field(key) : field,
+                AuditText.Value(Event.EntityType, key, left), AuditText.Value(Event.EntityType, key, right)));
         }
 
         static IEnumerable<string> Keys(JsonElement element) => element.ValueKind == JsonValueKind.Object
             ? element.EnumerateObject().Select(p => p.Name) : [];
         static JsonElement Value(JsonElement element, string name) => element.ValueKind == JsonValueKind.Object &&
             element.TryGetProperty(name, out var value) ? value : default;
-        static string Display(JsonElement value) => value.ValueKind switch
-        {
-            JsonValueKind.Undefined or JsonValueKind.Null => "—",
-            JsonValueKind.True => "はい", JsonValueKind.False => "いいえ",
-            _ => value.ToString()
-        };
     }
 
-    private static string FieldName(string name) => name switch
+    public IReadOnlyList<(string Field, string Value)> RecordedValues()
     {
-        "DisplayNameRaw" or "DisplayName" => "表示名", "NameRaw" or "Name" => "氏名・名称", "ReadingRaw" => "読み",
-        "SecularNameRaw" => "俗名", "SecularReadingRaw" => "俗名の読み", "DharmaNameRaw" => "法名",
-        "DharmaReadingRaw" => "法名の読み", "HouseholdCode" => "世帯番号", "AddressRaw" => "住所",
-        "PhoneRaw" => "電話番号", "PostalCodeRaw" => "郵便番号", "DistrictId" => "地区", "CategoryId" => "区分",
-        "RepresentativePersonId" => "代表者", "PersonId" => "人物", "HouseholdId" => "世帯", "RelationshipRaw" => "続柄",
-        "BirthDate" => "生年月日", "DeathDate" => "没年月日", "RawText" => "原記載", "GregorianYear" => "西暦年",
-        "Month" => "月", "Day" => "日", "Precision" => "精度", "VerificationStatus" => "確認状態", "SourceCalendar" => "暦",
-        "BasisNoteRaw" => "照合根拠", "GregorianBasis" => "換算方法", "VerifiedAtUtc" => "確認日時", "VerifiedByUserId" => "確認者",
-        "RecordedAgeLabel" => "年齢の表記", "RecordedAgeText" => "記載年齢", "NoteRaw" => "備考",
-        "LoginName" => "利用者名", "Role" => "役割", "Status" => "状態", "LockoutUntilUtc" => "ロックアウト期限",
-        "Revision" => "更新番号", "CodeRaw" or "Code" => "番号", "LabelRaw" => "名称", "SortOrder" => "表示順",
-        "UsageStatus" => "使用状況", "RestrictionStatus" => "制限", "Kind" => "種別", "IsActive" => "有効",
-        "IsDeleted" => "削除済み", "IsEnabled" => "使用する", "BurialSpaceId" => "区画", "BurialSiteId" => "施設",
-        "IntermentDate" => "納骨日", "KnownSince" => "使用開始日", "TempleNameRaw" => "寺院名",
-        "IncludeDeathDay" => "命日を算入", "ObonMonth" => "初盆の月", "ObonDay" => "初盆の日",
-        "ObonAfterFortyNine" => "四十九日後の初盆", "Policy" => "忌日設定", "Version" => "版",
-        "ConfirmedAtUtc" => "確定日時", "Confirmation" => "確認根拠",
-        "AutoLockMinutes" => "自動ロックまでの分数", "RetainedBackupCount" => "保持世代数",
-        "BackupIntervalMinutes" => "バックアップ間隔（分）", "BackupDirectory" => "バックアップ先", _ => name
-    };
+        using var document = JsonDocument.Parse(Event.ChangesJson);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object) return [];
+        if (root.TryGetProperty("changes", out var changes) && changes.ValueKind == JsonValueKind.Object) root = changes;
+        var result = new List<(string, string)>();
+        Add(root, "");
+        return result;
+
+        void Add(JsonElement data, string parent)
+        {
+            foreach (var field in data.EnumerateObject())
+            {
+                if (field.Name is "formatVersion" or "before" or "after" || field.Value.ValueKind == JsonValueKind.Null) continue;
+                var label = parent + AuditText.Field(field.Name);
+                if (field.Value.ValueKind == JsonValueKind.Object) Add(field.Value, label + "・");
+                else result.Add((label, AuditText.Value(Event.EntityType, field.Name, field.Value)));
+            }
+        }
+    }
 
     public string FormatChanges()
     {

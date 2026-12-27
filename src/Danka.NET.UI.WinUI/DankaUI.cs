@@ -27,10 +27,16 @@ internal static partial class DankaUI
                 .Foreground(warning ? Theme.SystemCaution : Theme.SystemAttention).VAlign(VerticalAlignment.Center),
             Label(text, 12, true).VAlign(VerticalAlignment.Center)).VAlign(VerticalAlignment.Center);
 
-    public static ButtonElement Btn(string id, string label, Action click, bool enabled = true, bool primary = false)
+    public static ButtonElement Btn(string id, string label, Action click, bool enabled = true, bool? primary = null)
     {
         var button = Button(label, click).AutomationId(id).AutomationName(label).IsEnabled(enabled);
-        return (primary ? button.AccentButton() : button).WithKey(id);
+        if (primary is { } accent)
+            button = button.Set(control =>
+            {
+                if (accent) control.Style = (Style)Microsoft.UI.Xaml.Application.Current.Resources["AccentButtonStyle"];
+                else control.ClearValue(FrameworkElement.StyleProperty);
+            });
+        return button.WithKey(id);
     }
 
     public static Element Field(string id, string label, string? value, Action<string> change, bool enabled = true) =>

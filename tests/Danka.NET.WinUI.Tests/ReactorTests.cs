@@ -37,6 +37,27 @@ public sealed class ReactorTests
     });
 
     [TestMethod]
+    public Task ChangingTabsTransfersTheAccentWithoutReplacingTheButton() => RunAsync(async window =>
+    {
+        window.Mount(ctx =>
+        {
+            var (active, select) = ctx.UseState(0);
+            return DankaUI.Switcher("Layers", ["背景なし", "内部用"], active, value => select(value));
+        });
+        var first = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Layers0");
+        var next = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Layers1");
+        var accent = first.Style;
+        var normal = next.Style;
+        Assert.AreNotSame(accent, normal);
+        ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(next).GetPattern(PatternInterface.Invoke)).Invoke();
+        var selected = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Layers1",
+            button => AutomationProperties.GetName(button) == "内部用（選択中）");
+        Assert.AreSame(next, selected);
+        Assert.AreSame(accent, selected.Style);
+        Assert.AreSame(normal, first.Style);
+    });
+
+    [TestMethod]
     public Task RelatedRecordsWrapWithinThePaneInsteadOfClippingInputs() => RunAsync(async window =>
     {
         window.Mount(_ => DankaUI.FormScroll(VStack(8,

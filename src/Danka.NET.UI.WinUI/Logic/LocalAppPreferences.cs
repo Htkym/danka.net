@@ -13,10 +13,9 @@ internal sealed class LocalAppPreferences
     public bool SkipSignIn { get; private set; }
     public string? LastWorkspaceDirectory { get; private set; }
 
-    public LocalAppPreferences(string? path = null)
+    public LocalAppPreferences(string path)
     {
-        this.path = Path.GetFullPath(path ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Danka.NET", "preferences.json"));
+        this.path = Path.GetFullPath(path);
         values = Load(this.path);
         SkipSignIn = values.SkipSignIn;
         LastWorkspaceDirectory = values.LastWorkspaceDirectory;

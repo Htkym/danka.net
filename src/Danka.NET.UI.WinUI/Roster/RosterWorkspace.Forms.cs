@@ -95,7 +95,9 @@ internal sealed partial class RosterWorkspace
                 suggest => Update(i => i with { ReadingRaw = suggest(i.ReadingRaw) }), editable),
             Field("PersonReading", "読み", input.ReadingRaw, x => Update(i => i with { ReadingRaw = Optional(x) }), editable),
             person.Death is { } death ? Btn("LinkedDeath", "過去帳を開く", () => Close(() => Runtime.Open(Area.Memorial, death.Id))) :
-            editable && draft.Revision > 0 ? Btn("RegisterDeath", "逝去を登録…", () => Close(() => Runtime.OpenDeath(draft.Id))) : null,
+            editable && draft.Revision > 0 && !person.HasDeathRecord ? Btn("RegisterDeath", "逝去を登録…", () => Close(() => Runtime.OpenDeath(draft.Id))) : null,
+            LivingNameEditor(draft, editable),
+            DharmaNameHistory(person.DharmaNames),
             Label("所属世帯", 16, true),
             VStack(8, person.Households.Select(link => LinkForm(draft, link, editable).WithKey(link.Id.ToString())).ToArray()),
             editable ? EntityLookupPicker("PersonHousehold", "世帯を追加", LookupKindTarget.Household, AddHousehold) : null,

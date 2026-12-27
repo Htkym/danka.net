@@ -22,7 +22,7 @@ internal sealed partial class RosterWorkspace
         var toolbar = Toolbar(
             Switcher("RosterView", ["世帯ツリー", "全人物"], member ? 1 : 0,
                 i => Navigate(async ct => { await ReadListAsync(filter with { People = i == 1 }, ct); Select(null); })),
-            Search("RosterSearch", filter.Text, text => FilterBy(filter with { Text = text }), member ? "氏名・読み・別名" : "世帯名・読み・世帯番号"),
+            Search("RosterSearch", filter.Text, text => FilterBy(filter with { Text = text }), member ? "氏名・読み・別名・法名" : "世帯名・読み・世帯番号"),
             !member ? Lookup("DistrictFilter", "地区", LookupKind.District, filter.District,
                 id => FilterBy(filter with { District = id }), true).Width(132) : null,
             !member ? Lookup("CategoryFilter", "区分", LookupKind.HouseholdCategory, filter.Category,
@@ -108,7 +108,7 @@ internal sealed partial class RosterWorkspace
         if (p.Id == current?.Id) return;
         Navigate(ct => OpenPersonAsync(p.Id, null, ct, deleted: p.IsDeleted));
     }, ("氏名", 156, p => p.NameRaw), ("読み", 156, p => p.ReadingRaw),
-       ("別名", 136, p => p.Aliases),
+       ("法名", 164, p => p.DharmaNameRaw), ("別名", 136, p => p.Aliases),
        ("生年月日", 152, p => p.BirthDateRaw), ("電話番号", 148, p => p.PhoneRaw), ("住所", 256, p => p.AddressRaw));
 
     private sealed record RelatedProps(RosterWorkspace Owner, Guid Id, int Generation);

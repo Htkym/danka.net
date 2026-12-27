@@ -25,7 +25,8 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
     protected override bool Dirty => importing ? importReason.Length > 0 : deleting || current?.ChangedFrom(baseline) == true;
     protected override bool CanSave => importing
         ? importBatch is { CancelledAt: null } && Allowed(Permission.DeleteOrRestore) && !string.IsNullOrWhiteSpace(importReason)
-        : Dirty && (deleting ? Allowed(Permission.DeleteOrRestore) : Allowed(Permission.EditLedger)) &&
+        : Dirty && (deleting || current is Member { RemovingName: true } ? Allowed(Permission.DeleteOrRestore) : Allowed(Permission.EditLedger)) &&
+        (deleting || current is not Member { NameValid: false }) &&
         (current?.Revision == 0 || !string.IsNullOrWhiteSpace(reason));
 
     protected override async Task LoadAsync(CancellationToken ct)
@@ -122,9 +123,14 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
         var operation = Operation((draft, why, deleting), static (a, b) =>
             a.deleting == b.deleting && a.why == b.why && !a.draft.ChangedFrom(b.draft));
         var back = parent;
+        var deletingRecord = deleting;
         if (deleting && !await Runtime.Interaction.ConfirmAsync(draft.Deleted ? "復元しますか。" : "ごみ箱に移しますか。",
             $"{Title(draft)}　{why}", ct)) return;
+        if (!deleting && draft is Member { RemovingName: true } removing &&
+            !await Runtime.Interaction.ConfirmAsync("生前法名の登録を取り消しますか。", $"「{removing.CurrentName!.Input.NameRaw}」は履歴に残ります。", ct)) return;
         EnsureActive(ct);
+        if (draft != current || back != parent || deleting != deletingRecord || why != (draft.Revision == 0 ? null : reason) || !CanSave)
+            throw Missing();
         switch (draft)
         {
             case Family h when deleting:
@@ -142,8 +148,11 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
                 break;
             case Member p:
                 var input = p.Value.Input with { BirthDate = p.Birth.ToDate(User.UserId) };
-                var command = new SavePerson(operation, p.Id, p.Revision, input, why) { Aliases = p.Value.Aliases, Households = p.Value.Households };
-                await Send(Permission.EditLedger, (b, t) => b.SendAsync(command, t), ct);
+                var command = new SavePerson(operation, p.Id, p.Revision, input, why)
+                {
+                    Aliases = p.Value.Aliases, Households = p.Value.Households, LivingName = p.NameChange(User.UserId)
+                };
+                await Send(p.RemovingName ? Permission.DeleteOrRestore : Permission.EditLedger, (b, t) => b.SendAsync(command, t), ct);
                 break;
         }
         await ReadListAsync(filter, ct);

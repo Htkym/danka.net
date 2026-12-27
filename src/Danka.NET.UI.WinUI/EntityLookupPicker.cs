@@ -138,7 +138,7 @@ internal static partial class DankaUI
                 var matches = await bus.SendAsync(new SearchDirectory(text), token);
                 return [
                     .. matches.Households.Select(h => new LookupHit(h.Id, "世帯　" + h.DisplayNameRaw, $"{h.HouseholdCode}　{h.AddressRaw}", Area.Roster)),
-                    .. matches.People.Select(p => new LookupHit(p.Id, "人物　" + p.NameRaw, $"{p.ReadingRaw}　{p.Households}", Area.Roster)),
+                    .. matches.People.Select(p => new LookupHit(p.Id, "人物　" + p.NameRaw, $"{p.ReadingRaw}　{p.DharmaNameRaw}　{p.Households}", Area.Roster)),
                     .. matches.Deceased.Select(d => new LookupHit(d.Id, "過去帳　" + d.SecularNameRaw, $"{d.DharmaNameRaw}　{d.DeathDateRaw}", Area.Memorial)),
                     .. matches.Spaces.Select(b => new LookupHit(b.Id, "墓所　" + b.Input.CodeRaw, b.CurrentHolders, Area.Burial))
                 ];

@@ -15,6 +15,8 @@ $variants = [ordered]@{
     B = @((Resolve-Path -LiteralPath $Candidate).Path, (Resolve-Path -LiteralPath $CandidateData).Path)
 }
 $limits = @{
+    'cold.open' = 300
+    'cold.login' = 100
     open = 300
     login = 100
     'burial.list' = 80

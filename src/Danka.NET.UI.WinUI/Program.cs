@@ -189,6 +189,12 @@ internal sealed class WorkspaceRoot : Component
         {
             var root = window.NativeWindow.Content;
             runtime.StartBackups();
+            void CheckBackup(object sender, WindowActivatedEventArgs args)
+            {
+                if (!closing && !closed && args.WindowActivationState != WindowActivationState.Deactivated && runtime.Lifecycle.IsOpen)
+                    runtime.RefreshBackup();
+            }
+            window.NativeWindow.Activated += CheckBackup;
             void Activity(object sender, object args) => runtime.Session.RecordActivity();
             void Shortcut(object sender, KeyRoutedEventArgs args)
             {
@@ -208,6 +214,7 @@ internal sealed class WorkspaceRoot : Component
             root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(Shortcut), true);
             return () =>
             {
+                window.NativeWindow.Activated -= CheckBackup;
                 root.RemoveHandler(UIElement.PointerPressedEvent, new PointerEventHandler(Activity));
                 root.RemoveHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(Activity));
                 root.RemoveHandler(UIElement.KeyDownEvent, new KeyEventHandler(Shortcut));

@@ -78,6 +78,9 @@ public sealed class WorkspaceArchiveWriterTests
 
     private sealed class LockAfterStage(IWorkspaceArchiveWriter inner, AuthenticationSession session) : IWorkspaceArchiveWriter
     {
+        public ValueTask<bool> IsBackupDirectoryAvailableAsync(string directory, CancellationToken token) =>
+            inner.IsBackupDirectoryAvailableAsync(directory, token);
+
         public async ValueTask<IStagedWorkspaceArchive> StageBackupAsync(string destination, CancellationToken cancellationToken)
         {
             var result = await inner.StageBackupAsync(destination, cancellationToken);

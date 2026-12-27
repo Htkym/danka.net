@@ -65,6 +65,10 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
                     Badge(config.BackupDirectory is null ? "未設定" : $"{config.BackupIntervalMinutes:N0}分ごと ・ {config.RetainedBackupCount:N0}件保持",
                         config.BackupDirectory is null),
                     Btn("OpenPortableExport", "可搬形式の持出し", OpenExport, Allowed(Permission.PortableExportOrImport))),
+                Runtime.Backup.ErrorCode == AutomaticBackupResult.DestinationUnavailable
+                    ? Label("自動バックアップ先に接続できません。ドライブの接続と保存先のフォルダーを確認してください。", 14)
+                        .TextWrapping().AutomationId("BackupDestinationWarning")
+                    : null,
                 Toolbar(
                     Label("実行履歴", 16, true),
                     Btn("InspectIntegrity", "整合性を点検", () => Run(InspectAsync)),

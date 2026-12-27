@@ -24,7 +24,7 @@ internal sealed partial class RosterWorkspace
         return VStack(8,
             Choice("LivingNameKind", "法名の区分", options, data.Kind, DharmaKindLabel, kind => Input(name => name with { Kind = kind }), editable),
             NameField("LivingName", "生前法名（必須）", data.NameRaw, text => Input(name => name with { NameRaw = text }),
-                data.ReadingRaw, text => Input(name => name with { ReadingRaw = text }), editable),
+                suggest => Input(name => name with { ReadingRaw = suggest(name.ReadingRaw) }), editable),
             Field("LivingNameReading", "法名の読み", data.ReadingRaw, text => Input(name => name with { ReadingRaw = Optional(text) }), editable),
             HistoricalDateInput("LivingNameGrantedOn", "授与日", form.GrantedOn,
                 edit => Change(current => current with { GrantedOn = edit(current.GrantedOn) }), editable),

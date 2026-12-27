@@ -679,6 +679,8 @@ try {
     Test-Burial
     . "$PSScriptRoot/Test-MapEditing.ps1"
     Test-MapEditing
+    . "$PSScriptRoot/Test-LivingName.ps1"
+    Test-LivingName
     Invoke-Control NavProtection
     Wait-Enabled CreateBackup
     Test-UiPage 'protection' @('CreateBackup','OpenPortableExport','AutomaticBackupSettings')

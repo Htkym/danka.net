@@ -58,6 +58,29 @@ public sealed class ReactorTests
     });
 
     [TestMethod]
+    public Task TextFieldsRequestScrollingOnlyWhenOutsideTheFormViewport() => RunAsync(async window =>
+    {
+        window.Mount(_ => DankaUI.FormScroll(VStack(8,
+            DankaUI.Field("First", "世帯名", "架空山田家", _ => { }),
+            DankaUI.Label("家族").Height(180),
+            DankaUI.Field("Last", "住所", "", _ => { })).AutomationId("Fields"))
+            .Width(400).Height(120).AutomationId("Form"));
+        var form = await FindAsync<Microsoft.UI.Xaml.Controls.ScrollViewer>(window, "Form", view => view.ScrollableHeight > 0);
+        var fields = await FindAsync<FrameworkElement>(window, "Fields");
+        var first = await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "First");
+        var last = await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "Last");
+        var requests = new List<UIElement>();
+        fields.BringIntoViewRequested += (_, args) => requests.Add(args.TargetElement);
+        first.StartBringIntoView();
+        last.StartBringIntoView();
+        await FindAsync<Microsoft.UI.Xaml.Controls.ScrollViewer>(window, "Form", view => view.VerticalOffset > 0);
+        Assert.IsFalse(requests.Contains(first));
+        Assert.IsTrue(requests.Contains(last));
+        first.StartBringIntoView();
+        await FindAsync<Microsoft.UI.Xaml.Controls.ScrollViewer>(window, "Form", view => view.VerticalOffset == 0);
+    });
+
+    [TestMethod]
     public Task RelatedRecordsWrapWithinThePaneInsteadOfClippingInputs() => RunAsync(async window =>
     {
         window.Mount(_ => DankaUI.FormScroll(VStack(8,

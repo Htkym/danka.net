@@ -275,7 +275,7 @@ public sealed class ReportPdfRenderer : IReportPdfRenderer
             if (!bounds.Fits(map.Width, map.Height, plot.RotationDegrees, plot.Polygon))
                 throw new UseCaseException("MAP_SHAPE_INVALID", "図形の位置を確認してください。");
             layout.Plot(graphics, bounds, plot.RotationDegrees, plot.Polygon, pen, fill);
-            var frame = layout.Rectangle(CodeBounds(plot));
+            var frame = layout.Rectangle(bounds.LabelBounds(plot.RotationDegrees, plot.Polygon));
             var printedHeight = DrawPlotCode(graphics, plot.Code, frame);
             if (map.Markers is { Count: > 0 })
                 layout.Reserve(new XRect(frame.X, frame.Y + (frame.Height - printedHeight) / 2, frame.Width, printedHeight));
@@ -283,45 +283,13 @@ public sealed class ReportPdfRenderer : IReportPdfRenderer
         layout.Facilities(graphics, Font(10), map.Markers);
     }
 
-    private static MapRectangle CodeBounds(NumberedPlot plot)
-    {
-        var box = plot.Bounds;
-        var visual = box.VisualBounds(plot.RotationDegrees, plot.Polygon);
-        if (plot.Polygon is null) return visual;
-        var points = plot.Polygon.Vertices;
-        var levels = points.Select(p => p.Y).Distinct().Order().ToArray();
-        double widest = 0;
-        for (var i = 1; i < levels.Length; i++)
-        {
-            var y = (levels[i - 1] + levels[i]) / 2;
-            var ends = new List<double>();
-            var a = points[^1];
-            foreach (var b in points)
-            {
-                if ((a.Y > y) != (b.Y > y)) ends.Add(a.X + (b.X - a.X) * (y - a.Y) / (b.Y - a.Y));
-                a = b;
-            }
-            ends.Sort();
-            for (var j = 1; j < ends.Count; j += 2)
-            {
-                var width = ends[j] - ends[j - 1];
-                var weight = width * Math.Min(0.25, levels[i] - levels[i - 1]);
-                if (weight <= widest) continue;
-                widest = weight;
-                var center = box.Rotate(new(box.X + box.Width * (ends[j - 1] + ends[j]) / 2, box.Y + box.Height * y), plot.RotationDegrees);
-                visual = new(center.X - box.Width / 2, center.Y - box.Height / 2, box.Width, box.Height);
-            }
-        }
-        return visual;
-    }
-
     private static double DrawPlotCode(XGraphics graphics, string code, XRect bounds)
     {
         var font = Font(5);
         if (bounds.Width < 7 || bounds.Height < 7) throw TooLong();
-        var lines = Wrap(graphics, code, font, bounds.Width - 2);
+        var lines = Wrap(graphics, code, font, bounds.Width - 1);
         if (lines.Length == 1)
-            return 1.2 * Text(graphics, code, bounds, Math.Min(12, bounds.Height * 0.8), true, 5);
+            return 1.2 * Text(graphics, code, bounds, Math.Min(12, bounds.Height * 0.8), true, 5, padding: 1);
         if (lines.Length * 6 > bounds.Height) throw TooLong();
         var top = bounds.Y + (bounds.Height - lines.Length * 6) / 2;
         foreach (var line in lines)
@@ -354,12 +322,12 @@ public sealed class ReportPdfRenderer : IReportPdfRenderer
         return lines.ToArray();
     }
 
-    private static double Text(XGraphics graphics, string value, XRect frame, double size, bool center = false, double minimum = 9)
+    private static double Text(XGraphics graphics, string value, XRect frame, double size, bool center = false, double minimum = 9, double padding = 2)
     {
         var text = Printable(value).Replace('\n', '　');
         var font = Font(size);
         var width = graphics.MeasureString(text, font).Width;
-        if (width > frame.Width - 2) size *= (frame.Width - 2) / width;
+        if (width > frame.Width - padding) size *= (frame.Width - padding) / width;
         if (size < minimum) throw TooLong();
         graphics.DrawString(text, Font(size), Ink, frame, center ? XStringFormats.Center : XStringFormats.CenterLeft);
         return size;

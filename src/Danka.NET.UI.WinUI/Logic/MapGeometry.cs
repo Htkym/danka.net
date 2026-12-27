@@ -41,7 +41,7 @@ internal sealed class MapShapeIndex
     private readonly MapShapeDraft[] ordered;
     private readonly MapShapeDraft[] buffer;
     private readonly Dictionary<Guid, MapShapeDraft> shapes;
-    private readonly Dictionary<Guid, MapRectangle> contours = [];
+    private readonly Dictionary<Guid, (MapRectangle Visual, MapRectangle Label)> contours = [];
     private readonly double width, height;
     public IReadOnlyList<MapShapeDraft> Source { get; }
 
@@ -56,8 +56,10 @@ internal sealed class MapShapeIndex
         visible = new(ordered.Length);
         for (var i = 0; i < ordered.Length; i++)
         {
-            var box = ordered[i].VisualBounds();
-            if (ordered[i].Polygon is not null || ordered[i].RotationDegrees != 0) contours[ordered[i].ShapeId] = box;
+            var shape = ordered[i];
+            var box = shape.VisualBounds();
+            if (shape.Polygon is not null || shape.RotationDegrees != 0)
+                contours[shape.ShapeId] = (box, shape.Polygon is null ? box : shape.Bounds.LabelBounds(shape.RotationDegrees, shape.Polygon));
             for (var x = Cell(box.X, width); x <= Cell(box.X + box.Width, width); x++)
                 for (var y = Cell(box.Y, height); y <= Cell(box.Y + box.Height, height); y++)
                     (cells[x, y] ??= new(ordered.Length))[i] = true;
@@ -66,13 +68,14 @@ internal sealed class MapShapeIndex
 
     public MapShapeDraft? Find(Guid? id) => id is { } key ? shapes.GetValueOrDefault(key) : null;
 
-    public MapRectangle VisibleBounds(MapShapeDraft shape, MapRectangle box)
+    public MapRectangle VisibleBounds(MapShapeDraft shape, MapRectangle box, bool label = false)
     {
-        if (!contours.TryGetValue(shape.ShapeId, out var visual)) return box;
-        if (box == shape.Bounds) return visual;
+        if (!contours.TryGetValue(shape.ShapeId, out var contour)) return box;
         if (box.Width != shape.Bounds.Width || box.Height != shape.Bounds.Height)
-            return box.VisualBounds(shape.RotationDegrees, shape.Polygon);
-        return visual with { X = visual.X + box.X - shape.Bounds.X, Y = visual.Y + box.Y - shape.Bounds.Y };
+            return label ? box.LabelBounds(shape.RotationDegrees, shape.Polygon) : box.VisualBounds(shape.RotationDegrees, shape.Polygon);
+        var bounds = label ? contour.Label : contour.Visual;
+        if (box == shape.Bounds) return bounds;
+        return bounds with { X = bounds.X + box.X - shape.Bounds.X, Y = bounds.Y + box.Y - shape.Bounds.Y };
     }
 
     public MapShapeDraft? Hit(MapCamera camera, Vector2 pointer)

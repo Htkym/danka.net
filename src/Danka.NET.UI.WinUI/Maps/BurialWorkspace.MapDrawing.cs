@@ -189,6 +189,14 @@ internal sealed partial class BurialWorkspace
             else
             {
                 DrawContour(session, frame, shape, box, background, fill, stroke, confirmed ? null : style, selected);
+                if (shape.Polygon is not null)
+                {
+                    var label = frame.Shapes.VisibleBounds(shape, box, label: true);
+                    p = mapCamera.Screen(label.X, label.Y);
+                    w = (float)(label.Width * zoom);
+                    h = (float)(label.Height * zoom);
+                    rect = new Rect(p.X, p.Y, w, h);
+                }
             }
             if (w < 16 || h < 16) continue;
             var mark = shape.BurialSpaceId is null ? "◇" : confirmed ? "✓" : "!";

@@ -61,6 +61,26 @@ public sealed class MapGeometryTests
     }
 
     [Fact]
+    public void LabelStaysInsideTheCutoutPlotDuringRotationTranslationAndResize()
+    {
+        Gen.Int[0, 3599].Sample(tenths =>
+        {
+            var shape = new MapShapeDraft(Guid.NewGuid(), new(10, 10, 42, 38), null, null, 0, tenths / 10d,
+                new([new(0.2, 0), new(1, 0), new(1, 0.5), new(0.5, 0.5), new(0.5, 1), new(0, 1)]));
+            var index = new MapShapeIndex([shape], 150, 150);
+            foreach (var box in new[] { shape.Bounds, new(35, 60, 42, 38), new(35, 60, 36, 49) })
+            {
+                var plot = shape with { Bounds = box };
+                var label = index.VisibleBounds(shape, box, label: true);
+                Assert.True(label.Width * 3 >= 16 && label.Height * 3 >= 16);
+                foreach (var x in new[] { 0.01, 0.5, 0.99 })
+                    foreach (var y in new[] { 0.01, 0.5, 0.99 })
+                        Assert.True(plot.Contains(new(label.X + x * label.Width, label.Y + y * label.Height)));
+            }
+        }, iter: 250);
+    }
+
+    [Fact]
     public void Viewport_keeps_overlapping_shapes_in_stable_paint_order_and_includes_the_drag_preview()
     {
         var back = new MapShapeDraft(Guid.NewGuid(), new(10, 10, 180, 180), null, null, 0);

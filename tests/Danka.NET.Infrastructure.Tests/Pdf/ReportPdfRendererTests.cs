@@ -5,6 +5,7 @@ using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Maps;
 using Danka.NET.Infrastructure.Pdf;
 using UglyToad.PdfPig;
+using UglyToad.PdfPig.Geometry;
 
 namespace Danka.NET.Infrastructure.Tests.Pdf;
 
@@ -96,12 +97,17 @@ public sealed class ReportPdfRendererTests
     public void InternalMapLabelsEveryPlotAndClearlyMarksTheRestrictedCopy()
     {
         var plots = Enumerable.Range(1, 300).Select(i => new NumberedPlot(new((i - 1) % 20 * 10, (i - 1) / 20 * 10, 9, 9), $"東-A-{i:D3}")).ToArray();
+        plots[0] = new(new(0.85, 0.85, 8.3, 8.3), "東-A-001", 12,
+            new([new(0.2, 0), new(1, 0), new(1, 0.5), new(0.5, 0.5), new(0.5, 1), new(0, 1)]));
         using var document = Render(new InternalMapPdf("東墓地", 2, true, 200, 150, plots,
             [new(FacilityKind.Entrance, new(54.5, 74.5))]));
         var page = Assert.Single(document.GetPages());
         Assert.Contains("寺務内部用", page.Text);
         Assert.Contains("下書き", page.Text);
         foreach (var plot in plots) Assert.Contains(plot.Code, page.Text);
+        var contour = page.Paths.First(path => path.IsFilled && path.IsStroked);
+        var start = page.Text.IndexOf(plots[0].Code, StringComparison.Ordinal);
+        Assert.All(page.Letters.Skip(start).Take(plots[0].Code.Length), letter => Assert.True(contour.Contains(letter.BoundingBox)));
         Assert.EndsWith("入口", page.Text);
         foreach (var glyph in page.Letters.TakeLast(2).Select(letter => letter.BoundingBox))
             Assert.DoesNotContain(page.Letters.SkipLast(2), other => other.BoundingBox.Right > glyph.Left &&

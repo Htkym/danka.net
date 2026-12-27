@@ -11,10 +11,13 @@ internal sealed partial class AuthenticatedShell
             static _ => { }, "LockWarning").AutomationId("LockWarning").OnMount(element =>
             {
                 var button = (Native.Button)element;
+                var owner = Props.CancellationToken;
+                var window = runtime.Window;
                 var timer = button.DispatcherQueue.CreateTimer();
                 timer.Interval = TimeSpan.FromSeconds(1);
-                void Tick()
+                void Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object? args)
                 {
+                    if (owner.IsCancellationRequested) return;
                     if (runtime.Session.TimeUntilLock is { TotalSeconds: > 0 and <= 60 } remaining)
                     {
                         var text = $"あと {Math.Ceiling(remaining.TotalSeconds)} 秒で自動ロックします。操作を続ける";
@@ -24,16 +27,24 @@ internal sealed partial class AuthenticatedShell
                     }
                     else button.Visibility = Visibility.Collapsed;
                 }
+                void Closed(object sender, WindowEventArgs args) => Detach();
+                void Detach()
+                {
+                    timer.Stop();
+                    timer.Tick -= Tick;
+                    button.Click -= ContinueSession;
+                    window.Closed -= Closed;
+                }
+                button.Tag = (Action)Detach;
                 button.Click += ContinueSession;
-                button.Tag = timer;
-                timer.Tick += (_, _) => Tick();
+                window.Closed += Closed;
+                timer.Tick += Tick;
                 timer.Start();
-                Tick();
+                Tick(timer, null);
             }).OnUnmount(element =>
             {
                 var button = (Native.Button)element;
-                button.Click -= ContinueSession;
-                (button.Tag as Microsoft.UI.Dispatching.DispatcherQueueTimer)?.Stop();
+                (button.Tag as Action)?.Invoke();
                 button.Tag = null;
             });
 

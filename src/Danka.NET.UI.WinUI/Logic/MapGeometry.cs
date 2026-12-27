@@ -102,7 +102,7 @@ internal sealed class MapShapeIndex
         return matches;
     }
 
-    public ReadOnlySpan<MapShapeDraft> InView(MapCamera camera, Vector2 size, Guid? dragging)
+    public ReadOnlySpan<MapShapeDraft> InView(MapCamera camera, Vector2 size, IReadOnlySet<Guid>? dragging)
     {
         var first = camera.World(Vector2.Zero);
         var last = camera.World(size);
@@ -117,7 +117,7 @@ internal sealed class MapShapeIndex
                 if (cells[x, y] is { } cell) visible.Or(cell);
         var count = 0;
         for (var i = 0; i < ordered.Length; i++)
-            if (visible[i] || dragging == ordered[i].ShapeId) buffer[count++] = ordered[i];
+            if (visible[i] || dragging?.Contains(ordered[i].ShapeId) == true) buffer[count++] = ordered[i];
         return buffer.AsSpan(0, count);
     }
 

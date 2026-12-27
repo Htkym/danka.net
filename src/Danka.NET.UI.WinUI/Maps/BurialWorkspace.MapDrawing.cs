@@ -156,7 +156,7 @@ internal sealed partial class BurialWorkspace
         session.DrawRectangle(sheet, MapAlpha(text, 112));
         var preview = frame.Preview;
         var selectedBounds = preview?.Bounds ?? frame.Selected?.Bounds;
-        foreach (var shape in frame.Shapes.InView(mapCamera, mapSize, preview.HasValue ? frame.Selected?.ShapeId : null))
+        foreach (var shape in frame.Shapes.InView(mapCamera, mapSize, preview.HasValue ? frame.Selection : null))
         {
             var selected = frame.Selection.Count == 1 ? shape.ShapeId == frame.Selected?.ShapeId : frame.Selection.Contains(shape.ShapeId);
             var box = shape.Bounds;

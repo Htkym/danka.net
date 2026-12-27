@@ -91,7 +91,7 @@ public sealed class MapGeometryTests
         var camera = new MapCamera(2, new(-160, -160));
 
         Assert.Equal([back, front, peer], index.InView(camera, new(140), null).ToArray());
-        Assert.Equal([back, other, front, peer], index.InView(camera, new(140), other.ShapeId).ToArray());
+        Assert.Equal([back, other, front, peer], index.InView(camera, new(140), new HashSet<Guid> { other.ShapeId }).ToArray());
         Assert.Equal([other], index.InView(camera with { Pan = new(-480, -420) }, new(10), null).ToArray());
     }
 
@@ -111,11 +111,11 @@ public sealed class MapGeometryTests
             foreach (var (x, y, scale, width, height) in views)
             {
                 var zoom = MathF.Pow(2, scale);
-                var drag = shapes[^1].ShapeId;
+                HashSet<Guid> drag = [shapes[0].ShapeId, shapes[^1].ShapeId];
                 bool Visible(MapShapeDraft shape)
                 {
                     var b = shape.Bounds;
-                    return shape.ShapeId == drag || b.X * zoom + x <= width && (b.X + b.Width) * zoom + x >= 0
+                    return drag.Contains(shape.ShapeId) || b.X * zoom + x <= width && (b.X + b.Width) * zoom + x >= 0
                         && b.Y * zoom + y <= height && (b.Y + b.Height) * zoom + y >= 0;
                 }
 

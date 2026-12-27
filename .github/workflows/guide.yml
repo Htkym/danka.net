@@ -9,6 +9,7 @@ on:
       - .github/workflows/guide.yml
   release:
     types: [released]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,6 +19,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - name: Verify the published prerelease tag
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF_TYPE" = tag
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" \
+            --jq 'select(.draft == false and .prerelease == true) | .tag_name' | grep -Fx -- "$GITHUB_REF_NAME"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -31,12 +40,12 @@ jobs:
         shell: pwsh
         run: ./site/Build.ps1
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
         with:
           path: site/dist
 
   deploy:
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10

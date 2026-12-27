@@ -18,6 +18,6 @@ Open [the local guide](http://127.0.0.1:5050/danka.net/). The development server
 
 ## Publication
 
-[The guide workflow](../.github/workflows/guide.yml) validates changes on pull requests. Publishing a stable GitHub release builds the tagged revision and deploys only `site/dist` to the `github-pages` environment. Use a release tag such as `v0.1.0`. Branch pushes, draft releases and prereleases do not update the public guide.
+[The guide workflow](../.github/workflows/guide.yml) validates changes on pull requests. Publishing a stable GitHub release builds the tagged revision and deploys only `site/dist` to the `github-pages` environment. Use a release tag such as `v0.1.0`. Branch pushes and draft releases do not update the public guide. For a published prerelease, run `gh workflow run guide.yml --ref v0.1.0-beta.2` with the matching release tag. This manual run verifies that the tag belongs to a published prerelease before deploying the guide.
 
 The site is public even while this repository is private. Everything under `public/` is copied to the site. Use fictional records and check screenshots for names, paths, passwords and recovery codes. Never include a workspace, backup, export or diagnostic log.

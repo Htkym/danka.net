@@ -4,7 +4,7 @@
 
 Danka.NET is a Windows desktop application for Buddhist temple records. A local workspace holds households, people, historical death records, memorial rules, burial spaces, maps and audit history. The interface is in Japanese.
 
-This branch contains the v0.2–v0.3 changes. Use the [build instructions](#build-and-run) to try them. The installer below is the earlier beta.
+Beta 2 includes the directory, migration and report features from the v0.2–v0.3 plan. If you use Beta 1, back up the workspace and check its recovery code before upgrading.
 
 - Register a household and its members together. Use `Ctrl+K` to find records across the directory, death register and burial ledger.
 - Review [CSV imports](docs/CSV-IMPORT.md) before committing a batch. Track succession, split interment and relocation with links to the original entries.
@@ -15,9 +15,21 @@ This branch contains the v0.2–v0.3 changes. Use the [build instructions](#buil
 
 ## Install the Windows beta
 
-**[Download Danka.NET v0.1.0-beta.1 for Windows x64](https://github.com/Htkym/danka.net/releases/download/v0.1.0-beta.1/Danka.NET-0.1.0-beta.1-win-x64-setup.exe)** · [Release notes and checksum](https://github.com/Htkym/danka.net/releases/tag/v0.1.0-beta.1) · [All releases](https://github.com/Htkym/danka.net/releases)
+**[Download Danka.NET v0.1.0-beta.2 for Windows x64](https://github.com/Htkym/danka.net/releases/download/v0.1.0-beta.2/Danka.NET-0.1.0-beta.2-win-x64-setup.exe)** · [Release notes and checksum](https://github.com/Htkym/danka.net/releases/tag/v0.1.0-beta.2) · [All releases](https://github.com/Htkym/danka.net/releases)
 
-Sign in to GitHub with an account that can read this repository. The Japanese installer includes .NET 11 and the Windows App SDK. It installs for the current Windows user. This beta is unsigned. If Windows blocks the file, leave the security settings in place and contact your administrator.
+Sign in to GitHub with an account that can read this repository. The Japanese installer includes .NET 11 and the Windows App SDK. It installs for the current Windows user. The installer, application and uninstaller use a self-signed certificate dedicated to Beta 2. Windows may show an unknown publisher. Compare the download with `SHA256SUMS.txt` and the signer fingerprint below. If a value differs or Windows blocks the installer, stop and contact your administrator. Leave Windows security settings in place.
+
+Run these commands in PowerShell in the download folder. The first line of output is the file hash. The second is the signing certificate fingerprint.
+
+```powershell
+$file = './Danka.NET-0.1.0-beta.2-win-x64-setup.exe'
+(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+(Get-AuthenticodeSignature -LiteralPath $file).SignerCertificate.GetCertHashString('SHA256')
+```
+
+Beta 2 signer SHA-256 — `91EB42229547914B62BEBB6AD4A3115884D5DBB0BACAD77FC4D217423F437197`
+
+For an upgrade, close Danka.NET and select the existing installation folder. Keep the original workspace and its backup separate. Only approve the storage upgrade after you have verified the recovery code.
 
 1. Open the downloaded `.exe`, select **インストール** and then **完了**.
 2. Open **Danka.NET** from Start. Follow the [first-time setup guide](https://htkym.github.io/danka.net/prepare/) to create a trial workspace in a separate empty folder.
@@ -36,13 +48,13 @@ winapp run src/Danka.NET.UI.WinUI/Danka.NET.UI.WinUI.csproj --arch x64 --detach
 
 The solution covers Domain, Application, Infrastructure and headless UI logic. Build the WinUI and packaged test projects separately on Windows. The native tests exercise actual Reactor controls, a virtualized grid, Win2D and image decoding.
 
-Before opening an older workspace, make a backup in the previous version and check your recovery code. Opening a copy upgrades its storage format. Keep the original and the backup separate.
+Before opening an older workspace, make a backup in the previous version and check your recovery code. An administrator must approve the storage upgrade. Do not open an upgraded workspace in Beta 1. Keep the original and the backup separate.
 
 Start with **新規作成**. Choose an empty local folder and mark it as a trial workspace. Store the recovery code separately from the data. The administrator menu in the title bar can enable automatic sign-in on this PC. Anyone who can open the workspace can then act as an administrator, even after a lock. Leave it off on shared PCs and with real records.
 
 ## Build a tagged installer
 
-Windows installers use [Semantic Versioning](https://semver.org/). Check out the release tag, for example `v0.1.0-beta.1`, in a clean Git checkout. With .NET SDK 11.0.101 or later, PowerShell 7.4 or later and [Inno Setup 7](https://jrsoftware.org/isdl.php), run `./scripts/Build-WindowsInstaller.ps1 -Compiler 'C:\path\to\ISCC.exe'`. The script derives the application and installer versions from the tag and writes the setup file and `SHA256SUMS.txt` under `artifacts/fleet-mvp/installer/`. Pass `-SignTool` only with a configured Inno Setup signing command. Mark versions with a prerelease suffix as prereleases on GitHub.
+Windows installers use [Semantic Versioning](https://semver.org/). Check out the release tag, for example `v0.1.0-beta.2`, in a clean Git checkout. With .NET SDK 11.0.101 or later, PowerShell 7.4 or later and [Inno Setup 7](https://jrsoftware.org/isdl.php), run `./scripts/Build-WindowsInstaller.ps1 -Compiler 'C:\path\to\ISCC.exe'`. The script derives the application and installer versions from the tag and writes the setup file and `SHA256SUMS.txt` under `artifacts/fleet-mvp/installer/`. Pass `-SignTool` only with a configured Inno Setup signing command. For a self-signed test release, also specify `-SelfSignedCertificateSha256` and put `osslsigncode` on PATH. The build verifies the embedded signatures against that fingerprint without changing system trust. Mark versions with a prerelease suffix as prereleases on GitHub.
 
 ## Check the interface
 

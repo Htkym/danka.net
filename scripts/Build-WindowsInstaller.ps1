@@ -1,11 +1,17 @@
 #requires -Version 7.4
 param(
     [string]$Compiler = 'ISCC.exe',
-    [string]$SignTool
+    [string]$SignTool,
+    [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$SelfSignedCertificateSha256
 )
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
+
+if ($SelfSignedCertificateSha256) {
+    if (!$SignTool) { throw 'A signing command is required for a self-signed build.' }
+    Get-Command osslsigncode -ErrorAction Stop | Out-Null
+}
 
 Push-Location (Split-Path $PSScriptRoot)
 try {
@@ -53,8 +59,25 @@ try {
     & $Compiler --quiet @signing "--define=AppSemVer=$version" "--define=NumericVersion=$numeric" "--define=Payload=$payload" `
         "--output-dir=$output" "--output-filename=$name" "$PSScriptRoot/windows/Danka.iss"
     $file = Get-Item -LiteralPath "$output/$name.exe"
-    if ($SignTool -and (Get-AuthenticodeSignature -LiteralPath $file.FullName).Status -ne 'Valid') {
-        throw 'The installer signature is invalid.'
+    if ($SignTool) {
+        foreach ($exe in @("$payload/Danka.NET.UI.WinUI.exe", $file.FullName)) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $exe
+            if ($SelfSignedCertificateSha256) {
+                $cert = $signature.SignerCertificate
+                if (!$cert -or $cert.Subject -ne $cert.Issuer -or $cert.GetCertHashString('SHA256') -ne $SelfSignedCertificateSha256) {
+                    throw "Unexpected signing certificate on $exe"
+                }
+                $pem = Join-Path $payload 'signer.pem'
+                try {
+                    [IO.File]::WriteAllText($pem, $cert.ExportCertificatePem())
+                    osslsigncode verify -CAfile $pem -require-leaf-hash "sha256:$SelfSignedCertificateSha256" -in $exe
+                    if ($LASTEXITCODE) { throw "Signature verification failed for $exe" }
+                }
+                finally { Remove-Item -LiteralPath $pem -ErrorAction SilentlyContinue }
+            } elseif ($signature.Status -ne 'Valid') {
+                throw "The signature is invalid on $exe"
+            }
+        }
     }
     $hash = Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256
     "$($hash.Hash.ToLowerInvariant())  $($file.Name)" | Set-Content -Encoding ascii -LiteralPath "$output/SHA256SUMS.txt"

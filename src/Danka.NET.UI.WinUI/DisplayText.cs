@@ -1,4 +1,7 @@
+using Danka.NET.Application.Export;
+using Danka.NET.Application.Memorial;
 using Danka.NET.Domain.Dates;
+using Danka.NET.Domain.Memorial;
 using Danka.NET.Domain.Records;
 
 namespace Danka.NET.UI.WinUI;
@@ -60,6 +63,30 @@ public static class DisplayText
         UserRole.Administrator => "管理者",
         UserRole.Editor => "入力担当",
         UserRole.Viewer => "閲覧者",
+        UserStatus.Active => "有効", UserStatus.Disabled => "無効",
+        LookupKind.District => "地区", LookupKind.HouseholdCategory => "世帯区分",
+        DharmaNameKind.Unspecified => "未指定", DharmaNameKind.Living => "生前法名", DharmaNameKind.Jugo => "寿号",
+        DharmaNameKind.Gyakushu => "逆修", DharmaNameKind.Posthumous => "没後法名",
+        RuleSetStatus.Draft => "下書き", RuleSetStatus.Confirmed => "確定済み", RuleSetStatus.Retired => "廃止済み",
+        LeapDayPolicy.NeedsReview => "要確認", LeapDayPolicy.February28 => "2月28日", LeapDayPolicy.March01 => "3月1日",
+        ApprovalStatus.Approved => "承認済み", ApprovalStatus.Revoked => "承認取消",
+        MapDocumentStatus.Active => "有効", MapDocumentStatus.Archived => "保管済み",
+        MapRevisionStatus.Draft => "下書き", MapRevisionStatus.Published => "公開中", MapRevisionStatus.Superseded => "差替え済み",
+        AssetKind.OriginalImage => "元画像", AssetKind.InternalMapImage => "内部用画像",
+        AssetKind.VisitorMapImage => "来訪者用画像", AssetKind.TemplateResource => "帳票素材",
+        MetadataPolicy.PreservedInternal => "内部用に保持", MetadataPolicy.ReencodedWithoutMetadata => "付加情報を除いて変換",
+        CsvImportKind.Household => "世帯", CsvImportKind.Person => "人物", CsvImportKind.Deceased => "過去帳",
+        CsvImportKind.BurialSpace => "墓所区画", MemorialCsvKind.Review => "確認一覧", MemorialCsvKind.MailMerge => "宛名差し込み",
+        MemorialReview.All => "すべて", MemorialReview.Check => "要確認", MemorialReview.Unresolved => "算定不能",
+        MemorialReview.Confirmed => "確認済み", MaintenanceStatus.Running => "実行中", MaintenanceStatus.Succeeded => "成功",
+        MaintenanceStatus.Failed => "失敗", MaintenanceStatus.Interrupted => "中断",
+        MaintenanceKind.Backup => "バックアップ",
+        MaintenanceKind.Restore => "復旧",
+        MaintenanceKind.PortableExport => "可搬書出し",
+        MaintenanceKind.PortableImport => "可搬取込",
+        MaintenanceTrigger.Manual => "手動",
+        MaintenanceTrigger.Scheduled => "定期",
+        MaintenanceTrigger.Startup => "起動時",
         ActorKind.User => "利用者",
         ActorKind.System => "システム",
         ActorKind.Recovery => "復旧",

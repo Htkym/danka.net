@@ -21,9 +21,27 @@ namespace Danka.NET.UI.WinUI;
 
 internal static class Program
 {
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern int GetCurrentPackageFullName(ref uint length, nint name);
+
+    internal static string PreferencesPath { get; } = ResolvePreferencesPath();
+
+    private static string ResolvePreferencesPath()
+    {
+        const int insufficientBuffer = 122, noPackage = 15700;
+        uint length = 0;
+        var directory = GetCurrentPackageFullName(ref length, 0) switch
+        {
+            noPackage => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            insufficientBuffer => Path.Combine(Windows.Storage.ApplicationData.Current.LocalCacheFolder.Path, "Local"),
+            var error => throw new System.ComponentModel.Win32Exception(error)
+        };
+        return Path.Combine(directory, "Danka.NET", "preferences.json");
+    }
+
     private sealed class PlacementStore : IWindowPersistenceStore
     {
-        private readonly LocalAppPreferences preferences = new();
+        private readonly LocalAppPreferences preferences = new(PreferencesPath);
 
         public bool TryRead(string id, out byte[] data)
         {
@@ -67,7 +85,7 @@ internal sealed class WorkspaceRuntime : IAsyncDisposable
     public IZendiator Bus { get; }
     public IAuthenticationSession Session { get; }
     public IWorkspaceLifecycle Lifecycle { get; }
-    public LocalAppPreferences Preferences { get; } = new();
+    public LocalAppPreferences Preferences { get; } = new(Program.PreferencesPath);
     public WorkspaceInteraction Interaction { get; }
     public WorkspaceFileInteraction Files { get; }
     public UnsavedChangesCoordinator Guard { get; } = new();
@@ -189,6 +207,12 @@ internal sealed class WorkspaceRoot : Component
         {
             var root = window.NativeWindow.Content;
             runtime.StartBackups();
+            void CheckBackup(object sender, WindowActivatedEventArgs args)
+            {
+                if (!closing && !closed && args.WindowActivationState != WindowActivationState.Deactivated && runtime.Lifecycle.IsOpen)
+                    runtime.RefreshBackup();
+            }
+            window.NativeWindow.Activated += CheckBackup;
             void Activity(object sender, object args) => runtime.Session.RecordActivity();
             void Shortcut(object sender, KeyRoutedEventArgs args)
             {
@@ -208,6 +232,7 @@ internal sealed class WorkspaceRoot : Component
             root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(Shortcut), true);
             return () =>
             {
+                window.NativeWindow.Activated -= CheckBackup;
                 root.RemoveHandler(UIElement.PointerPressedEvent, new PointerEventHandler(Activity));
                 root.RemoveHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler(Activity));
                 root.RemoveHandler(UIElement.KeyDownEvent, new KeyEventHandler(Shortcut));

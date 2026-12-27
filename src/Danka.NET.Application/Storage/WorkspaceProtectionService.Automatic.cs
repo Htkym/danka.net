@@ -13,26 +13,34 @@ public sealed partial class WorkspaceProtectionService
         if (!await archiveGate.WaitAsync(0, cancellationToken).ConfigureAwait(false)) return new(AutomaticBackupState.Running);
         Guid? runId = null;
         DateTimeOffset? lastSuccess = null;
+        string? directory = null;
         try
         {
             await ReconcileInterruptedRunsAsync(cancellationToken).ConfigureAwait(false);
             ProtectionConfiguration configuration;
-            MaintenanceRun run;
+            MaintenanceRun? run = null;
+            string? previousError = null;
             await using (var start = await transactions.BeginAsync(cancellationToken).ConfigureAwait(false))
             {
                 configuration = Configuration(await start.Protection.GetSettingsAsync(cancellationToken).ConfigureAwait(false));
                 var last = await start.Protection.GetLatestRunAsync(MaintenanceKind.Backup, null, automaticOnly: true, cancellationToken).ConfigureAwait(false);
                 var successful = await start.Protection.GetLatestRunAsync(MaintenanceKind.Backup, MaintenanceStatus.Succeeded, automaticOnly: true, cancellationToken).ConfigureAwait(false);
                 lastSuccess = successful?.FinishedAtUtc;
-                if (configuration.BackupDirectory is null) return new(AutomaticBackupState.NotConfigured, lastSuccess);
+                directory = configuration.BackupDirectory;
+                if (directory is null) return new(AutomaticBackupState.NotConfigured, lastSuccess);
                 if (last is not null && clock.GetUtcNow() < last.StartedAtUtc.AddMinutes(configuration.BackupIntervalMinutes))
-                    return new(AutomaticBackupState.NotDue, lastSuccess, last.ErrorCode);
-                run = NewRun(MaintenanceKind.Backup, trigger, start.ContentChangeSequence, "");
-                run.OutputReference = Path.Combine(configuration.BackupDirectory, $"danka-{start.DatasetId:N}-{run.Id:N}.dankabackup");
-                start.Protection.Add(run);
-                start.CommitMaintenance([Audit(run, "Start", null)], cancellationToken);
-                runId = run.Id;
+                    previousError = last.ErrorCode;
+                else
+                {
+                    run = NewRun(MaintenanceKind.Backup, trigger, start.ContentChangeSequence, "");
+                    run.OutputReference = Path.Combine(directory, $"danka-{start.DatasetId:N}-{run.Id:N}.dankabackup");
+                    start.Protection.Add(run);
+                    start.CommitMaintenance([Audit(run, "Start", null)], cancellationToken);
+                    runId = run.Id;
+                }
             }
+            if (run is null)
+                return await CheckDestinationAsync(AutomaticBackupState.NotDue, previousError).ConfigureAwait(false);
 
             await using (var staged = await archives.StageBackupAsync(run.OutputReference!, cancellationToken).ConfigureAwait(false))
             await using (var final = await transactions.BeginAsync(cancellationToken).ConfigureAwait(false))
@@ -60,9 +68,16 @@ public sealed partial class WorkspaceProtectionService
         catch (Exception error)
         {
             if (runId is { } id) await RecordFailureAsync(id, error).ConfigureAwait(false);
-            return new(AutomaticBackupState.Failed, lastSuccess, "AUTO_BACKUP_FAILED");
+            return await CheckDestinationAsync(AutomaticBackupState.Failed, "AUTO_BACKUP_FAILED").ConfigureAwait(false);
         }
         finally { archiveGate.Release(); }
+
+        async ValueTask<AutomaticBackupResult> CheckDestinationAsync(AutomaticBackupState state, string? error)
+        {
+            if (directory is not null && !await archives.IsBackupDirectoryAvailableAsync(directory, cancellationToken).ConfigureAwait(false))
+                error = AutomaticBackupResult.DestinationUnavailable;
+            return new(state, lastSuccess, error);
+        }
     }
 
     private async Task<string?> PruneAsync(ProtectionConfiguration configuration, Guid runId, CancellationToken token)

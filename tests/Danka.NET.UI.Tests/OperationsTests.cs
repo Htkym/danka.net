@@ -34,6 +34,38 @@ public sealed class OperationsTests
     }
 
     [Fact]
+    public void AuditUsesTheRecordedEntityToExplainStatusWithoutRewritingFreeText()
+    {
+        var entry = new AuditEventDetails(7, DateTimeOffset.UtcNow, ActorKind.User, Guid.NewGuid(),
+            "BurialRight", Guid.NewGuid(), "Succession", "承継", """
+            {"changes":{"after":{"EntryKind":2,"Status":2,"ContactNoteRaw":"Active",
+             "PredecessorId":"original-id","EndedOn":{"RawText":"明治五年","SourceCalendar":2}}}}
+            """);
+        var row = new AuditRow(entry, "担当者");
+        var changes = row.Differences();
+        Assert.Contains(new AuditChange("記録の種別", "—", "承継"), changes);
+        Assert.Contains(new AuditChange("状態", "—", "過去の記録"), changes);
+        Assert.Contains(new AuditChange("連絡先の備考", "—", "Active"), changes);
+        Assert.Contains(new AuditChange("前の記録", "—", "original-id"), changes);
+        Assert.Contains(new AuditChange("終了日・原記載", "—", "明治五年"), changes);
+        Assert.Contains(new AuditChange("終了日・暦", "—", "旧暦"), changes);
+        Assert.Contains("PredecessorId", row.FormatChanges());
+        Assert.Equal("墓所使用権", AuditText.Entity(entry.EntityType));
+        Assert.Equal("名義承継", AuditText.Action(entry.Action));
+        var imported = row with { Event = entry with { EntityType = "CsvImportBatch", Action = "ApproveCsvImport",
+            ChangesJson = """{"formatVersion":1,"changes":{"Kind":2,"RowCount":6}}""" } };
+        Assert.Equal([("種別", "過去帳"), ("行数", "6")], imported.RecordedValues());
+        var unknown = row with { Event = entry with { ChangesJson = """{"after":{"EntryKind":93,"Other":"原文"}}""" } };
+        Assert.Equal([new("記録の種別", "—", "93"), new("Other", "—", "原文")], unknown.Differences());
+        var user = row with { Event = entry with { EntityType = "AppUser", Action = "Update",
+            ChangesJson = """{"before":{"Status":0,"Role":"Editor"},"after":{"Status":1,"Role":"Viewer"}}""" } };
+        Assert.Equal([new("状態", "有効", "無効"), new("役割", "入力担当", "閲覧者")], user.Differences());
+        var transfer = row with { Event = entry with { EntityType = "IntermentRecord", Action = "EndInterment",
+            ChangesJson = """{"changes":{"before":0,"after":2}}""" } };
+        Assert.Equal(new AuditChange("状態", "現在", "過去の記録"), Assert.Single(transfer.Differences()));
+    }
+
+    [Fact]
     public void AccountRegistrationHasAnAuditReasonAndEditingWithoutResetSendsNoPassword()
     {
         var user = new AppUserDetails(Guid.NewGuid(), 0, "account", "登録者", UserRole.Viewer, UserStatus.Active, 0);

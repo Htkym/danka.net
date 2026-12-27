@@ -57,6 +57,7 @@ internal sealed partial class AuthenticatedShell : Component<SessionLease>
         var (label, warning) = status.State switch
         {
             AutomaticBackupState.NotConfigured => ("自動バックアップ未設定", true),
+            _ when status.ErrorCode == AutomaticBackupResult.DestinationUnavailable => ("バックアップ先に接続できません", true),
             AutomaticBackupState.Failed => ("バックアップ失敗", true),
             AutomaticBackupState.Running => ("バックアップ中", false),
             _ when status.ErrorCode is not null => ("バックアップ要確認", true),

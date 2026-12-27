@@ -104,6 +104,43 @@ public sealed class WorkspaceMaintenanceTests
         Assert.Empty(Directory.GetFiles(fixture.Output, ".danka-output-*"));
     }
 
+    [Fact]
+    public async Task MissingBackupDestinationWarnsBeforeTheNextRunAndReconnectionDoesNotCreateABackup()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ConfigureAsync();
+        var first = await fixture.Service.RunDueBackupAsync(MaintenanceTrigger.Startup);
+        Assert.Equal(AutomaticBackupState.Succeeded, first.State);
+        var sequence = await fixture.SequenceAsync();
+        var disconnected = fixture.Output + "-offline";
+        Directory.Move(fixture.Output, disconnected);
+        var offline = await fixture.Service.RunDueBackupAsync(MaintenanceTrigger.Scheduled);
+        Assert.Equal("BACKUP_DESTINATION_UNAVAILABLE", offline.ErrorCode);
+        Assert.Equal(first.LastSuccessfulAtUtc, offline.LastSuccessfulAtUtc);
+        Assert.False(Directory.Exists(fixture.Output));
+        Directory.Move(disconnected, fixture.Output);
+        var reconnected = await fixture.Service.RunDueBackupAsync(MaintenanceTrigger.Scheduled);
+        Assert.Equal(AutomaticBackupState.NotDue, reconnected.State);
+        Assert.Null(reconnected.ErrorCode);
+        Assert.Equal(first.LastSuccessfulAtUtc, reconnected.LastSuccessfulAtUtc);
+        Assert.Equal(1, fixture.Writer.BackupCalls);
+        Assert.Single((await fixture.Service.GetOverviewAsync()).Runs);
+        Assert.Equal(sequence, await fixture.SequenceAsync());
+
+        Directory.Move(fixture.Output, disconnected);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+        var failed = await fixture.Service.RunDueBackupAsync(MaintenanceTrigger.Scheduled);
+        Assert.Equal(AutomaticBackupState.Failed, failed.State);
+        Assert.Equal("BACKUP_DESTINATION_UNAVAILABLE", failed.ErrorCode);
+        Directory.Move(disconnected, fixture.Output);
+        var waiting = await fixture.Service.RunDueBackupAsync(MaintenanceTrigger.Scheduled);
+        Assert.Equal(AutomaticBackupState.NotDue, waiting.State);
+        Assert.NotNull(waiting.ErrorCode);
+        Assert.NotEqual("BACKUP_DESTINATION_UNAVAILABLE", waiting.ErrorCode);
+        Assert.Equal(2, fixture.Writer.BackupCalls);
+        Assert.Single(Directory.GetFiles(fixture.Output, "*.dankabackup"));
+    }
+
     [Fact, Trait("Acceptance", "T-AUTH-08"), Trait("Acceptance", "T-SAFE-05"), Trait("Acceptance", "T-SAFE-07")]
     public async Task AutomaticBackupRunsWhileLockedAndAsViewerWithoutChangingContentSequence()
     {
@@ -196,6 +233,9 @@ public sealed class WorkspaceMaintenanceTests
     {
         internal bool Fail, FailPersistence;
         internal int BackupCalls;
+        public ValueTask<bool> IsBackupDirectoryAvailableAsync(string directory, CancellationToken token) =>
+            inner.IsBackupDirectoryAvailableAsync(directory, token);
+
         public async ValueTask<IStagedWorkspaceArchive> StageBackupAsync(string destination, CancellationToken token)
         {
             BackupCalls++;

@@ -72,9 +72,25 @@ internal static partial class DankaUI
 
     public static bool IsSearchField(Native.TextBox input) => input.Tag is InputHandler { Search: true };
 
+    private static Native.TextBox CreateTextBox()
+    {
+        var input = new Native.TextBox();
+        Windows.Foundation.Rect viewport = default;
+        input.EffectiveViewportChanged += (_, args) => viewport = args.EffectiveViewport;
+        input.Unloaded += (_, _) => viewport = default;
+        input.BringIntoViewRequested += (sender, args) =>
+        {
+            if (sender is Native.TextBox box && ReferenceEquals(box, args.TargetElement) &&
+                viewport.Left <= 0 && viewport.Top <= 0 &&
+                viewport.Right >= box.ActualWidth && viewport.Bottom >= box.ActualHeight)
+                args.Handled = true;
+        };
+        return input;
+    }
+
     private static Element TextInput(string value, Action<string> change, string? header = null, string? placeholder = null,
         Action<Func<string?, string?>>? suggest = null, Action<Native.TextBox>? capture = null) =>
-        XamlHost(static () => new Native.TextBox(), element =>
+        XamlHost(CreateTextBox, element =>
         {
             var box = (Native.TextBox)element;
             capture?.Invoke(box);

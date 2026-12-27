@@ -65,6 +65,10 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
                     Badge(config.BackupDirectory is null ? "未設定" : $"{config.BackupIntervalMinutes:N0}分ごと ・ {config.RetainedBackupCount:N0}件保持",
                         config.BackupDirectory is null),
                     Btn("OpenPortableExport", "可搬形式の持出し", OpenExport, Allowed(Permission.PortableExportOrImport))),
+                Runtime.Backup.ErrorCode == AutomaticBackupResult.DestinationUnavailable
+                    ? Label("自動バックアップ先に接続できません。ドライブの接続と保存先のフォルダーを確認してください。", 14)
+                        .TextWrapping().AutomationId("BackupDestinationWarning")
+                    : null,
                 Toolbar(
                     Label("実行履歴", 16, true),
                     Btn("InspectIntegrity", "整合性を点検", () => Run(InspectAsync)),
@@ -99,7 +103,7 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
                 Secret("PortableRecoveryCode", "回復コード", recoveryCode, value => { if (!Busy && exporting) { recoveryCode = value; DetailChanged(); } }),
                 Btn("ExportPortable", "可搬形式を保存", () => Run(ExportAsync),
                     Allowed(Permission.PortableExportOrImport) && !string.IsNullOrWhiteSpace(recoveryCode), true)), Escape);
-        return Detail(Kind(selected!.Kind), RunDetails(selected), Escape);
+        return Detail(DisplayText.Of(selected!.Kind), RunDetails(selected), Escape);
     }
 
     private Element History(IReadOnlyList<MaintenanceRunDetails> all)
@@ -113,8 +117,8 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
                 selected = overview?.Runs.FirstOrDefault(item => item.Id == run.Id);
             }),
             ("状態", 124, run => RunStatus(run)),
-            ("種類", 152, run => Kind(run.Kind)),
-            ("契機", 104, run => Trigger(run.Trigger)),
+            ("種類", 152, run => DisplayText.Of(run.Kind)),
+            ("契機", 104, run => DisplayText.Of(run.Trigger)),
             ("開始日時", 172, run => LocalTime(run.StartedAtUtc)),
             ("所要時間", 120, Duration),
             ("連番", 92, run => run.SnapshotSequence),
@@ -131,7 +135,7 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
     };
 
     private static Element RunDetails(MaintenanceRunDetails run) => VStack(12,
-        Toolbar(RunStatus(run).Display(), Label(Trigger(run.Trigger))),
+        Toolbar(RunStatus(run).Display(), Label(DisplayText.Of(run.Trigger))),
         Label($"開始　{LocalTime(run.StartedAtUtc)}"),
         Label($"終了　{(run.FinishedAtUtc is { } end ? LocalTime(end) : "—")}"),
         Label($"所要時間　{Duration(run)}"),
@@ -154,23 +158,6 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
     private static string Output(MaintenanceRunDetails run) => run.OutputReference ??
         (run.Kind == MaintenanceKind.Backup && run.Trigger != MaintenanceTrigger.Manual &&
             run.Status == MaintenanceStatus.Succeeded ? "保持件数を超えたため整理済み" : "—");
-
-    private static string Kind(MaintenanceKind kind) => kind switch
-    {
-        MaintenanceKind.Backup => "バックアップ",
-        MaintenanceKind.Restore => "復旧",
-        MaintenanceKind.PortableExport => "可搬書出し",
-        MaintenanceKind.PortableImport => "可搬取込",
-        _ => kind.ToString()
-    };
-
-    private static string Trigger(MaintenanceTrigger trigger) => trigger switch
-    {
-        MaintenanceTrigger.Manual => "手動",
-        MaintenanceTrigger.Scheduled => "定期",
-        MaintenanceTrigger.Startup => "起動時",
-        _ => trigger.ToString()
-    };
 
     private static StatusCell RunStatus(MaintenanceRunDetails run) => run.Status switch
     {

@@ -8,6 +8,20 @@ namespace Danka.NET.Infrastructure.Storage;
 
 public sealed partial class WorkspaceArchiveWriter
 {
+    public ValueTask<bool> IsBackupDirectoryAvailableAsync(string directory, CancellationToken cancellationToken) =>
+        workspaces.UseWorkspaceAsync((workspace, _) =>
+        {
+            try
+            {
+                ValidateBackupDirectory(workspace, directory);
+                return ValueTask.FromResult(true);
+            }
+            catch (Exception error) when (error is UseCaseException or IOException or UnauthorizedAccessException)
+            {
+                return ValueTask.FromResult(false);
+            }
+        }, cancellationToken);
+
     public ValueTask<BackupRetentionResult> PruneAutomaticBackupsAsync(string directory, Guid newestRunId,
         IReadOnlyList<MaintenanceRunDetails> completedRuns, int retainedCount, CancellationToken cancellationToken)
     {
@@ -30,7 +44,7 @@ public sealed partial class WorkspaceArchiveWriter
     private static async ValueTask<BackupRetentionResult> PruneAsync(WorkspaceHandle workspace, string directory, Guid newestRunId,
         IReadOnlyList<MaintenanceRunDetails> completedRuns, int retainedCount, CancellationToken cancellationToken)
     {
-        var target = ValidateRetentionDirectory(workspace, directory);
+        var target = ValidateBackupDirectory(workspace, directory);
         var runs = completedRuns.Where(run => IsAutomaticBackup(run) && HasExpectedOutputReference(run, target, workspace.DatasetId))
             .GroupBy(run => run.Id).Select(group => group.First()).ToArray();
         if (!runs.Any(run => run.Id == newestRunId)) return new([], "BACKUP_RETENTION_FAILED");
@@ -96,7 +110,7 @@ public sealed partial class WorkspaceArchiveWriter
 
     internal static async Task<int> InspectBackupsAsync(WorkspaceHandle workspace, string directory, IReadOnlyList<MaintenanceRun> runs, CancellationToken token)
     {
-        var target = ValidateRetentionDirectory(workspace, directory);
+        var target = ValidateBackupDirectory(workspace, directory);
         var key = workspace.Keys.BackupKey.ToArray();
         var count = 0;
         try
@@ -143,7 +157,7 @@ public sealed partial class WorkspaceArchiveWriter
         await ProtectedArchive.ReadAsync(stream, header, key, static (_, input, token) => input.CopyToAsync(Stream.Null, token), cancellationToken).ConfigureAwait(false);
     }
 
-    private static string ValidateRetentionDirectory(WorkspaceHandle workspace, string directory)
+    private static string ValidateBackupDirectory(WorkspaceHandle workspace, string directory)
     {
         if (string.IsNullOrWhiteSpace(directory) || !Path.IsPathFullyQualified(directory)) throw InvalidRetentionDirectory();
         string full;

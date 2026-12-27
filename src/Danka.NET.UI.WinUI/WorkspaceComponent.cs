@@ -244,9 +244,9 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
             FormScroll(body).Grid(row: 1, columnSpan: 2).Padding(16, 4),
             VStack(8, Feedback(), footer,
                 Dirty && reason is not null && setReason is not null ? Field("ChangeReason", "変更理由（必須）", reason, setReason) : null,
-                Dirty ? Toolbar(Badge("未保存", true),
-                    Btn("Save", saveLabel, Save, CanSave && !HasNewPersonChanges, true).ToolTip("Ctrl+S"),
-                    Btn("CancelEdit", "取消", Reset)) : null)
+                Toolbar(Badge("未保存", true),
+                    Btn("Save", saveLabel, Save, Dirty && CanSave && !HasNewPersonChanges, true).ToolTip("Ctrl+S"),
+                    Btn("CancelEdit", "取消", Reset)).IsVisible(Dirty))
                 .Padding(16, 12).Grid(row: 2, columnSpan: 2));
         var pane = Grid([GridSize.Px(8), GridSize.Star()], [GridSize.Star()], Grip(), content.Grid(column: 1))
             .OnKeyDown((_, args) =>

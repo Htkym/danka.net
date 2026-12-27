@@ -14,7 +14,7 @@ internal static class DatasetSchemaValidator
     private static readonly Lazy<string[]>[] Schemas = Enumerable.Range(1, DatasetMetadata.CurrentSchemaVersion)
         .Select(version => new Lazy<string[]>(() => CreateExpected(version))).ToArray();
 
-    internal const string CurrentFingerprint = "0EA8F696F340C6D238FCFF8CBABF6620C4E424A2FE189D23FB562C6B22F530CC";
+    internal const string CurrentFingerprint = "69EE6A1857F207BFECEF590990FA60114CA23C4B4223DB7BC1D33FEA38A45272";
     internal static string Fingerprint(DbConnection connection) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\0', ReadSchema(connection)))));
 

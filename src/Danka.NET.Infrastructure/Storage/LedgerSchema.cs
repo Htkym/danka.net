@@ -16,6 +16,7 @@ internal static class LedgerSchema
         }
         else
         {
+            households.HasIndex(value => value.Id).HasFilter("IsDeleted = 1");
             households.HasIndex(value => value.PhoneKey);
             households.HasIndex(value => value.HouseholdCodeKey).IsUnique();
             DatasetSchema.Check(households, "Code", "(HouseholdCode IS NULL AND HouseholdCodeKey IS NULL) OR " +
@@ -43,7 +44,11 @@ internal static class LedgerSchema
 
         var people = DatasetSchema.Row<Person>(model);
         if (version < 3) people.Ignore(value => value.PhoneKey);
-        else people.HasIndex(value => value.PhoneKey);
+        else
+        {
+            people.HasIndex(value => value.Id).HasFilter("IsDeleted = 1");
+            people.HasIndex(value => value.PhoneKey);
+        }
         people.HasIndex(value => value.SearchKey);
         DatasetSchema.Check(people, "Name", "length(trim(NameRaw)) > 0");
         DatasetSchema.Date(people, value => value.BirthDate, "BirthDate");
@@ -79,6 +84,13 @@ internal static class LedgerSchema
         related.HasOne<DeceasedRecord>().WithMany().HasForeignKey(value => value.DeceasedRecordId);
         related.HasOne<Person>().WithMany().HasForeignKey(value => value.RelatedPersonId);
         related.HasIndex(value => new { value.DeceasedRecordId, value.RelatedPersonId }).IsUnique().HasFilter("IsDeleted = 0");
+
+        if (version >= 3)
+        {
+            deceased.HasIndex(value => new { value.IsDeleted, value.PersonId, value.Id });
+            deceasedHouseholds.HasIndex(value => new { value.HouseholdId, value.IsDeleted, value.DeceasedRecordId });
+            related.HasIndex(value => new { value.RelatedPersonId, value.IsDeleted, value.DeceasedRecordId });
+        }
 
         var names = DatasetSchema.Row<DharmaNameRecord>(model);
         names.HasOne<Person>().WithMany().HasForeignKey(value => value.PersonId);

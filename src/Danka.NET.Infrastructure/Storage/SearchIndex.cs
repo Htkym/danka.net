@@ -26,19 +26,20 @@ internal static class SearchIndex
             SELECT Id AS Value FROM (
               WITH hits AS MATERIALIZED (SELECT Kind, EntityId FROM SearchIndex WHERE {predicate}),
               people(Id) AS MATERIALIZED (
-                SELECT Id FROM Person WHERE NOT IsDeleted AND Id IN (
-                  SELECT EntityId FROM hits WHERE Kind='Person'
-                  UNION ALL SELECT PersonId FROM PersonSearchAlias WHERE NOT IsDeleted AND Id IN (SELECT EntityId FROM hits WHERE Kind='PersonSearchAlias')
-                  UNION ALL SELECT PersonId FROM DharmaNameRecord WHERE Status='Current' AND Id IN (SELECT EntityId FROM hits WHERE Kind='DharmaNameRecord'))),
+                SELECT EntityId FROM hits WHERE Kind='Person'
+                UNION ALL SELECT PersonId FROM PersonSearchAlias WHERE NOT IsDeleted AND Id IN (SELECT EntityId FROM hits WHERE Kind='PersonSearchAlias')
+                UNION ALL SELECT PersonId FROM DharmaNameRecord WHERE Status='Current' AND Id IN (SELECT EntityId FROM hits WHERE Kind='DharmaNameRecord')
+                EXCEPT SELECT Id FROM Person WHERE IsDeleted = 1),
               homes(Id) AS MATERIALIZED (
-                SELECT Id FROM Household WHERE NOT IsDeleted AND Id IN (
-                  SELECT EntityId FROM hits WHERE Kind='Household'
-                  UNION ALL SELECT HouseholdId FROM PersonHouseholdLink WHERE NOT IsDeleted AND PersonId IN people)),
+                SELECT EntityId FROM hits WHERE Kind='Household'
+                UNION ALL SELECT HouseholdId FROM PersonHouseholdLink WHERE IsDeleted = 0 AND PersonId IN people
+                EXCEPT SELECT Id FROM Household WHERE IsDeleted = 1),
               deaths(Id) AS MATERIALIZED (
-                SELECT Id FROM DeceasedRecord WHERE NOT IsDeleted AND (
-                  Id IN (SELECT EntityId FROM hits WHERE Kind='DeceasedRecord') OR PersonId IN people
-                  OR Id IN (SELECT DeceasedRecordId FROM DeceasedHouseholdLink WHERE NOT IsDeleted AND HouseholdId IN homes)
-                  OR Id IN (SELECT DeceasedRecordId FROM DeceasedPersonLink WHERE NOT IsDeleted AND RelatedPersonId IN people)))
+                SELECT EntityId FROM hits WHERE Kind='DeceasedRecord'
+                UNION ALL SELECT Id FROM DeceasedRecord WHERE IsDeleted = 0 AND PersonId IN people
+                UNION ALL SELECT DeceasedRecordId FROM DeceasedHouseholdLink WHERE IsDeleted = 0 AND HouseholdId IN homes
+                UNION ALL SELECT DeceasedRecordId FROM DeceasedPersonLink WHERE IsDeleted = 0 AND RelatedPersonId IN people
+                EXCEPT SELECT Id FROM DeceasedRecord WHERE IsDeleted = 1)
             """;
         query += target switch
         {

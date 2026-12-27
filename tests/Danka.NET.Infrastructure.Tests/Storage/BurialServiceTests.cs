@@ -51,6 +51,23 @@ public sealed class BurialServiceTests : IDisposable
         Assert.Equal("旧字体別名", Assert.Single(await people.ListAsync("旧字体")).Aliases);
         var register = new Danka.NET.Application.Ledger.DeceasedService(fixture.Transactions, fixture.Session);
         Assert.Equal(deceased.Id, Assert.Single(await register.ListAsync("架空法名")).Id);
+
+        using (var db = fixture.Database.OpenContext())
+        {
+            SoftDeletableEntity[] rows = [db.Set<Household>().Single(row => row.Id == household.Id),
+                db.Set<Person>().Single(row => row.Id == holder.Id), db.Set<DeceasedRecord>().Single(row => row.Id == deceased.Id)];
+            foreach (var row in rows)
+            {
+                row.IsDeleted = true;
+                row.DeletedAtUtc = fixture.Clock.GetUtcNow();
+                row.DeletedByUserId = fixture.AdministratorId;
+                row.DeleteReason = "非表示の確認";
+            }
+            await db.SaveChangesAsync();
+        }
+        foreach (var name in new[] { "架空世帯甲", "旧字体別名", "架空過去帳名", "架空法名", "架空関係者" })
+            Assert.Empty(await service.ListAsync(search: name));
+        Assert.Equal("削除済み世帯 ・ 削除済み人物", Assert.Single(await service.ListAsync(search: "a-01")).CurrentHolders);
     }
 
     [Fact]

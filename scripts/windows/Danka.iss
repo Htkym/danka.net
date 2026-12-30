@@ -14,6 +14,8 @@ SetupIconFile={#AppIcon}
 SetupArchitecture=x64
 MinVersion=10.0.17763
 PrivilegesRequired=lowest
+CloseApplications=yes
+RestartApplications=no
 DefaultDirName={userpf}\Danka.NET
 DisableProgramGroupPage=yes
 UninstallDisplayIcon={app}\{#AppExe}
@@ -28,6 +30,9 @@ SignedUninstaller=yes
 [Languages]
 Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
 
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+
 [Files]
 Source: "{#Payload}\*"; DestDir: "{app}"; Excludes: "{#AppExe}"; Flags: ignoreversion recursesubdirs
 #ifdef SignRelease
@@ -40,6 +45,7 @@ Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignor
 Source: "ThirdPartyNotices.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [Icons]
+Name: "{userdesktop}\Danka.NET"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
 Name: "{userprograms}\Danka.NET"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
 
 [Run]

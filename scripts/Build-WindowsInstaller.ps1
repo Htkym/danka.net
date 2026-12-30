@@ -13,6 +13,31 @@ if ($SelfSignedCertificateSha256) {
     Get-Command osslsigncode -ErrorAction Stop | Out-Null
 }
 
+function New-DankaInstallerZip([IO.FileInfo]$Setup, [semver]$Version, [string]$Signature) {
+    $folder = $Setup.DirectoryName
+    $sha = (Get-FileHash -LiteralPath $Setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    $sums = Join-Path $folder 'SHA256SUMS.txt'
+    "$sha  $($Setup.Name)" | Set-Content -Encoding ascii -LiteralPath $sums
+    $batch = (Get-Content -LiteralPath "$PSScriptRoot/windows/Install.bat.in" -Raw).Replace('@SETUP@', $Setup.Name).Replace('@SHA256@', $sha)
+    $guide = (Get-Content -LiteralPath "$PSScriptRoot/windows/Install.ja.txt.in" -Raw).Replace('@VERSION@', "$Version").Replace('@SIGNATURE@', $Signature)
+    $zipName = "Danka.NET-$Version-win-x64.zip"
+    $zipPath = Join-Path $folder $zipName
+    $zip = [IO.Compression.ZipArchive]::new([IO.File]::Create($zipPath), 'Create')
+    try {
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $Setup.FullName, $Setup.Name, 'NoCompression')
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $sums, 'SHA256SUMS.txt')
+        foreach ($entry in @{'インストール.bat' = $batch; 'インストール手順.txt' = $guide}.GetEnumerator()) {
+            $encoding = [Text.UTF8Encoding]::new($entry.Key.EndsWith('.txt'))
+            $writer = [IO.StreamWriter]::new($zip.CreateEntry($entry.Key).Open(), $encoding)
+            try { $writer.Write($entry.Value.ReplaceLineEndings([Environment]::NewLine)) }
+            finally { $writer.Dispose() }
+        }
+    }
+    finally { $zip.Dispose() }
+    $zipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$zipHash  $zipName" | Set-Content -Encoding ascii -LiteralPath "$zipPath.sha256"
+}
+
 Push-Location (Split-Path $PSScriptRoot)
 try {
     $tags = @(git tag --points-at HEAD --list 'v[0-9]*')
@@ -42,7 +67,7 @@ try {
         foreach ($cache in $assets.packageFolders.Keys) {
             $package = Join-Path $cache $name
             if (!(Test-Path -LiteralPath $package)) { continue }
-            foreach ($notice in Get-ChildItem -LiteralPath $package -File | Where-Object Name -Match '^(license|.*notice.*)(\.txt)?$') {
+            foreach ($notice in Get-ChildItem -LiteralPath $package -File | Where-Object Name -Match '^(license|.*notice.*)(\.txt|\.md)?$') {
                 Copy-Item -LiteralPath $notice.FullName -Destination "$payload/licenses/$($name.Replace('/', '-'))-$($notice.Name)"
             }
             break
@@ -68,19 +93,34 @@ try {
                     throw "Unexpected signing certificate on $exe"
                 }
                 $pem = Join-Path $payload 'signer.pem'
+                $tsa = Join-Path $payload 'timestamp-root.pem'
+                $chain = [Security.Cryptography.X509Certificates.X509Chain]::new()
                 try {
+                    if (!$signature.TimeStamperCertificate -or !$chain.Build($signature.TimeStamperCertificate)) {
+                        throw "A trusted timestamp is required on $exe"
+                    }
                     [IO.File]::WriteAllText($pem, $cert.ExportCertificatePem())
-                    osslsigncode verify -CAfile $pem -require-leaf-hash "sha256:$SelfSignedCertificateSha256" -in $exe
+                    [IO.File]::WriteAllText($tsa, $chain.ChainElements[-1].Certificate.ExportCertificatePem())
+                    osslsigncode verify -CAfile $pem -TSA-CAfile $tsa -require-leaf-hash "sha256:$SelfSignedCertificateSha256" -in $exe
                     if ($LASTEXITCODE) { throw "Signature verification failed for $exe" }
                 }
-                finally { Remove-Item -LiteralPath $pem -ErrorAction SilentlyContinue }
+                finally {
+                    $chain.Dispose()
+                    Remove-Item -LiteralPath $pem,$tsa -ErrorAction SilentlyContinue
+                }
             } elseif ($signature.Status -ne 'Valid') {
                 throw "The signature is invalid on $exe"
             }
         }
     }
-    $hash = Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256
-    "$($hash.Hash.ToLowerInvariant())  $($file.Name)" | Set-Content -Encoding ascii -LiteralPath "$output/SHA256SUMS.txt"
+    $signatureNote = if ($SelfSignedCertificateSha256) {
+        "自己署名証明書を使用しています。証明書の SHA-256 は次のとおりです。$([Environment]::NewLine)  $SelfSignedCertificateSha256"
+    } elseif ($SignTool) {
+        '配布元が案内する署名をご確認ください。'
+    } else {
+        '未署名の動作確認用です。配布しないでください。'
+    }
+    New-DankaInstallerZip $file $version $signatureNote
     $file.FullName
 }
 finally {

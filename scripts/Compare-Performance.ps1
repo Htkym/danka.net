@@ -29,6 +29,10 @@ if ($FirstVisit) {
     $limits += @{
         open = 300
         login = 100
+        'household.list' = 100
+        'household.search' = 100
+        'people.list' = 100
+        'audit.search' = 100
         'deceased.list' = 100
         'memorial.calculate' = 100
         retention = 50

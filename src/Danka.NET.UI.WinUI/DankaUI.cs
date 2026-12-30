@@ -211,6 +211,7 @@ internal static partial class DankaUI
     public static string ErrorMessage(Exception error) => error switch
     {
         UseCaseException known => known.Message,
+        ZenValidation.ValidationException { Result.Count: > 0 } invalid => invalid.Result[0].Message,
         OperationCanceledException => "操作を取り消しました。",
         _ => "処理が完了しませんでした。入力を確認して再度お試しください。"
     };

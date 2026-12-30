@@ -117,7 +117,7 @@ public sealed partial class BurialService
 
     internal static void ValidatePlacement(BurialPlacement destination)
     {
-        if (destination.SpaceId == Guid.Empty || destination.ExpectedRevision < 1) throw Invalid();
+        ValidationGuard.EnsureValid(BurialPlacementValidator.ValidateFirst(destination));
         LedgerValidation.DateText(destination.Date);
         InputValidation.Text(destination.NoteRaw, "納骨の備考", 16384);
     }

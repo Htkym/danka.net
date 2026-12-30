@@ -49,9 +49,7 @@ public sealed class HouseholdService
 
     public ValueTask<IReadOnlyList<HouseholdListRow>> ListAsync(string? search = null, Guid? districtId = null, Guid? categoryId = null, bool deleted = false, int? take = null, CancellationToken cancellationToken = default)
     {
-        InputValidation.Text(search, "検索語", 1024);
-        if (take is < 1 or > 100) throw new UseCaseException("VALIDATION_FAILED", "一覧の表示範囲を確認してください。");
-        var key = Danka.NET.Domain.Text.SearchText.Normalize(search);
+        var key = InputValidation.Search(search, take);
         return executor.ReadAsync(deleted ? Permission.DeleteOrRestore : Permission.Read, (transaction, token) =>
             transaction.Households.ListHouseholdAsync(key, districtId, categoryId, deleted, take, token), cancellationToken);
     }
@@ -66,9 +64,7 @@ public sealed class HouseholdService
     public ValueTask<IReadOnlyList<HouseholdDetails>> SearchAsync(string? search = null, Guid? districtId = null, Guid? categoryId = null,
         bool deleted = false, int skip = 0, int take = 100, CancellationToken cancellationToken = default)
     {
-        InputValidation.Text(search, "検索語", 1024);
-        if (skip < 0 || take is < 1 or > 100) throw new UseCaseException("VALIDATION_FAILED", "一覧の表示範囲を確認してください。");
-        var key = SearchText.Normalize(search);
+        var key = InputValidation.Search(search, take, skip);
         return executor.ReadAsync<IReadOnlyList<HouseholdDetails>>(deleted ? Permission.DeleteOrRestore : Permission.Read, (transaction, token) =>
             transaction.Households.SearchAsync(key, districtId, categoryId, deleted, skip, take, token), cancellationToken);
     }
@@ -130,7 +126,6 @@ public sealed class HouseholdService
 
     private static async ValueTask<HouseholdSaveResult> SetDeletedCoreAsync(WorkspaceOperation operation, SetHouseholdDeleted request, CancellationToken token)
     {
-        InputValidation.Text(request.Reason, "削除・復元理由", 2048, required: true);
         var repository = operation.Transaction.Households;
         var entity = await repository.FindAsync(request.HouseholdId, token).ConfigureAwait(false);
         if (entity is null || entity.Revision != request.ExpectedRevision || request.ExpectedRevision < 1) throw Conflict();
@@ -158,18 +153,8 @@ public sealed class HouseholdService
         if (input.HouseholdCode is not null) entity.SearchKey += "\n" + SearchText.Normalize(input.HouseholdCode);
     }
 
-    internal static void ValidateInput(HouseholdInput input)
-    {
-        InputValidation.Text(input.HouseholdCode, "世帯番号", 128, required: input.HouseholdCode is not null);
-        if (input.HouseholdCode?.Any(char.IsControl) == true)
-            throw new UseCaseException("VALIDATION_FAILED", "世帯番号に改行や制御文字は使用できません。");
-        InputValidation.Text(input.DisplayNameRaw, "世帯名", 512, required: true);
-        InputValidation.Text(input.ReadingRaw, "読み", 512);
-        InputValidation.Text(input.PostalCodeRaw, "郵便番号", 64);
-        InputValidation.Text(input.AddressRaw, "住所", 2048);
-        InputValidation.Text(input.PhoneRaw, "電話番号", 128);
-        InputValidation.Text(input.NoteRaw, "備考", 16384);
-    }
+    internal static void ValidateInput(HouseholdInput input) =>
+        ValidationGuard.EnsureValid(HouseholdInputValidator.ValidateFirst(input));
 
     private static async ValueTask ValidateReferencesAsync(IHouseholdRepository repository, HouseholdInput input, HouseholdInput? before, CancellationToken token)
     {

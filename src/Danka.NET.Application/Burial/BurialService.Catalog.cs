@@ -13,15 +13,13 @@ public sealed partial class BurialService
     public ValueTask<LedgerSaveResult> SaveSiteAsync(SaveBurialSite request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(request.Input);
-        InputValidation.Text(request.Input.NameRaw, "施設名", 512, true); InputValidation.Text(request.Input.NoteRaw, "施設の備考", 16384);
-        InputValidation.Text(request.Reason, "変更理由", 2048, request.ExpectedRevision != 0);
-        if (!Enum.IsDefined(request.Input.Kind)) throw Invalid();
+        ValidateCatalogChange(BurialSiteInputValidator.ValidateFirst(request.Input), request.Reason, request.ExpectedRevision);
         return executor.ExecuteAsync(request.OperationId, "BurialSite.Save.v1", Permission.EditLedger, request, async (operation, input, token) =>
         {
             var repository = operation.Transaction.Burials;
             var row = await repository.FindSiteAsync(input.SiteId, token).ConfigureAwait(false);
             CheckRevision(input.SiteId, input.ExpectedRevision, row);
-            var before = row is null ? null : new BurialSiteInput(row.NameRaw, row.Kind, row.NoteRaw);
+            var before = row is null ? null : BurialMappingProfileMaps.MapToBurialSiteInput(row);
             if (row is null)
             {
                 row = new BurialSite { Id = input.SiteId }; repository.Add(row);
@@ -38,9 +36,7 @@ public sealed partial class BurialService
     public ValueTask<LedgerSaveResult> SaveLocationAsync(SaveLocation request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(request.Input);
-        InputValidation.Text(request.Input.NameRaw, "階層名", 512, true); InputValidation.Text(request.Input.CodeRaw, "階層番号", 128);
-        InputValidation.Text(request.Reason, "変更理由", 2048, request.ExpectedRevision != 0);
-        if (!Enum.IsDefined(request.Input.Kind) || request.Input.Kind == LocationKind.Root) throw Invalid();
+        ValidateCatalogChange(LocationInputValidator.ValidateFirst(request.Input), request.Reason, request.ExpectedRevision);
         return executor.ExecuteAsync(request.OperationId, "Location.Save.v1", Permission.EditLedger, request, async (operation, input, token) =>
         {
             var repository = operation.Transaction.Burials;
@@ -50,7 +46,7 @@ public sealed partial class BurialService
             if (value.ParentId == input.LocationId || (await repository.FindLocationAsync(value.ParentId, token).ConfigureAwait(false)) is not { } parent || parent.BurialSiteId != value.BurialSiteId) throw Invalid();
             if (row is not null && (row.Kind == LocationKind.Root || row.BurialSiteId != value.BurialSiteId || row.ParentId != value.ParentId || row.Kind != value.Kind))
                 throw new UseCaseException("LOCATION_MOVE_UNSUPPORTED", "階層の移動や種類の変更はできません。名称・番号・表示順を訂正してください。");
-            var before = row is null ? null : new LocationInput(row.BurialSiteId, row.ParentId!.Value, row.Kind, row.NameRaw, row.CodeRaw, row.SortOrder);
+            var before = row is null ? null : BurialMappingProfileMaps.MapToLocationInput(row);
             if (row is null) { row = new LocationNode { Id = input.LocationId, BurialSiteId = value.BurialSiteId, ParentId = value.ParentId, Kind = value.Kind }; repository.Add(row); }
             else repository.Update(row);
             row.NameRaw = value.NameRaw; row.CodeRaw = value.CodeRaw; row.SortOrder = value.SortOrder;
@@ -62,11 +58,7 @@ public sealed partial class BurialService
     public ValueTask<LedgerSaveResult> SaveSpaceAsync(SaveBurialSpace request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(request.Input);
-        var value = request.Input;
-        InputValidation.Text(value.CodeRaw, "区画番号", 256, true); InputValidation.Text(value.NoteRaw, "区画の備考", 16384);
-        InputValidation.Text(value.CheckReasonRaw, "確認根拠", 4096, value.CheckStatus == VerificationStatus.Confirmed);
-        InputValidation.Text(value.RestrictionNoteRaw, "制限の備考", 4096); InputValidation.Text(request.Reason, "変更理由", 2048, request.ExpectedRevision != 0);
-        if (!Enum.IsDefined(value.Kind) || !Enum.IsDefined(value.UsageStatus) || !Enum.IsDefined(value.CheckStatus) || !Enum.IsDefined(value.RestrictionStatus)) throw Invalid();
+        ValidateCatalogChange(BurialSpaceInputValidator.ValidateFirst(request.Input), request.Reason, request.ExpectedRevision);
         return executor.ExecuteAsync(request.OperationId, "BurialSpace.Save.v1", Permission.EditLedger, request, async (operation, input, token) =>
         {
             var repository = operation.Transaction.Burials;
@@ -79,7 +71,7 @@ public sealed partial class BurialService
                 throw new UseCaseException("SPACE_MOVE_UNSUPPORTED", "区画の施設・番号範囲は変更できません。");
             if (data.UsageStatus is UsageStatus.Vacant or UsageStatus.UnderMaintenance && await repository.HasOccupantsAsync(input.SpaceId, token).ConfigureAwait(false))
                 throw new UseCaseException("SPACE_OCCUPIED", "現在使用者または納骨記録がある区画を空きや整備中にはできません。");
-            var before = row is null ? null : ToInput(row);
+            var before = row is null ? null : BurialMappingProfileMaps.MapToBurialSpaceInput(row);
             if (row is null) { row = new BurialSpace { Id = input.SpaceId }; repository.Add(row); } else repository.Update(row);
             ApplySpace(operation, row, data, before, input.Reason);
             return new LedgerSaveResult(row.Id, checked(input.ExpectedRevision + 1), operation.ResultContentSequence);
@@ -89,9 +81,7 @@ public sealed partial class BurialService
     public ValueTask<LedgerSaveResult> RegisterSpacesAsync(RegisterBurialSpaces request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.FirstSpaceId == Guid.Empty || request.SiteId == Guid.Empty || request.ScopeId == Guid.Empty ||
-            request.Series is null || !Enum.IsDefined(request.Kind) || !Enum.IsDefined(request.Restriction)) throw Invalid();
-        InputValidation.Text(request.LocationEvidence, "確認根拠", 4096, request.LocationEvidence is not null);
+        ValidationGuard.EnsureValid(RegisterBurialSpacesValidator.ValidateFirst(request));
         var codes = request.Series.Codes();
         return executor.ExecuteAsync(request.OperationId, "BurialSpace.RegisterSeries.v1", Permission.EditLedger, request, async (operation, input, token) =>
         {
@@ -144,5 +134,12 @@ public sealed partial class BurialService
             operation.Audit(nameof(BurialSpace), row.Id, input.Deleted ? "Delete" : "Restore", input.Reason, new { before = !input.Deleted, after = input.Deleted });
             return new LedgerSaveResult(row.Id, checked(input.ExpectedRevision + 1), operation.ResultContentSequence);
         }, cancellationToken);
+    }
+
+    private static void ValidateCatalogChange(ZenValidation.ValidationResult result, string? reason, long revision)
+    {
+        if (result.IsValid || result[0].ErrorCode == "REFERENCE_INVALID")
+            InputValidation.Text(reason, "変更理由", 2048, revision != 0);
+        ValidationGuard.EnsureValid(result);
     }
 }

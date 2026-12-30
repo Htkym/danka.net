@@ -20,8 +20,8 @@ internal sealed partial class AuthenticatedShell : Component<SessionLease>
     public override Element Render()
     {
         runtime = UseContext(WorkspaceRuntime.Context);
-        var (_, update) = UseReducer(0);
-        refresh = UseCallback(() => update(n => n + 1));
+        var ((area, mounted), update) = UseReducer(NavigationSnapshot());
+        refresh = UseCallback(() => update(_ => NavigationSnapshot()));
         var (width, _) = UseWindowSize();
         bool wide = width >= 1280;
         UseEffect(() =>
@@ -108,6 +108,8 @@ internal sealed partial class AuthenticatedShell : Component<SessionLease>
                 .AutomationName(name + "（選択中）").BorderThickness(4, 0, 0, 0).BorderBrush(Theme.AccentText) : button;
         }
     }
+
+    private (Area, KeyValuePair<Area, int>[]) NavigationSnapshot() => (area, mounted.ToArray());
 
     private void Navigate(Area target)
     {

@@ -42,6 +42,9 @@ public sealed class BurialServiceTests : IDisposable
         foreach (var name in new[] { "a-01", "架空世帯甲", "架空保持者", "旧字体別名", "架空過去帳名", "架空法名", "架空関係者" })
             Assert.Equal(space, Assert.Single(await service.SearchAsync(search: name)).Id);
         Assert.Empty(await service.SearchAsync(search: "取消済み保持者"));
+        Assert.Equal(space, Assert.Single(await service.ListAsync(site, location.Id, "旧字体別名", householdId: household.Id, take: 1)).Id);
+        Assert.Empty(await service.SearchAsync(site, Guid.NewGuid(), "旧字体別名", householdId: household.Id));
+        Assert.Empty(await service.ListAsync(Guid.NewGuid(), location.Id, "旧字体別名", householdId: household.Id));
         Assert.Equal("架空世帯甲 ・ 架空保持者", Assert.Single(await service.ListAsync(search: "旧 字体別名")).CurrentHolders);
         Assert.Equal("A-01", Assert.Single(await service.ListAsync(search: "０１")).Input.CodeRaw);
         Assert.Empty(await service.ListAsync(search: "取消済み保持者"));

@@ -7,6 +7,7 @@ public static class ApplicationServices
 {
     public static IServiceCollection AddDankaApplication(this IServiceCollection services)
     {
+        services.AddZenValidation();
         services.AddZendiator();
         return services;
     }

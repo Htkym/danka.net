@@ -9,7 +9,7 @@ Copyright (c) 2001-2026 empira Software GmbH, Troisdorf (Cologne Area), Germany
 Microsoft .NET libraries, Entity Framework Core, Win2D and Microsoft UI Reactor
 Copyright (c) Microsoft Corporation. All rights reserved.
 
-Zendiator
+Zendiator, ZenValidation, ZenMapper and ZenPredicator
 Copyright (c) 2026 tkym
 
 SQLitePCLRaw

@@ -73,14 +73,16 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
     {
         var people = People(key, householdId, deleted);
         if (take.HasValue) people = people.Take(take.Value);
+        var aliases = db.Set<PersonSearchAlias>().FromSqlRaw("SELECT * FROM PersonSearchAlias WHERE IsDeleted = 0");
+        var links = db.Set<PersonHouseholdLink>().FromSqlRaw("SELECT * FROM PersonHouseholdLink WHERE IsDeleted = 0");
         return await people.Select(p => new PersonListRow(p.Id, p.IsDeleted, p.NameRaw, p.ReadingRaw, p.PhoneRaw, p.AddressRaw,
             p.BirthDate == null ? null : p.BirthDate.RawText,
-            db.Set<PersonSearchAlias>().Where(a => !a.IsDeleted && a.PersonId == p.Id).GroupBy(a => a.PersonId)
+            aliases.Where(a => a.PersonId == p.Id).GroupBy(a => a.PersonId)
                 .Select(g => string.Join("・", g.Select(a => a.TextRaw))).FirstOrDefault() ?? "",
-            (from link in db.Set<PersonHouseholdLink>() join home in db.Set<Household>() on link.HouseholdId equals home.Id
-             where link.PersonId == p.Id && !link.IsDeleted && !home.IsDeleted group home by link.PersonId into homes
+            (from link in links join home in db.Set<Household>() on link.HouseholdId equals home.Id
+             where link.PersonId == p.Id && !home.IsDeleted group home by link.PersonId into homes
              select string.Join("・", homes.Select(h => h.DisplayNameRaw))).FirstOrDefault() ?? "",
-            db.Set<PersonHouseholdLink>().Where(l => !l.IsDeleted && l.PersonId == p.Id && l.HouseholdId == householdId)
+            links.Where(l => l.PersonId == p.Id && l.HouseholdId == householdId)
                 .Select(l => l.RelationshipRaw).FirstOrDefault())
             {
                 DharmaNameRaw = db.Set<DharmaNameRecord>().Where(name => name.PersonId == p.Id && name.Status == CurrentRecordStatus.Current)

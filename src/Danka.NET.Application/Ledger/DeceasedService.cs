@@ -30,9 +30,7 @@ public sealed partial class DeceasedService
 
     public ValueTask<IReadOnlyList<DeceasedListRow>> ListAsync(string? search = null, Guid? householdId = null, bool deleted = false, int? take = null, CancellationToken cancellationToken = default)
     {
-        InputValidation.Text(search, "検索語", 1024);
-        if (take is < 1 or > 100) throw new UseCaseException("VALIDATION_FAILED", "一覧の表示範囲を確認してください。");
-        var key = Danka.NET.Domain.Text.SearchText.Normalize(search);
+        var key = InputValidation.Search(search, take);
         return executor.ReadAsync(deleted ? Permission.DeleteOrRestore : Permission.Read, (transaction, token) =>
             transaction.People.ListDeceasedAsync(key, householdId, deleted, take, token), cancellationToken);
     }
@@ -55,13 +53,8 @@ public sealed partial class DeceasedService
 
     internal static void ValidateInput(DeceasedInput input)
     {
-        InputValidation.Text(input.SecularNameRaw, "俗名", 512, true); InputValidation.Text(input.SecularReadingRaw, "俗名の読み", 512);
-        InputValidation.Text(input.RecordedAgeLabel, "年齢の種別", 128); InputValidation.Text(input.RecordedAgeText, "年齢の原記載", 512);
-        InputValidation.Text(input.NoteRaw, "備考", 16384); InputValidation.Text(input.DharmaNameRaw, "法名", 4096); InputValidation.Text(input.DharmaReadingRaw, "法名の読み", 4096);
-        if (!string.IsNullOrEmpty(input.DharmaNameRaw) || !string.IsNullOrEmpty(input.DharmaReadingRaw))
-            InputValidation.Text(input.DharmaNameRaw, "法名", 4096, true);
+        ValidationGuard.EnsureValid(DeceasedInputValidator.ValidateFirst(input));
         LedgerValidation.DateText(input.DeathDate);
-        if (input.DeathDate is null) throw LedgerRelations.Invalid();
     }
 
     public ValueTask<DeceasedDetails?> GetAsync(Guid id, CancellationToken cancellationToken = default, bool deleted = false) => executor.ReadAsync<DeceasedDetails?>(deleted ? Permission.DeleteOrRestore : Permission.Read, async (transaction, token) =>
@@ -74,11 +67,10 @@ public sealed partial class DeceasedService
 
     public ValueTask<IReadOnlyList<DeceasedDetails>> SearchAsync(string? search = null, Guid? householdId = null, bool deleted = false, int skip = 0, int take = 100, CancellationToken cancellationToken = default)
     {
-        InputValidation.Text(search, "検索語", 1024);
-        if (skip < 0 || take is < 1 or > 100) throw LedgerRelations.Invalid();
+        var key = InputValidation.Search(search, take, skip, LedgerRelations.Invalid);
         return executor.ReadAsync<IReadOnlyList<DeceasedDetails>>(deleted ? Permission.DeleteOrRestore : Permission.Read, async (transaction, token) =>
         {
-            var rows = await transaction.People.SearchDeceasedAsync(SearchText.Normalize(search), householdId, deleted, skip, take, token).ConfigureAwait(false);
+            var rows = await transaction.People.SearchDeceasedAsync(key, householdId, deleted, skip, take, token).ConfigureAwait(false);
             return await DetailsAsync(transaction.People, rows, token).ConfigureAwait(false);
         }, cancellationToken);
     }

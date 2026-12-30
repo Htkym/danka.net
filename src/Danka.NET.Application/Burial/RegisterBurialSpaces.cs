@@ -11,9 +11,7 @@ public sealed record BurialSeries(string Prefix, int First, int Digits, int Coun
 {
     public string[] Codes()
     {
-        if (Prefix is null || First < 0 || Digits is < 1 or > 10 || Count is < 1 or > 1000 || First > int.MaxValue - Count + 1)
-            throw new UseCaseException("BURIAL_SERIES_INVALID", "開始番号は0以上、桁数は1～10、件数は1～1,000の範囲で指定してください。");
-        InputValidation.Text(Prefix, "区画番号の接頭辞", 255);
+        ValidationGuard.EnsureValid(BurialSeriesValidator.ValidateFirst(this));
         var format = "D" + Digits.ToString(CultureInfo.InvariantCulture);
         var codes = Enumerable.Range(First, Count).Select(number => Prefix + number.ToString(format, CultureInfo.InvariantCulture)).ToArray();
         InputValidation.Text(codes[^1], "区画番号", 256, true);
@@ -29,6 +27,7 @@ public sealed record BurialSeries(string Prefix, int First, int Digits, int Coun
     }
 }
 
+[UseCaseErrors, ZenValidation.Zendiator.ValidateOrThrow(FailFast = true)]
 public sealed record RegisterBurialSpaces(Guid OperationId, Guid FirstSpaceId, Guid SiteId, Guid ScopeId,
     BurialSpaceKind Kind, BurialSeries Series, string? LocationEvidence = null, RestrictionStatus Restriction = RestrictionStatus.Unknown)
     : ICommand<LedgerSaveResult>

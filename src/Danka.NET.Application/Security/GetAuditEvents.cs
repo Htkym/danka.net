@@ -6,6 +6,7 @@ namespace Danka.NET.Application.Security;
 public sealed record AuditConditions(string Time = "", DateOnly? From = null, DateOnly? To = null,
     ActorKind? ActorKind = null, Guid? ActorUserId = null, string Entity = "", string Action = "");
 
+[Common.UseCaseErrors, ZenValidation.Zendiator.ValidateOrThrow(FailFast = true)]
 public sealed record GetAuditEvents(long? BeforeSequence = null, int Limit = 50, AuditConditions? Conditions = null) :
     IQuery<IReadOnlyList<AuditEventDetails>>;
 

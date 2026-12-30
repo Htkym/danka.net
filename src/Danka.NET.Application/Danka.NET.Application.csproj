@@ -1,9 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Zendiator.CodeFixes" Version="2.2.0" PrivateAssets="all" />
+    <PackageReference Include="ZenValidation" Version="0.3.0" />
+    <PackageReference Include="ZenValidation.Zendiator" Version="0.3.0" />
+    <PackageReference Include="ZenValidation.CodeFixes" Version="0.3.0" PrivateAssets="all" />
+    <PackageReference Include="ZenMapper" Version="0.2.0" />
+    <PackageReference Include="ZenMapper.ZenValidation" Version="0.2.0" />
     <EmbeddedResource Include="Ledger/PostalDirectory.zip" LogicalName="PostalDirectory.zip" />
     <ProjectReference Include="../Danka.NET.Domain/Danka.NET.Domain.csproj" />
-    <PackageReference Include="Zendiator" Version="2.0.0" />
+    <PackageReference Include="Zendiator" Version="2.2.0" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
   </ItemGroup>
 </Project>

@@ -91,6 +91,29 @@ public sealed class HouseholdServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DistrictAndCategoryApplyTogetherBeforeLimitingActiveAndDeletedHouseholds()
+    {
+        await fixture.SignInAsync();
+        var district = Guid.NewGuid();
+        var category = Guid.NewGuid();
+        using (var db = fixture.Database.OpenContext())
+        {
+            db.AddRange(new BasicLookup { Id = district, Kind = LookupKind.District, Code = "N", LabelRaw = "北地区" },
+                new BasicLookup { Id = category, Kind = LookupKind.HouseholdCategory, Code = "A", LabelRaw = "地区内" });
+            await db.SaveChangesAsync();
+        }
+        var service = Service;
+        var matching = new HouseholdInput("架空世帯C", DistrictId: district, CategoryId: category);
+        await service.SaveAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, matching with { DisplayNameRaw = "架空世帯A", DistrictId = null }));
+        await service.SaveAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, matching with { DisplayNameRaw = "架空世帯B", CategoryId = null }));
+        var saved = await service.SaveAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, matching));
+        Assert.Equal(saved.HouseholdId, Assert.Single(await service.ListAsync("架空世帯", district, category, take: 1)).Id);
+        await service.SetDeletedAsync(new(Guid.NewGuid(), saved.HouseholdId, saved.Revision, true, "重複"));
+        Assert.Empty(await service.ListAsync("架空世帯", district, category));
+        Assert.Equal(saved.HouseholdId, Assert.Single(await service.SearchAsync("架空世帯", district, category, deleted: true)).Id);
+    }
+
+    [Fact]
     public async Task HouseholdCodesPreserveTheOriginalAndReserveTheNormalizedNumberEvenAfterDeletion()
     {
         await fixture.SignInAsync();

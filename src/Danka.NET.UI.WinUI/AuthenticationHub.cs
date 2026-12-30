@@ -20,14 +20,14 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
     public override Element Render()
     {
         runtime = UseContext(WorkspaceRuntime.Context);
-        var (_, update) = UseReducer(0);
-        refresh = () => update(n => n + 1);
+        var ((mode, directory, _), update) = UseReducer((Mode.Recent, "", Revision: 0));
+        refresh = () => update(previous => (this.mode, this.directory, previous.Revision + 1));
         UseEffect(() =>
         {
             runtime.Guard.Current = this;
             runtime.Preferences.RefreshSkipSignIn();
-            directory = runtime.Preferences.LastWorkspaceDirectory ?? "";
-            mode = runtime.Lifecycle.IsOpen ? Mode.Login : directory.Length > 0 ? Mode.Recent : Mode.Open;
+            this.directory = runtime.Preferences.LastWorkspaceDirectory ?? "";
+            this.mode = runtime.Lifecycle.IsOpen ? Mode.Login : this.directory.Length > 0 ? Mode.Recent : Mode.Open;
             refresh();
             return () =>
             {
@@ -43,9 +43,9 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
         Element path = mode is Mode.Recent or Mode.Login or Mode.Upgrade or Mode.Recovery
             ? Label(directory).Foreground(Theme.SecondaryText)
             : Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto],
-                Field("WorkspaceDirectory", mode == Mode.Restore ? "復旧先フォルダー" : "保存先フォルダー", directory, s => directory = s),
+                Field("WorkspaceDirectory", mode == Mode.Restore ? "復旧先フォルダー" : "保存先フォルダー", directory, s => this.directory = s),
                 Btn("ChooseDirectory", "参照…", () => Run(async () =>
-                    directory = await runtime.Interaction.ChooseDirectoryAsync(default) ?? directory))
+                    this.directory = await runtime.Interaction.ChooseDirectoryAsync(default) ?? this.directory))
                     .Grid(column: 1).Margin(8, 0, 0, 0).VAlign(VerticalAlignment.Bottom));
         var submit = mode switch
         {

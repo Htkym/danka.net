@@ -30,11 +30,7 @@ internal static class DharmaNames
         if (change.ExpectedNameId == Guid.Empty || change.ExpectedNameId is null && change.Input is null)
             throw LedgerRelations.Invalid();
         if (change.Input is not { } input) return;
-        if (input.Kind is not (DharmaNameKind.Living or DharmaNameKind.Jugo or DharmaNameKind.Gyakushu))
-            throw LedgerRelations.Invalid();
-        InputValidation.Text(input.NameRaw, "生前法名", 4096, true);
-        InputValidation.Text(input.ReadingRaw, "生前法名の読み", 4096);
-        InputValidation.Text(input.NoteRaw, "授与の備考", 16384);
+        ValidationGuard.EnsureValid(DharmaNameInputValidator.ValidateFirst(input));
         LedgerValidation.DateText(input.GrantedOn);
     }
 

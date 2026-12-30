@@ -63,7 +63,7 @@ dotnet build src/Danka.NET.UI.WinUI/Danka.NET.UI.WinUI.csproj -p:Platform=x64
 winapp run src/Danka.NET.UI.WinUI/Danka.NET.UI.WinUI.csproj --arch x64 --detach
 ```
 
-`dotnet test` では業務処理、保存・復旧、UI の計算を確認します。WinUI の実機テストは `Test-NativeAdapters.ps1` で実行します。使い方ガイドのビルドと検証には `./site/Build.ps1` を使います。LithoSharp の版は 6.2.0 です。
+`dotnet test` では業務処理、保存・復旧、UI の計算を確認します。WinUI の実機テストは `Test-NativeAdapters.ps1` で実行します。使い方ガイドのビルドと検証には `./site/Build.ps1` を使います。LithoSharp の版は 6.3.0 です。
 
 起動したアプリの現在の画面は `./scripts/Test-Ui.ps1 -AppPid <プロセスID>` で調べられます。5領域を通して試すときは、ログイン省略をオフにしてアプリを閉じます。日本語 IME をローマ字入力にして次のコマンドを実行します。キー入力とファイル選択を自動で行うため、実行中はほかの操作を控えてください。
 

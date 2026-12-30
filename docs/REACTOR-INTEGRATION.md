@@ -75,7 +75,7 @@ WinUI の2プロジェクトでは、Reactor が参照する `System.Drawing.Com
 | [Test-Ui.ps1](../scripts/Test-Ui.ps1) `-ExerciseDemo -JapaneseIme` | 架空の台帳を作成し、5領域の操作、識別子、IME の長文確定、終了取消後の入力とフォーカス、年忌 CSV、区画図の公開、閲覧者の制限、2種類の別フォルダーへの復旧を確認 |
 | [動作確認手順](V0.3-OPERATION-CHECK.md) | 実際の表示倍率、テーマ、キー操作、氏名と戒名・法名の照合、家系図の向きと2種類の PDF、内部用と来訪者用の背景、案内 PDF、原本と帳票の照合 |
 | [New-DemoVideo.ps1](../scripts/New-DemoVideo.ps1) | 架空の台帳の操作画面と帳票に字幕を付け、全7章、1920×1080、毎秒30フレームの動画にまとめて再生時間とフレーム数を検査 |
-| [Build.ps1](../site/Build.ps1) | LithoSharp `6.2.0` で使い方ガイドをビルドし、`verify-dist` で配布用ファイルとリンクを確認 |
+| [Build.ps1](../site/Build.ps1) | LithoSharp `6.3.0` で使い方ガイドをビルドし、`verify-dist` で配布用ファイルとリンクを確認 |
 
 UI Automation の集計は検査時に表示された対話要素が対象です。別の画面でも表示されるボタンは各画面で検査します。OS のウィンドウメニューと仮想化でまだ生成されていない行は集計に含めません。展開用の三角印はテキストとして公開されるため、世帯行の ID に `-Expand` を付けて直接操作します。
 

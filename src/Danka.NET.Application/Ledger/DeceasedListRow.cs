@@ -4,6 +4,7 @@ namespace Danka.NET.Application.Ledger;
 
 public sealed record DeceasedListRow(Guid Id, long Revision, bool IsDeleted, string SecularNameRaw, string? SecularReadingRaw, string? DharmaNameRaw, string? DeathDateRaw, int? DeathYear, Danka.NET.Domain.Dates.VerificationStatus VerificationStatus, string? RecordedAgeLabel, string? RecordedAgeText, int HouseholdCount)
 {
+    public string? DharmaReadingRaw { get; init; }
     public override string ToString() => nameof(DeceasedListRow);
 }
 

@@ -5,6 +5,8 @@ namespace Danka.NET.Application.Ledger;
 public sealed record PersonListRow(Guid Id, bool IsDeleted, string NameRaw, string? ReadingRaw, string? PhoneRaw, string? AddressRaw, string? BirthDateRaw, string Aliases, string Households, string? RelationshipRaw)
 {
     public string? DharmaNameRaw { get; init; }
+    public string? DharmaReadingRaw { get; init; }
+    public bool IsDeceased { get; init; }
     public override string ToString() => nameof(PersonListRow);
 }
 

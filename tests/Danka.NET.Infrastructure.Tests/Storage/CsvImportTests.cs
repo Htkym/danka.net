@@ -77,6 +77,23 @@ public sealed class CsvImportTests : IDisposable
     }
 
     [Fact]
+    public async Task CurrentAndLegacyNameHeadersResolveToOneFieldAndCannotOverwriteEachOther()
+    {
+        await fixture.SignInAsync();
+        await Import(CsvImportKind.Household, "世帯番号,世帯名\nH1,架空家");
+        await Import(CsvImportKind.Person, "世帯番号,氏名,生前戒名・法名,戒名・法名読み\nH1,架空花子,釋妙光,しゃくみょうこう");
+        await Import(CsvImportKind.Deceased, "世帯番号,俗名,没年月日,日付精度,法名,法名読み\nH1,架空一郎,2001,年,釋慈光,しゃくじこう");
+        var query = new SearchDirectoryHandler(fixture.Transactions, fixture.Session);
+        var matches = await query.HandleAsync(new("しゃく"), default);
+        Assert.Contains(matches.People, p => p.NameRaw == "架空花子" && p.DharmaReadingRaw == "しゃくみょうこう");
+        Assert.Equal("しゃくじこう", Assert.Single(matches.Deceased).DharmaReadingRaw);
+        var duplicate = await Preview(CsvImportKind.Deceased,
+            "世帯番号,俗名,没年月日,日付精度,戒名・法名,法名\nH1,架空次郎,2002,年,新名,旧名");
+        Assert.False(duplicate.CanApprove);
+        Assert.Contains("重複", string.Join("", duplicate.Rows[0].Errors));
+    }
+
+    [Fact]
     public async Task PreviewIsBoundToOneSessionAndOneSnapshotAndRequiresApproval()
     {
         await fixture.SignInAsync("editor");

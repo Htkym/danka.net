@@ -125,7 +125,7 @@ internal sealed partial class BurialWorkspace
     {
         void Select(LookupHit hit)
         {
-            catalog.Names[hit.Id] = hit.Name;
+            catalog.Names[hit.Id] = hit.DisplayName;
             set(hit.Id);
             create?.Invoke(null);
         }

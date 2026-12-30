@@ -105,7 +105,8 @@ public sealed partial class ReportPdfService(IWorkspaceTransactionFactory transa
         var days = DayRuleDetails.From(rule).Policy.Calculate(deceased.DeathDate);
         if (days is null || deceased.DeathDate.GetDateOrNull() is not { } death)
             throw new UseCaseException("DATE_INVALID", "忌日表には確認済みの没年月日が必要です。");
-        return new DaySchedulePdf(deceased.SecularNameRaw, death, days);
+        var name = await read.People.CurrentDharmaNameAsync(deceased.PersonId, token).ConfigureAwait(false);
+        return new DaySchedulePdf(deceased.SecularNameRaw, death, days, name?.NameRaw, name?.ReadingRaw, deceased.SecularReadingRaw);
     }
 
     private static async ValueTask<ReportPdf> RegisterAsync(IReadOnlyWorkspaceTransaction transaction, ReportSelection.Register selection, CancellationToken token)

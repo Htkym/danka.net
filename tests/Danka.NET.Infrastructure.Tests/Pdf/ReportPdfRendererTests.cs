@@ -24,6 +24,8 @@ public sealed class ReportPdfRendererTests
         using var document = Render(new DeathRegisterPdf(vertical, entries));
         var page = Assert.Single(document.GetPages());
         Assert.Equal(vertical, page.Width < page.Height);
+        Assert.Contains("戒名・法名", page.Text);
+        Assert.Equal(vertical, page.Text.IndexOf("清蓮院釋妙光", StringComparison.Ordinal) < page.Text.IndexOf("髙﨑", StringComparison.Ordinal));
         Assert.Contains("慶応三年霜月吉日", page.Text);
         Assert.Contains("髙﨑（ケーイ）久美", page.Text);
         Assert.Contains("清蓮院釋妙光", page.Text);
@@ -49,6 +51,7 @@ public sealed class ReportPdfRendererTests
         {
             Assert.True(page.Width > page.Height);
             Assert.Contains("年忌候補一覧", page.Text);
+            Assert.Contains("俗名戒名・法名", page.Text);
             Assert.Contains("2026年", page.Text);
             Assert.Contains("要確認事項", page.Text);
         });
@@ -86,11 +89,25 @@ public sealed class ReportPdfRendererTests
         Assert.True(page.Width < page.Height);
         Assert.Contains("忌日表", page.Text);
         Assert.Contains("山田太郎", page.Text);
+        Assert.DoesNotContain("戒名・法名", page.Text);
         foreach (var (label, date) in days)
         {
             Assert.Contains(label, page.Text);
             Assert.Contains(date.ToString("yyyy年M月d日"), page.Text);
         }
+    }
+
+    [Fact]
+    public void ScheduleKeepsLongNamesAndReadingsInSeparateColumns()
+    {
+        var report = new DaySchedulePdf("架空山田花子", new(2026, 2, 28), [("初七日", new(2026, 3, 6))],
+            "清蓮院釋妙光大姉清蓮院釋妙光大姉清蓮院", "せいれんいんしゃくみょうこうだいし", "かくうやまだはなこ");
+        using var document = Render(report);
+        var page = Assert.Single(document.GetPages());
+        Assert.Contains(report.DharmaName!, page.Text);
+        Assert.Contains(report.DharmaReading!, page.Text);
+        Assert.True(page.Letters.Single(letter => letter.Value == "花").BoundingBox.Right < page.Width / 2);
+        Assert.All(page.Letters.Where(letter => letter.Value == "清"), letter => Assert.True(letter.BoundingBox.Left > page.Width / 2));
     }
 
     [Fact]

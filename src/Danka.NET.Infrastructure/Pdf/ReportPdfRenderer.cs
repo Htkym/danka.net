@@ -34,13 +34,13 @@ public sealed class ReportPdfRenderer : IReportPdfRenderer
             case DeathRegisterPdf register:
                 document.Info.Title = "過去帳";
                 if (register.Vertical) VerticalRegister(document, register, cancellationToken);
-                else Table(document, register, "寺務内部用", ["没年月日・原記載", "法名", "俗名", "年齢・原記載"],
-                    [200, 224, 202, 144], register.Entries.Select(RegisterFields), cancellationToken);
+                else Table(document, register, "寺務内部用", ["没年月日・原記載", "俗名", "戒名・法名", "年齢・原記載"],
+                    [200, 202, 224, 144], register.Entries.Select(entry => RegisterFields(entry, vertical: false)), cancellationToken);
                 break;
             case MemorialListPdf list:
                 document.Info.Title = "年忌候補一覧";
                 Table(document, list, $"寺務内部用　{list.TargetYear}年　年忌規則 第{list.RuleVersion}版",
-                    ["理論日", "年忌", "俗名", "法名", "関連世帯", "要確認事項"], [88, 80, 126, 142, 166, 168],
+                    ["理論日", "年忌", "俗名", "戒名・法名", "関連世帯", "要確認事項"], [88, 80, 126, 142, 166, 168],
                     list.Lines.Select(line => new[] { line.Due?.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture) ?? "未定", line.Label, line.SecularName,
                         line.DharmaName ?? "", line.Households, line.Review }), cancellationToken);
                 break;
@@ -97,7 +97,7 @@ public sealed class ReportPdfRenderer : IReportPdfRenderer
         Text(graphics, description, new XRect(Margin, 50, width, 18), 11);
     }
 
-    private static string[] RegisterFields(RegisterEntry entry)
+    private static string[] RegisterFields(RegisterEntry entry, bool vertical)
     {
         var date = entry.DeathDate;
         var text = string.IsNullOrWhiteSpace(date.RawText) ? date.Precision switch
@@ -107,7 +107,8 @@ public sealed class ReportPdfRenderer : IReportPdfRenderer
             DatePrecision.Year => $"{date.GregorianYear}年",
             _ => "不詳"
         } : date.RawText;
-        return [text, entry.DharmaName ?? "", entry.SecularName, $"{entry.AgeLabel}{entry.Age}"];
+        var age = $"{entry.AgeLabel}{entry.Age}";
+        return vertical ? [text, entry.DharmaName ?? "", entry.SecularName, age] : [text, entry.SecularName, entry.DharmaName ?? "", age];
     }
 
     private static void Table(PdfDocument document, ReportPdf report, string description, string[] headers, double[] widths,
@@ -165,7 +166,7 @@ public sealed class ReportPdfRenderer : IReportPdfRenderer
 
     private static void VerticalRegister(PdfDocument document, DeathRegisterPdf register, CancellationToken token)
     {
-        string[] headers = ["没年月日", "法名", "俗名", "年齢"];
+        string[] headers = ["没年月日", "戒名・法名", "俗名", "年齢"];
         foreach (var entries in register.Entries.Chunk(5))
         {
             token.ThrowIfCancellationRequested();
@@ -176,7 +177,7 @@ public sealed class ReportPdfRenderer : IReportPdfRenderer
             var x = Margin + width;
             for (var i = 0; i < entries.Length; i++)
             {
-                var fields = RegisterFields(entries[i]);
+                var fields = RegisterFields(entries[i], vertical: true);
                 var left = x - width / 5;
                 graphics.DrawRectangle(Tint, left, 78, width / 5, 74);
                 graphics.DrawRectangle(Rule, left, 78, width / 5, 722);
@@ -237,19 +238,39 @@ public sealed class ReportPdfRenderer : IReportPdfRenderer
         var page = Page(document, schedule);
         using var graphics = XGraphics.FromPdfPage(page);
         var width = page.Width.Point - 2 * Margin;
-        graphics.DrawString("忌日表", Font(26), Ink, new XRect(Margin, 48, width, 40), XStringFormats.Center);
-        Text(graphics, $"{schedule.SecularName}　様", new XRect(Margin, 108, width, 34), 18, true);
-        Text(graphics, FormattableString.Invariant($"命日　{schedule.DeathDate:yyyy年M月d日}"), new XRect(Margin, 148, width, 25), 14, true);
+        graphics.DrawString("忌日表", Font(26), Ink, new XRect(Margin, 30, width, 40), XStringFormats.Center);
+        var paired = !string.IsNullOrWhiteSpace(schedule.DharmaName);
+        var boxWidth = paired ? (width - 12) / 2 : width;
+        NameBox(Margin, "俗名", $"{schedule.SecularName}　様", schedule.SecularReading);
+        if (paired) NameBox(Margin + boxWidth + 12, "戒名・法名", schedule.DharmaName!, schedule.DharmaReading);
+        Text(graphics, FormattableString.Invariant($"命日　{schedule.DeathDate:yyyy年M月d日}"), new XRect(Margin, 192, width, 25), 14, true);
         var rowHeight = Math.Min(57, 548d / schedule.Days.Count);
         for (var i = 0; i < schedule.Days.Count; i++)
         {
             token.ThrowIfCancellationRequested();
             var (name, date) = schedule.Days[i];
-            var top = 208 + i * rowHeight;
+            var top = 232 + i * rowHeight;
             if (i % 2 == 0) graphics.DrawRectangle(Tint, Margin, top, width, rowHeight);
             Text(graphics, name, new XRect(Margin + 24, top, 173, rowHeight), 16);
             Text(graphics, date.ToString("yyyy年M月d日", CultureInfo.InvariantCulture), new XRect(Margin + 220, top, width - 224, rowHeight), 16);
             graphics.DrawLine(Rule, Margin, top + rowHeight, Margin + width, top + rowHeight);
+        }
+
+        void NameBox(double x, string label, string name, string? reading)
+        {
+            graphics.DrawRectangle(Tint, x, 76, boxWidth, 108);
+            Text(graphics, label, new XRect(x, 82, boxWidth, 18), 11, true);
+            Lines(name, 102, 44, 18, 14);
+            if (!string.IsNullOrWhiteSpace(reading)) Lines(reading, 148, 30, 11, 10);
+
+            void Lines(string value, double top, double height, int size, int minimum)
+            {
+                var lines = Wrap(graphics, value, Font(minimum), boxWidth - 20);
+                if (lines.Length > 2) throw TooLong();
+                var step = height / lines.Length;
+                for (var j = 0; j < lines.Length; j++)
+                    Text(graphics, lines[j], new XRect(x + 8, top + j * step, boxWidth - 16, step), size, true, minimum);
+            }
         }
     }
 

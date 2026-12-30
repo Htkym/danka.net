@@ -8,7 +8,7 @@ internal sealed partial class MemorialWorkspace
     {
         var subject = await Send(Permission.EditLedger, (bus, token) => bus.SendAsync(new GetDeathSubject(id), token), ct);
         if (current != shown || shown.Revision != 0 || shown.Details.Input.PersonId != Guid.Empty) return;
-        people[subject.PersonId] = subject.NameRaw;
+        people[subject.PersonId] = NamePairText.Format(subject.NameRaw, subject.DharmaNameRaw);
         foreach (var home in subject.Memberships) households[home.HouseholdId] = home.NameRaw;
         ChangeRegister(shown.Id, draft => draft with
         {
@@ -75,7 +75,7 @@ internal sealed partial class MemorialWorkspace
                     Changed();
                     return;
                 }
-                people[hit.Id] = hit.Name;
+                people[hit.Id] = hit.DisplayName;
                 ChangeRegister(draft.Id, next => next with
                 {
                     Replacements = (RepresentativeChange[])[.. next.Replacements.Where(row => row.HouseholdId != home.HouseholdId),
@@ -91,7 +91,7 @@ internal sealed partial class MemorialWorkspace
 
     private string RegistrationSummary(RegisterDraft draft)
     {
-        var lines = new List<string> { $"「{draft.Details.Input.SecularNameRaw}」の過去帳を登録します。" };
+        var lines = new List<string> { $"「{NamePairText.Format(draft.Details.Input)}」の過去帳を登録します。" };
         if (draft.Subject is null) lines.Add("同じ俗名と読みで名簿に人物を登録します。");
         if (draft.Target is { } space)
         {

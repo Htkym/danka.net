@@ -81,8 +81,8 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
                 ?.Input.DisplayNameRaw ?? "削除済み世帯";
         foreach (var id in new[] { input.HolderPersonId, input.ContactPersonId }.OfType<Guid>())
             if (!names.ContainsKey(id))
-                names[id] = (await Send(Permission.Read, (bus, t) => bus.SendAsync(new GetPerson(id), t), ct))
-                    ?.Input.NameRaw ?? "削除済み人物";
+                names[id] = await Send(Permission.Read, (bus, t) => bus.SendAsync(new GetPerson(id), t), ct) is { } person
+                    ? NamePairText.Format(person) : "削除済み人物";
     }
 
     private async Task<BurialSpaceDetails> GetSpaceAsync(Guid id, CancellationToken ct, bool deleted = false) =>
@@ -96,8 +96,8 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
         var names = new Dictionary<Guid, string>(current.Names);
         foreach (var right in row.Rights) await ResolveRightAsync(right.Input, names, ct);
         foreach (var id in row.Interments.Select(i => i.Input.DeceasedRecordId).Distinct())
-            names[id] = (await Send(Permission.Read, (bus, t) => bus.SendAsync(new GetDeceased(id), t), ct))
-                ?.Input.SecularNameRaw ?? "削除済み故人";
+            names[id] = await Send(Permission.Read, (bus, t) => bus.SendAsync(new GetDeceased(id), t), ct) is { } deceased
+                ? NamePairText.Format(deceased.Input) : "削除済み故人";
         var published = row.IsDeleted ? null :
             await Send(Permission.Read, (bus, t) => bus.SendAsync(new GetPublishedMapTargets(row.Id), t), ct);
         EnsureActive(ct);
@@ -245,7 +245,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
                 .Header("").Width(148).ToolTip("施設"),
             empty ? null : Btn("BurialTreeToggle", TreeVisible ? "階層を隠す" : "階層を表示", () => { showTree = !TreeVisible; Changed(); })
                 .ToolTip(catalog.Scope is { } node ? catalog.Tree.Path(node) : "全体"),
-            empty ? null : Search("BurialSearch", catalog.Search, s => ApplyFilter(s, catalog.Filter), "区画・氏名・世帯・法名"),
+            empty ? null : Search("BurialSearch", catalog.Search, s => ApplyFilter(s, catalog.Filter), "区画・氏名・世帯・戒名・法名"),
             empty ? null : Switcher("BurialFilter", CanCorrect && !InMap ? ["すべて", "未確認", "ごみ箱"] : ["すべて", "未確認"],
                 (int)catalog.Filter, i => ApplyFilter(catalog.Search, (Filter)i)),
             !InMap && !empty && CanEdit && catalog.Filter != Filter.Trash ? Btn("BurialNewSeries", "連番区画を追加", NewSeries) : null,

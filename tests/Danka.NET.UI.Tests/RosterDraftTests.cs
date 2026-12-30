@@ -13,6 +13,9 @@ public sealed class RosterDraftTests
         var record = new DharmaNameVersion(Guid.NewGuid(), null, CurrentRecordStatus.Current, DateTimeOffset.UtcNow,
             new("旧字の寿号", "じゅごう", DharmaNameKind.Jugo, new() { RawText = "旧暦八月頃" }, "授与簿"), null);
         var initial = new PersonDetails(Guid.NewGuid(), 1, new("試験人物"), [], [], false) { DharmaNames = [record] };
+        var history = record with { Status = CurrentRecordStatus.Historical, Input = new("旧名") };
+        Assert.Equal("試験人物", NamePairText.Format(initial with { DharmaNames = [history] }));
+        Assert.Equal("試験人物　｜　旧字の寿号", NamePairText.Format(initial with { DharmaNames = [history, record] }));
         var draft = new RosterDraft.Member(initial);
         Assert.Null(draft.NameChange(actor));
         var form = draft.LivingName!;

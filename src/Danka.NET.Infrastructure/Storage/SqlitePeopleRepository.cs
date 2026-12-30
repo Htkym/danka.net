@@ -75,19 +75,26 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
         if (take.HasValue) people = people.Take(take.Value);
         var aliases = db.Set<PersonSearchAlias>().FromSqlRaw("SELECT * FROM PersonSearchAlias WHERE IsDeleted = 0");
         var links = db.Set<PersonHouseholdLink>().FromSqlRaw("SELECT * FROM PersonHouseholdLink WHERE IsDeleted = 0");
-        return await people.Select(p => new PersonListRow(p.Id, p.IsDeleted, p.NameRaw, p.ReadingRaw, p.PhoneRaw, p.AddressRaw,
-            p.BirthDate == null ? null : p.BirthDate.RawText,
-            aliases.Where(a => a.PersonId == p.Id).GroupBy(a => a.PersonId)
-                .Select(g => string.Join("・", g.Select(a => a.TextRaw))).FirstOrDefault() ?? "",
-            (from link in links join home in db.Set<Household>() on link.HouseholdId equals home.Id
-             where link.PersonId == p.Id && !home.IsDeleted group home by link.PersonId into homes
-             select string.Join("・", homes.Select(h => h.DisplayNameRaw))).FirstOrDefault() ?? "",
-            links.Where(l => l.PersonId == p.Id && l.HouseholdId == householdId)
-                .Select(l => l.RelationshipRaw).FirstOrDefault())
-            {
-                DharmaNameRaw = db.Set<DharmaNameRecord>().Where(name => name.PersonId == p.Id && name.Status == CurrentRecordStatus.Current)
-                    .Select(name => name.NameRaw).FirstOrDefault()
-            }).ToArrayAsync(token).ConfigureAwait(false);
+        var names = db.Set<DharmaNameRecord>().Where(n => n.Status == CurrentRecordStatus.Current);
+        return await (from p in people
+                      join name in names on p.Id equals name.PersonId into active
+                      from name in active.DefaultIfEmpty()
+                      join death in db.Set<DeceasedRecord>() on p.Id equals death.PersonId into records
+                      from death in records.DefaultIfEmpty()
+                      select new PersonListRow(p.Id, p.IsDeleted, p.NameRaw, p.ReadingRaw, p.PhoneRaw, p.AddressRaw,
+                          p.BirthDate == null ? null : p.BirthDate.RawText,
+                          aliases.Where(a => a.PersonId == p.Id).GroupBy(a => a.PersonId)
+                              .Select(g => string.Join("・", g.Select(a => a.TextRaw))).FirstOrDefault() ?? "",
+                          (from link in links join home in db.Set<Household>() on link.HouseholdId equals home.Id
+                           where link.PersonId == p.Id && !home.IsDeleted group home by link.PersonId into homes
+                           select string.Join("・", homes.Select(h => h.DisplayNameRaw))).FirstOrDefault() ?? "",
+                          links.Where(l => l.PersonId == p.Id && l.HouseholdId == householdId)
+                              .Select(l => l.RelationshipRaw).FirstOrDefault())
+                      {
+                          DharmaNameRaw = name.NameRaw,
+                          DharmaReadingRaw = name.ReadingRaw,
+                          IsDeceased = death != null
+                      }).ToArrayAsync(token).ConfigureAwait(false);
     }
 
     public async ValueTask<IReadOnlyList<DeceasedListRow>> ListDeceasedAsync(string key, Guid? householdId, bool deleted, int? take, CancellationToken token)
@@ -103,7 +110,8 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
                       from name in active.DefaultIfEmpty()
                       select new DeceasedListRow(d.Id, d.Revision, d.IsDeleted, d.SecularNameRaw, d.SecularReadingRaw, name.NameRaw,
                           d.DeathDate.RawText, d.DeathDate.GregorianYear, d.DeathDate.VerificationStatus,
-                          d.RecordedAgeLabel, d.RecordedAgeText, links.Count(l => l.DeceasedRecordId == d.Id)))
+                          d.RecordedAgeLabel, d.RecordedAgeText, links.Count(l => l.DeceasedRecordId == d.Id))
+                      { DharmaReadingRaw = name.ReadingRaw })
             .ToArrayAsync(token).ConfigureAwait(false);
     }
 
@@ -113,7 +121,7 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
             SELECT d.Id, d.Revision, d.SecularNameRaw, d.SecularReadingRaw, n.NameRaw,
                    d.DeathDate_RawText, d.DeathDate_GregorianYear, d.DeathDate_VerificationStatus,
                    d.RecordedAgeLabel, d.RecordedAgeText,
-                   (SELECT COUNT(*) FROM DeceasedHouseholdLink l WHERE l.IsDeleted = 0 AND l.DeceasedRecordId = d.Id)
+                   (SELECT COUNT(*) FROM DeceasedHouseholdLink l WHERE l.IsDeleted = 0 AND l.DeceasedRecordId = d.Id), n.ReadingRaw
             FROM DeceasedRecord d
             LEFT JOIN DharmaNameRecord n ON n.PersonId = d.PersonId AND n.Status = 'Current'
             WHERE NOT d.IsDeleted
@@ -130,7 +138,8 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
             rows.Add(new DeceasedListRow(Guid.Parse(raw.sqlite3_column_blob(statement, 0)), raw.sqlite3_column_int64(statement, 1), false,
                 Encoding.UTF8.GetString(raw.sqlite3_column_blob(statement, 2)), OptionalText(3), OptionalText(4), OptionalText(5),
                 raw.sqlite3_column_type(statement, 6) == raw.SQLITE_NULL ? null : raw.sqlite3_column_int(statement, 6),
-                Verification(raw.sqlite3_column_blob(statement, 7)), OptionalText(8), OptionalText(9), raw.sqlite3_column_int(statement, 10)));
+                Verification(raw.sqlite3_column_blob(statement, 7)), OptionalText(8), OptionalText(9), raw.sqlite3_column_int(statement, 10))
+                { DharmaReadingRaw = OptionalText(11) });
         }
         return rows;
 

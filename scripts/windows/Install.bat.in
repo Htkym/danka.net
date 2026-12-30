@@ -1,0 +1,27 @@
+@echo off
+setlocal EnableExtensions DisableDelayedExpansion
+"%SystemRoot%\System32\chcp.com" 65001 >nul
+set "DANKA_FOLDER=%~dp0"
+echo Danka.NET のセットアップを確認しています。しばらくお待ちください。
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command ^
+ "$ErrorActionPreference = 'Stop'; $folder = $env:DANKA_FOLDER; $name = '@SETUP@'; $hash = '@SHA256@';" ^
+ "try { $path = [IO.Path]::Combine($folder, $name); $file = [IO.File]::OpenRead($path);" ^
+ "$sha = [Security.Cryptography.SHA256]::Create(); if ([BitConverter]::ToString($sha.ComputeHash($file)).Replace('-', '') -ne $hash) { exit 1 };" ^
+ "if ([IO.File]::ReadAllText([IO.Path]::Combine($folder, 'SHA256SUMS.txt')).Trim() -ne ($hash + '  ' + $name)) { exit 1 };" ^
+ "try { $start = [Diagnostics.ProcessStartInfo]::new($path); $start.UseShellExecute = $true; $start.WorkingDirectory = $folder;" ^
+ "$setup = [Diagnostics.Process]::Start($start); $setup.WaitForExit(); if ($setup.ExitCode -ne 0) { exit 2 } } catch { exit 2 }" ^
+ "} catch { exit 1 } finally { if ($sha) { $sha.Dispose() }; if ($file) { $file.Dispose() } }"
+if errorlevel 3 goto failed
+if errorlevel 2 goto cancelled
+if errorlevel 1 goto failed
+if errorlevel 0 exit /b 0
+:failed
+echo ファイルを確認できないため、インストールを始めませんでした。
+echo ZIP を「すべて展開」し直してください。解決しない場合は管理者にご相談ください。
+goto stop
+:cancelled
+echo インストールが完了しませんでした。Windows の保護設定は変更しないでください。
+:stop
+echo 何かキーを押すと閉じます。
+pause >nul
+exit /b 1

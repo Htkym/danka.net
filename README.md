@@ -85,6 +85,12 @@ Use `./scripts/Test-Ui.ps1 -AppPid <pid>` to inspect the current screen without 
 
 Omit `-JapaneseIme` to skip the composition check. The test creates a fresh trial workspace, exercises the five areas, exports files and restores each archive to a separate empty folder. Test data, screenshots and results stay under `artifacts/fleet-mvp/`.
 
+### Create the demo video
+
+On Windows, use PowerShell 7.4 or later with `ffmpeg` and `ffprobe` on PATH. Close Danka.NET and run `./scripts/New-DemoVideo.ps1`. The script operates a fictional workspace and writes the captioned video to `artifacts/fleet-mvp/video/0.2.0-alpha.1/`. Leave the desktop free and run one UI test at a time.
+
+To use an existing capture, pass the folder under `artifacts/fleet-mvp/ui/` printed by a successful run of the interactive test to `-CaptureDirectory`. Review the screens and captions in all seven chapters before sharing the video.
+
 ## Architecture
 
 The UI uses Microsoft.UI.Reactor and Microsoft.UI.Reactor.Advanced `0.1.0-preview.19`. The advanced controls provide typed DataGrid lists and the Win2D map. Reactor Devtools is a Debug dependency. The application uses Zendiator `2.2.0` for request routing, ZenValidation `0.3.0` for validation, ZenMapper `0.2.0` for mapping and ZenPredicator `0.2.0` for query predicates.

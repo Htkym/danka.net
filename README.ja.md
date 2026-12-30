@@ -73,6 +73,12 @@ winapp run src/Danka.NET.UI.WinUI/Danka.NET.UI.WinUI.csproj --arch x64 --detach
 
 `-JapaneseIme` を外すと IME 試験を省略できます。架空の台帳、復旧用の別フォルダー、画像、結果は `artifacts/fleet-mvp/` 内に作成されます。
 
+### 紹介動画を作る
+
+Windows で PowerShell 7.4 以降を使い、`ffmpeg` と `ffprobe` を PATH に追加します。アプリを閉じて `./scripts/New-DemoVideo.ps1` を実行すると、架空の台帳を操作し、字幕付きの動画を `artifacts/fleet-mvp/video/0.2.0-alpha.1/` に保存します。収録中はキーボードとマウスを使わず、ほかの画面テストも止めておきます。
+
+上のテストを最後まで実行した直後なら、`-CaptureDirectory` に出力された `artifacts/fleet-mvp/ui/` 内のフォルダーを指定すると、画面操作を繰り返さずに動画を作れます。共有する前に、全7章の字幕と画面を確認してください。
+
 ## タグからインストーラーを作る
 
 配布版は [Semantic Versioning](https://semver.org/lang/ja/) に従い、`v0.2.0-alpha.1` のような Git タグで管理します。変更が残っていない状態で対象タグをチェックアウトし、.NET SDK 11.0.101 以降、PowerShell 7.4 以降と [Inno Setup 7](https://jrsoftware.org/isdl.php) を用意します。

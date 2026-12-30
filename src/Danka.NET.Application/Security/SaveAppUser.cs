@@ -5,6 +5,7 @@ using Zendiator;
 namespace Danka.NET.Application.Security;
 
 /// <summary>The password must only be passed to AdminSecurityService, never WorkspaceExecutor.</summary>
+[Common.UseCaseErrors, ZenValidation.Zendiator.ValidateOrThrow(FailFast = true)]
 public sealed class SaveAppUser(Guid operationId, Guid id, long expectedRevision, string loginName,
     string displayName, UserRole role, UserStatus status, string? password, string reason) : ICommand<AppUserDetails>
 {

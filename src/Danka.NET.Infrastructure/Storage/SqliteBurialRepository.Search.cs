@@ -2,15 +2,23 @@ using System.Runtime.CompilerServices;
 using Danka.NET.Application.Burial;
 using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Records;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
+using ZenPredicator;
 
 namespace Danka.NET.Infrastructure.Storage;
 
 internal sealed partial class SqliteBurialRepository
 {
+    private static readonly EntityMap<BurialSpace> SpaceColumns = new EntityMapBuilder<BurialSpace>()
+        .Column(row => row.IsDeleted, nameof(BurialSpace.IsDeleted))
+        .Column(row => row.BurialSiteId, nameof(BurialSpace.BurialSiteId))
+        .Column(row => row.NumberingScopeNodeId, nameof(BurialSpace.NumberingScopeNodeId))
+        .Build();
+
     public async ValueTask<IReadOnlyList<BurialSpace>> SpacesAsync(Guid? siteId, Guid? locationId, string key, bool deleted,
         int skip, int take, CancellationToken token, Guid? householdId = null) =>
         await db.Set<BurialSpace>().FromSql(Filter(siteId, locationId, key, deleted, householdId, false)).AsNoTracking()
@@ -19,50 +27,53 @@ internal sealed partial class SqliteBurialRepository
 
     private static FormattableString Filter(Guid? siteId, Guid? locationId, string key, bool deleted, Guid? householdId, bool catalog, int? take = null)
     {
-        List<object?> parameters = [deleted];
-        string Bind(object? value)
+        var scope = ZenPredicator.Filter.For<BurialSpace>().Equal(row => row.IsDeleted, deleted);
+        var criteria = ZenPredicator.Filter.For<BurialSpace>()
+            .EqualIfSpecified(row => row.BurialSiteId, catalog ? null : siteId)
+            .EqualIfSpecified(row => row.NumberingScopeNodeId, locationId);
+        var predicate = ScopedFilter<BurialSpace>.Create(scope, criteria).ToSql(SqlDialect.Sqlite, SpaceColumns);
+        List<object?> parameters = [.. predicate.Parameters.Select(item => new SqliteParameter(item.Name, item.Value))];
+        var sql = "SELECT * FROM BurialSpace " + predicate.WhereClause;
+        if (catalog)
         {
-            var slot = "{" + parameters.Count + "}";
-            parameters.Add(value);
-            return slot;
+            parameters.Add(new SqliteParameter("@site", (object?)siteId ?? DBNull.Value));
+            sql += " AND BurialSiteId IN chosen";
         }
-
-        var sql = "SELECT * FROM BurialSpace WHERE IsDeleted = {0}";
-        if (catalog) sql += " AND BurialSiteId IN chosen";
-        else if (siteId.HasValue) sql += " AND BurialSiteId = " + Bind(siteId);
-        if (locationId.HasValue) sql += " AND NumberingScopeNodeId = " + Bind(locationId);
         if (householdId.HasValue)
         {
-            var home = Bind(householdId);
-            sql += $"""
-                 AND EXISTS (SELECT 1 FROM Household WHERE Id = {home} AND NOT IsDeleted)
+            parameters.Add(new SqliteParameter("@home", householdId.Value));
+            sql += """
+                 AND EXISTS (SELECT 1 FROM Household WHERE Id = @home AND NOT IsDeleted)
                  AND Id IN (
-                    SELECT BurialSpaceId FROM BurialRight WHERE HouseholdId = {home} AND Status = 'Current'
+                    SELECT BurialSpaceId FROM BurialRight WHERE HouseholdId = @home AND Status = 'Current'
                     UNION ALL
                     SELECT i.BurialSpaceId FROM DeceasedHouseholdLink l
                     JOIN DeceasedRecord d ON d.Id = l.DeceasedRecordId AND NOT d.IsDeleted
                     JOIN IntermentRecord i ON i.DeceasedRecordId = d.Id AND i.Status = 'Current'
-                    WHERE l.HouseholdId = {home} AND NOT l.IsDeleted)
+                    WHERE l.HouseholdId = @home AND NOT l.IsDeleted)
                 """;
         }
         if (key.Length != 0) sql += " AND Id IN (" + SearchIndex.MatchSql(key, nameof(BurialSpace), parameters) + ")";
-        if (take.HasValue) sql += " ORDER BY CodeKey, BurialSiteId, NumberingScopeNodeId, Id LIMIT " + Bind(take);
+        if (take.HasValue)
+        {
+            sql += " ORDER BY CodeKey, BurialSiteId, NumberingScopeNodeId, Id LIMIT @take";
+            parameters.Add(new SqliteParameter("@take", take.Value));
+        }
         return FormattableStringFactory.Create(sql, [.. parameters]);
     }
 
     public ValueTask<BurialCatalog> CatalogAsync(Guid? siteId, string key, bool deleted, CancellationToken token) =>
-        ReadAsync(Filter(siteId, null, key, deleted, null, true), deleted, siteId, true, token);
+        ReadAsync(Filter(siteId, null, key, deleted, null, true), deleted, true, token);
 
     public async ValueTask<IReadOnlyList<BurialSpaceListRow>> ListBurialSpaceAsync(Guid? siteId, Guid? locationId, string key,
         bool deleted, Guid? householdId, int? take, CancellationToken token) =>
-        (await ReadAsync(Filter(siteId, locationId, key, deleted, householdId, false, take), deleted, null, false, token)
+        (await ReadAsync(Filter(siteId, locationId, key, deleted, householdId, false, take), deleted, false, token)
             .ConfigureAwait(false)).Spaces;
 
-    private async ValueTask<BurialCatalog> ReadAsync(FormattableString filter, bool deleted, Guid? siteId, bool catalog, CancellationToken token)
+    private async ValueTask<BurialCatalog> ReadAsync(FormattableString filter, bool deleted, bool catalog, CancellationToken token)
     {
-        var parameters = filter.GetArguments();
-        var header = catalog ? $$"""
-            WITH chosen(Id) AS (SELECT COALESCE({{{parameters.Length}}}, (SELECT Id FROM BurialSite ORDER BY NameRaw, Id LIMIT 1)))
+        var header = catalog ? """
+            WITH chosen(Id) AS (SELECT COALESCE(@site, (SELECT Id FROM BurialSite ORDER BY NameRaw, Id LIMIT 1)))
             SELECT 0 AS Section, s.Id AS RecordId, s.Revision, s.NameRaw, s.Kind, s.NoteRaw, s.Id AS Site, root.Id AS Scope,
                    NULL, NULL, NULL, NULL, NULL, NULL, 0 AS Position, s.NameRaw AS SortKey
               FROM BurialSite s LEFT JOIN LocationNode root ON root.BurialSiteId = s.Id AND root.Kind = 'Root'
@@ -87,7 +98,7 @@ internal sealed partial class SqliteBurialRepository
              GROUP BY b.Id
              ORDER BY Section, Position, SortKey, Site, Scope, RecordId
             """;
-        var query = db.GetService<IRawSqlCommandBuilder>().Build(sql, catalog ? [.. parameters, siteId] : parameters, db.Model);
+        var query = db.GetService<IRawSqlCommandBuilder>().Build(sql, filter.GetArguments(), db.Model);
         await using var result = await query.RelationalCommand.ExecuteReaderAsync(new(db.GetService<IRelationalConnection>(),
             query.ParameterValues, null, db, db.GetService<IRelationalCommandDiagnosticsLogger>()), token).ConfigureAwait(false);
         var reader = result.DbDataReader;

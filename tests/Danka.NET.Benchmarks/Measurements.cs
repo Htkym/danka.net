@@ -49,6 +49,9 @@ internal sealed class Measurements(Temple temple, string directory, string works
         using var session = new AuthenticationSession(manager, idleTimeout: TimeSpan.FromHours(2));
         await OpenAsync(manager, session, "");
         var reader = new ReadQueries(manager, session);
+        var households = new HouseholdService(manager, session);
+        var people = new PersonService(manager, session);
+        var admin = new AdminSecurityService(manager, session, passwords);
         var memorial = new MemorialService(manager, session);
         var images = new MapImageService(manager, session, manager);
         var maps = new MapService(manager, session, manager);
@@ -71,6 +74,29 @@ internal sealed class Measurements(Temple temple, string directory, string works
             using (var queries = new Queries())
             {
                 await MeasureBurials(phase, reader, queries);
+                await Measure(phase + "household.list", () => households.ListAsync().AsTask(), rows =>
+                {
+                    Require(rows.Count == temple.Households && rows.All(h => h.RepresentativeName is not null), "Households");
+                    return (rows.Count, 0);
+                }, queries);
+                await Measure(phase + "household.search", () => households.ListAsync("架空山田").AsTask(), rows =>
+                {
+                    Require(rows.Count == temple.Households / 10 && rows.All(h => h.DisplayNameRaw.StartsWith("架空山田")), "Household search");
+                    return (rows.Count, 0);
+                }, queries);
+                await Measure(phase + "people.list", () => people.ListAsync().AsTask(), rows =>
+                {
+                    Require(rows.Count == temple.Households + temple.Deceased &&
+                        rows.Count(p => p.DharmaNameRaw is not null) == temple.Deceased, "People");
+                    return (rows.Count, 0);
+                }, queries);
+                await Measure(phase + "audit.search", () => admin.GetAuditEventsAsync(new(1000, Conditions:
+                    new(Entity: nameof(Household), Action: "Update"))).AsTask(), rows =>
+                {
+                    Require(rows.Count == 50 && rows.All(r => r.Sequence < 1000 && r.EntityType == nameof(Household) &&
+                        r.Action == "Update") && rows.SequenceEqual(rows.OrderByDescending(r => r.Sequence)), "Audit page");
+                    return (rows.Count, 0);
+                }, queries);
                 await Measure(phase + "deceased.list", reader.DeathsAsync, VerifyDeaths, queries);
                 await Measure(phase + "memorial.calculate", () => memorial.CalculateAsync(2026, Temple.Rule).AsTask(), batch =>
                 {

@@ -1,6 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="ZenMapper" Version="0.2.0" />
+    <PackageReference Include="ZenPredicator" Version="0.1.0" />
+    <PackageReference Include="ZenPredicator.EntityFrameworkCore" Version="0.1.0" />
+    <PackageReference Include="ZenPredicator.Sql" Version="0.1.0" />
+    <PackageReference Include="ZenPredicator.CodeFixes" Version="0.1.0" PrivateAssets="all" />
     <ProjectReference Include="../Danka.NET.Application/Danka.NET.Application.csproj" />
     <ProjectReference Include="../Danka.NET.Domain/Danka.NET.Domain.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite.Core" Version="11.0.1" />

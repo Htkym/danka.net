@@ -1,6 +1,7 @@
 using Danka.NET.Application.Security;
 using Danka.NET.Domain.Records;
 using Microsoft.EntityFrameworkCore;
+using ZenPredicator;
 
 namespace Danka.NET.Infrastructure.Storage;
 
@@ -8,8 +9,7 @@ internal sealed class SqliteAdminRepository(DankaDbContext db) : IAdminRepositor
 {
     public async ValueTask<IReadOnlyList<AppUserDetails>> ListUsersAsync(CancellationToken cancellationToken) =>
         await db.Set<AppUser>().AsNoTracking().OrderBy(value => value.NormalizedLoginName)
-            .Select(value => new AppUserDetails(value.Id, value.Revision, value.LoginName, value.DisplayNameRaw,
-                value.Role, value.Status, value.SecurityVersion, value.LockoutUntilUtc))
+            .Select(SecurityMappingProfileMaps.AppUserToAppUserDetailsProjection)
             .ToArrayAsync(cancellationToken).ConfigureAwait(false);
 
     public ValueTask<AppUser?> FindUserAsync(Guid id, CancellationToken cancellationToken) =>
@@ -40,12 +40,15 @@ internal sealed class SqliteAdminRepository(DankaDbContext db) : IAdminRepositor
                   AND instr(strftime('%Y/%m/%d %H:%M:%S', OccurredAtUtc, 'localtime'), {filter.Time}) > 0
                 """).AsNoTracking();
         }
-        if (filter.ActorKind is { } kind) query = query.Where(row => row.ActorKind == kind);
-        if (filter.ActorUserId is { } actor) query = query.Where(row => row.ActorUserId == actor);
-        if (filter.Entity.Length > 0) query = query.Where(row => row.EntityType == filter.Entity);
-        if (filter.Action.Length > 0) query = query.Where(row => row.Action == filter.Action);
-        if (request.BeforeSequence is { } before) query = query.Where(value => value.Sequence < before);
-        var events = await query.OrderByDescending(value => value.Sequence).Take(request.Limit).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+        var conditions = Filter.True<AuditEvent>()
+            .EqualIfSpecified(row => row.ActorKind, filter.ActorKind)
+            .EqualIfSpecified(row => row.ActorUserId, filter.ActorUserId)
+            .EqualIfSpecified(row => row.EntityType, filter.Entity, StringPresencePolicy.IgnoreEmpty)
+            .EqualIfSpecified(row => row.Action, filter.Action, StringPresencePolicy.IgnoreEmpty)
+            .LessThanIfSpecified(row => row.Sequence, request.BeforeSequence);
+        var page = new QuerySpec<AuditEvent>(conditions)
+            .OrderByField(row => row.Sequence, SortDirection.Descending).Page(take: request.Limit);
+        var events = await query.Apply(page).ToArrayAsync(cancellationToken).ConfigureAwait(false);
         return events.Select(value => new AuditEventDetails(value.Sequence, value.OccurredAtUtc, value.ActorKind,
             value.ActorUserId, value.EntityType, value.EntityId, value.Action, value.Reason,
             PortableTableCodec.RedactAuditJson(value.BeforeAfterJson))).ToArray();

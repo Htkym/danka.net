@@ -44,5 +44,6 @@ internal static class LedgerRelations
         }
     }
 
-    internal static UseCaseException Invalid() => new("REFERENCE_INVALID", "関連する記録の識別子・重複・状態を確認してください。");
+    internal const string InvalidMessage = "関連する記録の識別子・重複・状態を確認してください。";
+    internal static UseCaseException Invalid() => new("REFERENCE_INVALID", InvalidMessage);
 }

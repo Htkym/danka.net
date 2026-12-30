@@ -56,9 +56,7 @@ public sealed class PersonService
 
     public ValueTask<IReadOnlyList<PersonListRow>> ListAsync(string? search = null, Guid? householdId = null, bool deleted = false, int? take = null, CancellationToken cancellationToken = default)
     {
-        InputValidation.Text(search, "検索語", 1024);
-        if (take is < 1 or > 100) throw new UseCaseException("VALIDATION_FAILED", "一覧の表示範囲を確認してください。");
-        var key = Danka.NET.Domain.Text.SearchText.Normalize(search);
+        var key = InputValidation.Search(search, take);
         return executor.ReadAsync(deleted ? Permission.DeleteOrRestore : Permission.Read, (transaction, token) =>
             transaction.People.ListPersonAsync(key, householdId, deleted, take, token), cancellationToken);
     }
@@ -78,11 +76,10 @@ public sealed class PersonService
 
     public ValueTask<IReadOnlyList<PersonDetails>> SearchAsync(string? search = null, Guid? householdId = null, bool deleted = false, int skip = 0, int take = 100, CancellationToken cancellationToken = default)
     {
-        InputValidation.Text(search, "検索語", 1024);
-        if (skip < 0 || take is < 1 or > 100) throw LedgerRelations.Invalid();
+        var key = InputValidation.Search(search, take, skip, LedgerRelations.Invalid);
         return executor.ReadAsync<IReadOnlyList<PersonDetails>>(deleted ? Permission.DeleteOrRestore : Permission.Read, async (transaction, token) =>
         {
-            var rows = await transaction.People.SearchPeopleAsync(SearchText.Normalize(search), householdId, deleted, skip, take, token).ConfigureAwait(false);
+            var rows = await transaction.People.SearchPeopleAsync(key, householdId, deleted, skip, take, token).ConfigureAwait(false);
             return await DetailsAsync(transaction.People, rows, token).ConfigureAwait(false);
         }, cancellationToken);
     }
@@ -115,37 +112,34 @@ public sealed class PersonService
     internal static void ValidateInput(PersonInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        InputValidation.Text(input.NameRaw, "氏名", 512, true); InputValidation.Text(input.ReadingRaw, "読み", 512);
-        InputValidation.Text(input.PostalCodeRaw, "郵便番号", 64); InputValidation.Text(input.AddressRaw, "住所", 2048);
-        InputValidation.Text(input.PhoneRaw, "電話番号", 128); InputValidation.Text(input.NoteRaw, "備考", 16384);
+        ValidationGuard.EnsureValid(PersonInputValidator.ValidateFirst(input));
         LedgerValidation.DateText(input.BirthDate);
     }
 
     internal static Person Store(WorkspaceOperation operation, Guid id, PersonInput input, string? reason = null, Person? existing = null)
     {
         var repository = operation.Transaction.People;
-        var before = existing is null ? null : ToInput(existing);
+        var before = existing is null ? null : LedgerMappingProfileMaps.MapToPersonInput(existing);
         var person = existing ?? new Person { Id = id };
         person.NameRaw = input.NameRaw; person.ReadingRaw = input.ReadingRaw;
         person.SearchKey = SearchText.Normalize(input.NameRaw) + "\n" + SearchText.Normalize(input.ReadingRaw);
         person.PostalCodeRaw = input.PostalCodeRaw; person.AddressRaw = input.AddressRaw; person.PhoneRaw = input.PhoneRaw; person.NoteRaw = input.NoteRaw;
         person.BirthDate = LedgerValidation.Date(input.BirthDate, person.BirthDate, operation);
         if (existing is null) repository.Add(person); else repository.Update(person);
-        operation.Audit(nameof(Person), person.Id, existing is null ? "Create" : "Update", reason, new { before, after = ToInput(person) });
+        operation.Audit(nameof(Person), person.Id, existing is null ? "Create" : "Update", reason, new { before, after = LedgerMappingProfileMaps.MapToPersonInput(person) });
         return person;
     }
 
     private void RequireRemoval() => session.Capture(Permission.DeleteOrRestore);
     private static string AliasKey(SearchAliasInput value) => SearchText.Normalize(value.TextRaw) + "\n" + SearchText.Normalize(value.ReadingRaw);
-    private static PersonInput ToInput(Person row) => new(row.NameRaw, row.ReadingRaw, row.PostalCodeRaw, row.AddressRaw, row.PhoneRaw, row.BirthDate, row.NoteRaw);
     private static async ValueTask<PersonDetails[]> DetailsAsync(IPeopleRepository repository, IReadOnlyList<Person> rows, CancellationToken token)
     {
         if (rows.Count == 0) return [];
         var ids = rows.Select(p => p.Id).ToArray();
         var aliases = (await repository.AliasesAsync(ids, token).ConfigureAwait(false)).ToLookup(a => a.PersonId);
         var homes = (await repository.PersonHouseholdsAsync(ids, token).ConfigureAwait(false)).ToLookup(l => l.PersonId);
-        return rows.Select(row => new PersonDetails(row.Id, row.Revision, ToInput(row),
-            aliases[row.Id].Select(alias => new SearchAliasInput(alias.Id, alias.Kind, alias.TextRaw, alias.ReadingRaw)).ToArray(),
-            homes[row.Id].Select(link => new HouseholdRelationInput(link.Id, link.HouseholdId, link.RelationshipRaw, link.NoteRaw)).ToArray(), row.IsDeleted)).ToArray();
+        return rows.Select(row => new PersonDetails(row.Id, row.Revision, LedgerMappingProfileMaps.MapToPersonInput(row),
+            aliases[row.Id].Select(LedgerMappingProfileMaps.MapToSearchAliasInput).ToArray(),
+            homes[row.Id].Select(LedgerMappingProfileMaps.MapToHouseholdRelationInput).ToArray(), row.IsDeleted)).ToArray();
     }
 }

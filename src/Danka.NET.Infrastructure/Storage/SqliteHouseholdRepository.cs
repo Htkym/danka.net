@@ -1,6 +1,7 @@
 using Danka.NET.Application.Ledger;
 using Danka.NET.Domain.Records;
 using Microsoft.EntityFrameworkCore;
+using ZenPredicator;
 
 namespace Danka.NET.Infrastructure.Storage;
 
@@ -18,8 +19,11 @@ internal sealed class SqliteHouseholdRepository(DankaDbContext db) : IHouseholdR
 
     private IQueryable<Household> Filter(string key, Guid? districtId, Guid? categoryId, bool deleted)
     {
-        var homes = db.Set<Household>().AsNoTracking().Where(value => value.IsDeleted == deleted &&
-            (districtId == null || value.DistrictId == districtId) && (categoryId == null || value.CategoryId == categoryId));
+        var scope = ZenPredicator.Filter.For<Household>().Equal(row => row.IsDeleted, deleted);
+        var criteria = ZenPredicator.Filter.For<Household>()
+            .EqualIfSpecified(row => row.DistrictId, districtId)
+            .EqualIfSpecified(row => row.CategoryId, categoryId);
+        var homes = db.Set<Household>().AsNoTracking().Apply(ScopedFilter<Household>.Create(scope, criteria));
         if (key.Length != 0)
         {
             var ids = SearchIndex.Matches(db, key, nameof(Household));

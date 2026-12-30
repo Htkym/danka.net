@@ -22,15 +22,7 @@ public sealed partial class AdminSecurityService(IWorkspaceTransactionFactory tr
     public ValueTask<IReadOnlyList<AuditEventDetails>> GetAuditEventsAsync(GetAuditEvents request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.Limit is < 1 or > 100 || request.BeforeSequence is <= 0)
-            throw new UseCaseException("VALIDATION_FAILED", "監査履歴の読込範囲を確認してください。");
-        if (request.Conditions is { } filter)
-        {
-            if (filter.From > filter.To) throw new UseCaseException("DATE_INVALID", "開始日は終了日以前の日付を指定してください。");
-            InputValidation.Text(filter.Time, "日時", 64);
-            InputValidation.Text(filter.Entity, "対象の種類", 256);
-            InputValidation.Text(filter.Action, "操作", 256);
-        }
+        ValidationGuard.EnsureValid(GetAuditEventsValidator.ValidateFirst(request));
         return new WorkspaceExecutor(transactions, session, clock).ReadAsync(Permission.ReadAudit,
             (transaction, token) => transaction.Admin.ListAuditEventsAsync(request, token), cancellationToken);
     }
@@ -38,16 +30,9 @@ public sealed partial class AdminSecurityService(IWorkspaceTransactionFactory tr
     public async ValueTask<AppUserDetails> SaveUserAsync(SaveAppUser request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.OperationId == Guid.Empty || request.Id == Guid.Empty || request.ExpectedRevision < 0 ||
-            !Enum.IsDefined(request.Role) || !Enum.IsDefined(request.Status))
-            throw new UseCaseException("VALIDATION_FAILED", "利用者の入力を確認してください。");
-        InputValidation.Text(request.LoginName, "利用者名", 128, required: true);
-        InputValidation.Text(request.DisplayName, "表示名", 512, required: true);
-        InputValidation.Text(request.Reason, "変更理由", 2048, required: true);
+        ValidationGuard.EnsureValid(SaveAppUserValidator.ValidateFirst(request));
         var normalized = LoginNames.Normalize(request.LoginName);
         var hasPassword = request.Password is not null;
-        if (request.ExpectedRevision == 0 && !hasPassword)
-            throw new UseCaseException("PASSWORD_POLICY", "新しい利用者にはパスワードを指定してください。");
 
         // Only non-secret metadata enters the receipt digest. Replay verifies the supplied password
         // against the current hash after checking the committed target revision and security version.
@@ -143,7 +128,7 @@ public sealed partial class AdminSecurityService(IWorkspaceTransactionFactory tr
     }
 
     private static AppUserDetails Details(AppUser user) =>
-        new(user.Id, user.Revision, user.LoginName, user.DisplayNameRaw, user.Role, user.Status, user.SecurityVersion, user.LockoutUntilUtc);
+        SecurityMappingProfileMaps.MapToAppUserDetails(user);
 
     private static UseCaseException InvalidReceipt() => new("DATASET_INVALID", "保存済みの操作結果を確認できません。");
 }

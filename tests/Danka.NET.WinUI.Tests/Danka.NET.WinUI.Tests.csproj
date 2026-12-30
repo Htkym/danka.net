@@ -58,8 +58,8 @@
     <Compile Include="../../src/Danka.NET.UI.WinUI/Memorial/HistoricalDateInput.cs" Link="UI/%(Filename)%(Extension)" />
     <PackageReference Include="System.Drawing.Common" Version="11.0.1" />
     <PackageReference Include="Microsoft.Extensions.DependencyModel" Version="11.0.1" />
-    <PackageReference Include="Microsoft.UI.Reactor" Version="0.1.0-preview.18" />
-    <PackageReference Include="Microsoft.UI.Reactor.Advanced" Version="0.1.0-preview.18" />
+    <PackageReference Include="Microsoft.UI.Reactor" Version="0.1.0-preview.19" />
+    <PackageReference Include="Microsoft.UI.Reactor.Advanced" Version="0.1.0-preview.19" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2705" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.5.1" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools.WinApp" Version="0.6.1" />

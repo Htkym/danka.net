@@ -2,7 +2,6 @@ using Danka.NET.Application.Burial;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Security;
 using Danka.NET.Application.Storage;
-using Danka.NET.Domain.Text;
 using Zendiator;
 
 namespace Danka.NET.Application.Ledger;
@@ -24,8 +23,7 @@ public sealed class SearchDirectoryHandler(IWorkspaceTransactionFactory transact
 
     public ValueTask<DirectoryMatches> HandleAsync(SearchDirectory request, CancellationToken cancellationToken)
     {
-        InputValidation.Text(request.Text, "検索語", 1024);
-        var key = SearchText.Normalize(request.Text);
+        var key = InputValidation.Search(request.Text);
         return executor.ReadAsync<DirectoryMatches>(Permission.Read, async (transaction, token) =>
         {
             if (key.Length == 0) return new([], [], [], []);

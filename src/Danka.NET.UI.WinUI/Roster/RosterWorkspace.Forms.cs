@@ -26,7 +26,7 @@ internal sealed partial class RosterWorkspace
             draft.Revision == 0 ? InitialFamily(draft, editable) : null,
             related is not null ? VStack(8, Label("家族と関連記録", 16, true),
                 members.Count > 0 ? Choice("Representative", "代表者", options, selected,
-                    p => p?.NameRaw ?? "未指定", p => Update(i => i with { RepresentativePersonId = p?.Id }), editable) : null,
+                    p => p is null ? "未指定" : NamePairText.Format(p.NameRaw, p.DharmaNameRaw), p => Update(i => i with { RepresentativePersonId = p?.Id }), editable) : null,
                 editable ? Btn("AddFamily", "家族を追加", () => Close(() => CreatePerson(draft.Id))) : null,
                 editable ? EntityLookupPicker("ExistingFamily", "名簿から家族を追加", LookupKindTarget.Person,
                     hit => Navigate(ct => OpenPersonAsync(hit.Id, draft.Id, ct, true)), text => Close(() => CreatePerson(draft.Id, text))) : null,
@@ -59,6 +59,12 @@ internal sealed partial class RosterWorkspace
             var key = $"InitialMember{index}";
             void Update(Func<InitialFamilyMember, InitialFamilyMember> change, bool textOnly = false) =>
                 Edit(draft, family => family with { Initial = family.Initial.Select((row, i) => i == index ? change(row) : row).ToArray() }, textOnly);
+            void LivingName(Func<DharmaNameInput, DharmaNameInput> change, bool textOnly = false) =>
+                Update(row =>
+                {
+                    var name = change(row.LivingName ?? new(""));
+                    return row with { LivingName = name.NameRaw.Length == 0 && name.ReadingRaw is null ? null : name };
+                }, textOnly);
             var fields = NameInputs(key, index == 0 && draft.Initial.Count == 1 ? "氏名" : "氏名（必須）", member.Person.NameRaw,
                 text => Update(row => row with { Person = row.Person with { NameRaw = text } }, textOnly: true),
                 member.Person.ReadingRaw, apply => Update(row => row with { Person = row.Person with { ReadingRaw = apply(row.Person.ReadingRaw) } }, textOnly: true), editable);
@@ -68,7 +74,12 @@ internal sealed partial class RosterWorkspace
                     {
                         Initial = family.Initial.Where((_, i) => i != index).ToArray()
                     })).SubtleButton() : null),
-                fields.Name, fields.Reading,
+                Pair(VStack(6, fields.Name, fields.Reading), VStack(6,
+                    NameField(key + "LivingName", "生前戒名・法名", member.LivingName?.NameRaw,
+                        text => LivingName(name => name with { NameRaw = text }, textOnly: true),
+                        suggest => LivingName(name => name with { ReadingRaw = suggest(name.ReadingRaw) }), editable),
+                    Field(key + "LivingNameReading", "戒名・法名の読み", member.LivingName?.ReadingRaw,
+                        text => LivingName(name => name with { ReadingRaw = Optional(text) }, textOnly: true), editable))),
                 Field(key + "Relation", "続柄", member.RelationshipRaw,
                     text => Update(row => row with { RelationshipRaw = Optional(text) }), editable)).WithKey(key);
         }
@@ -95,11 +106,10 @@ internal sealed partial class RosterWorkspace
             Edit(draft, member => member.Link(hit.Id));
         }
         return VStack(12,
-            fields.Name,
-            fields.Reading,
-            person.Death is { } death ? Btn("LinkedDeath", "過去帳を開く", () => Close(() => Runtime.Open(Area.Memorial, death.Id))) :
-            editable && draft.Revision > 0 && !person.HasDeathRecord ? Btn("RegisterDeath", "逝去を登録…", () => Close(() => Runtime.OpenDeath(draft.Id))) : null,
-            LivingNameEditor(draft, editable),
+            Label("名前と戒名・法名", 16, true),
+            NameEditor(draft, VStack(8, fields.Name, fields.Reading), editable),
+            editable && draft.Revision > 0 && !person.HasDeathRecord
+                ? Btn("RegisterDeath", "逝去を登録…", () => Close(() => Runtime.OpenDeath(draft.Id))) : null,
             DharmaNameHistory(person.DharmaNames),
             Label("所属世帯", 16, true),
             VStack(8, person.Households.Select(link => LinkForm(draft, link, editable).WithKey(link.Id.ToString())).ToArray()),

@@ -63,7 +63,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
         var title = current switch
         {
             RegisterDraft d when d.Revision == 0 => "新しい故人",
-            RegisterDraft d => d.Details.Input.SecularNameRaw,
+            RegisterDraft d => NamePairText.Format(d.Details.Input),
             DayDraft => "忌日と初盆の設定",
             RuleDraft r when r.Revision == 0 => r.NewVersion ? "新しい規則版" : "新しい年忌規則",
             RuleDraft r => $"{r.Name}　第{r.Version}版",
@@ -155,8 +155,8 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
         {
             var message = (draft, action) switch
             {
-                (RegisterDraft d, Pending.Delete) => $"「{d.Details.Input.SecularNameRaw}」の過去帳をごみ箱に移します。",
-                (RegisterDraft d, Pending.Restore) => $"「{d.Details.Input.SecularNameRaw}」の過去帳を復元します。",
+                (RegisterDraft d, Pending.Delete) => $"「{NamePairText.Format(d.Details.Input)}」の過去帳をごみ箱に移します。",
+                (RegisterDraft d, Pending.Restore) => $"「{NamePairText.Format(d.Details.Input)}」の過去帳を復元します。",
                 (RuleDraft r, Pending.Confirm) => $"「{r.Name}」の第{r.Version}版を確定します。確定後は編集できません。",
                 (RuleDraft r, Pending.Retire) => $"「{r.Name}」の第{r.Version}版を廃止します。年忌候補の算定に使えなくなります。",
                 _ => throw new InvalidOperationException()
@@ -232,9 +232,6 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
                 throw new UseCaseException("SELECTION_CHANGED", "編集内容が変わりました。選択中の記録を確認してください。");
         }
     }
-
-    private static Element Pair(Element first, Element second) => Grid(
-        [GridSize.Star(), GridSize.Px(8), GridSize.Star()], [GridSize.Auto], first, second.Grid(column: 2));
 
     private static Element ListArea(Element toolbar, Element records) => Grid(
         [GridSize.Star()], [GridSize.Auto, GridSize.Star()], toolbar.Margin(0, 0, 0, 8), records.Grid(row: 1));

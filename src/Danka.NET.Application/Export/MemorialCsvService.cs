@@ -14,7 +14,7 @@ public sealed class MemorialCsvService(IWorkspaceTransactionFactory transactions
     private static readonly string[] Header =
     [
         "対象年", "状態", "世帯名", "代表者氏名", "敬称", "郵便番号", "住所", "電話番号", "地区", "区分",
-        "回忌名", "命日", "命日原記載", "俗名", "法名", "年忌予定日", "要確認理由"
+        "回忌名", "命日", "命日原記載", "俗名", "戒名・法名", "年忌予定日", "要確認理由"
     ];
 
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;

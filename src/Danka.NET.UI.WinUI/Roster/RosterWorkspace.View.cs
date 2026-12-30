@@ -9,7 +9,7 @@ internal sealed partial class RosterWorkspace
     private static string Title(RosterDraft draft) => draft switch
     {
         Family family => family.Revision == 0 ? "新しい世帯" : family.Value.Input.DisplayNameRaw,
-        Member person => person.Revision == 0 ? "新しい人物" : person.Value.Input.NameRaw,
+        Member person => person.Revision == 0 ? "新しい人物" : NamePairText.Format(person.Value),
         _ => throw new ArgumentOutOfRangeException(nameof(draft))
     };
 
@@ -22,7 +22,7 @@ internal sealed partial class RosterWorkspace
         var toolbar = Toolbar(
             Switcher("RosterView", ["世帯ツリー", "全人物"], member ? 1 : 0,
                 i => Navigate(async ct => { await ReadListAsync(filter with { People = i == 1 }, ct); Select(null); })),
-            Search("RosterSearch", filter.Text, text => FilterBy(filter with { Text = text }), member ? "氏名・読み・別名・法名" : "世帯名・読み・世帯番号"),
+            Search("RosterSearch", filter.Text, text => FilterBy(filter with { Text = text }), member ? "氏名・戒名（法名）・読み・別名" : "世帯名・読み・世帯番号"),
             !member ? Lookup("DistrictFilter", "地区", LookupKind.District, filter.District,
                 id => FilterBy(filter with { District = id }), true).Width(132) : null,
             !member ? Lookup("CategoryFilter", "区分", LookupKind.HouseholdCategory, filter.Category,
@@ -107,9 +107,11 @@ internal sealed partial class RosterWorkspace
     {
         if (p.Id == current?.Id) return;
         Navigate(ct => OpenPersonAsync(p.Id, null, ct, deleted: p.IsDeleted));
-    }, ("氏名", 156, p => p.NameRaw), ("読み", 156, p => p.ReadingRaw),
-       ("法名", 164, p => p.DharmaNameRaw), ("別名", 136, p => p.Aliases),
-       ("生年月日", 152, p => p.BirthDateRaw), ("電話番号", 148, p => p.PhoneRaw), ("住所", 256, p => p.AddressRaw));
+    }, ("氏名", 156, p => p.NameRaw), ("戒名・法名", 184, p => p.DharmaNameRaw),
+       ("読み", 148, p => p.ReadingRaw), ("戒名・法名の読み", 160, p => p.DharmaReadingRaw),
+       ("区分", 96, p => p.IsDeceased ? "過去帳" : "存命"), ("所属世帯", 156, p => p.Households),
+       ("生年月日", 152, p => p.BirthDateRaw), ("電話番号", 148, p => p.PhoneRaw), ("住所", 256, p => p.AddressRaw),
+       ("別名", 136, p => p.Aliases));
 
     private sealed record RelatedProps(RosterWorkspace Owner, Guid Id, int Generation);
     private sealed class RelatedRows : Component<RelatedProps>
@@ -144,12 +146,17 @@ internal sealed partial class RosterWorkspace
         var prefix = (inline ? "Row" : "Detail") + id.ToString("N");
         foreach (var p in related.People)
         {
-            var relation = p.RelationshipRaw;
-            var text = $"家族　{p.NameRaw} {relation}";
-            links.Add(Btn(prefix + "Member" + p.Id, text, () => Navigate(ct => OpenPersonAsync(p.Id, id, ct))).WithKey(p.Id.ToString()));
+            var relation = string.IsNullOrWhiteSpace(p.RelationshipRaw) ? "" : $"（{p.RelationshipRaw}）";
+            var text = $"家族　{NamePairText.Format(p.NameRaw, p.DharmaNameRaw)}{relation}";
+            links.Add(Btn(prefix + "Member" + p.Id, text, () => Navigate(ct => OpenPersonAsync(p.Id, id, ct)))
+                .ToolTip(text).WithKey(p.Id.ToString()));
         }
         foreach (var d in related.Deceased)
-            links.Add(Btn(prefix + "Deceased" + d.Id, $"過去帳　{d.SecularNameRaw}", () => Close(() => Runtime.Open(Area.Memorial, d.Id))).WithKey(d.Id.ToString()));
+        {
+            var text = $"過去帳　{NamePairText.Format(d.SecularNameRaw, d.DharmaNameRaw)}";
+            links.Add(Btn(prefix + "Deceased" + d.Id, text, () => Close(() => Runtime.Open(Area.Memorial, d.Id)))
+                .ToolTip(text).WithKey(d.Id.ToString()));
+        }
         foreach (var b in related.Spaces)
             links.Add(Btn(prefix + "Space" + b.Id, $"墓所　{b.Input.CodeRaw}", () => Close(() => Runtime.Open(Area.Burial, b.Id))).WithKey(b.Id.ToString()));
         return links.Count == 0 ? Label("関連する記録はありません。", 12) : Toolbar(links.ToArray());

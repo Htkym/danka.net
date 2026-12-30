@@ -10,7 +10,8 @@ public abstract record ReportPdf(string TemplateId, int RowCount)
     public sealed override string ToString() => TemplateId;
 }
 
-public sealed record DaySchedulePdf(string SecularName, DateOnly DeathDate, IReadOnlyList<(string Label, DateOnly Date)> Days)
+public sealed record DaySchedulePdf(string SecularName, DateOnly DeathDate, IReadOnlyList<(string Label, DateOnly Date)> Days,
+    string? DharmaName = null, string? DharmaReading = null, string? SecularReading = null)
     : ReportPdf("day-schedule", Days.Count);
 
 public sealed record DeathRegisterPdf(bool Vertical, IReadOnlyList<RegisterEntry> Entries)

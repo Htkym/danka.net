@@ -4,6 +4,8 @@ namespace Danka.NET.Application.Ledger;
 
 public sealed record InitialFamilyMember(PersonInput Person, string? RelationshipRaw = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DharmaNameInput? LivingName { get; init; }
     public override string ToString() => nameof(InitialFamilyMember);
 }
 

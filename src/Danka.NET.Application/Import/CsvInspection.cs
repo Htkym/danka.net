@@ -128,11 +128,11 @@ internal sealed class CsvInspection(CsvDocument document, CsvReferences referenc
             CsvDate.Parse(Optional("生年月日"), Optional("日付精度")), Optional("備考"));
         PersonService.ValidateInput(input);
         var relationship = Optional("続柄");
-        var dharma = Optional("生前法名");
-        var reading = Optional("法名読み");
+        var dharma = Optional("生前戒名・法名");
+        var reading = Optional("戒名・法名読み");
         InputValidation.Text(relationship, "続柄", 512);
-        InputValidation.Text(dharma, "生前法名", 4096, dharma is not null || reading is not null);
-        InputValidation.Text(reading, "法名読み", 4096);
+        InputValidation.Text(dharma, "生前戒名・法名", 4096, dharma is not null || reading is not null);
+        InputValidation.Text(reading, "戒名・法名読み", 4096);
         if (home is { } id) pending.Add(writer => writer.AddPerson(id, input, relationship, dharma, reading));
     }
 
@@ -155,9 +155,9 @@ internal sealed class CsvInspection(CsvDocument document, CsvReferences referenc
                 if (existing.Deceased) Error("この人物には過去帳の登録があります。");
                 if (representatives.Contains(existing.Id)) Error("代表者を先に交代するか、名簿の逝去登録を使用してください。");
                 if (existing.DharmaName is not null &&
-                    (Optional("法名") is { } dharma && dharma != existing.DharmaName ||
-                     Optional("法名読み") is { } reading && reading != existing.DharmaReading))
-                    Error("名簿の生前法名と法名が異なります。法名を確認してください。");
+                    (Optional("戒名・法名") is { } dharma && dharma != existing.DharmaName ||
+                     Optional("戒名・法名読み") is { } reading && reading != existing.DharmaReading))
+                    Error("名簿の生前戒名・法名と戒名・法名が異なります。戒名・法名を確認してください。");
             }
         }
         if (people[(home, identity)].Any(p => p.Id != existing?.Id) || people.Contains((null, identity)))
@@ -167,7 +167,7 @@ internal sealed class CsvInspection(CsvDocument document, CsvReferences referenc
         var relationship = Optional("続柄");
         InputValidation.Text(relationship, "続柄", 512);
         var input = new DeceasedInput(existing?.Id ?? Guid.Empty, name, date, Optional("読み"), Optional("年齢種別"),
-            Optional("年齢"), Optional("備考"), Optional("法名"), Optional("法名読み"));
+            Optional("年齢"), Optional("備考"), Optional("戒名・法名"), Optional("戒名・法名読み"));
         DeceasedService.ValidateInput(input);
         if (home is { } id) pending.Add(writer => writer.AddDeceased(id, input, relationship, existing?.DharmaName is not null));
     }

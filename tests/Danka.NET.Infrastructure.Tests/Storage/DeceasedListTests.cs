@@ -32,7 +32,7 @@ public sealed class DeceasedListTests
         var later = new SaveDeceased(Guid.NewGuid(), second, 0, new(await Person(), "高橋 𠮷辻\U000E0100", new()));
         await service.SaveAsync(later);
         var earlier = new SaveDeceased(Guid.NewGuid(), first, 0, new(await Person(), raw, date,
-            RecordedAgeLabel: "享年", RecordedAgeText: "七十九", DharmaNameRaw: "架空院𠮷号")) { Households = links };
+            RecordedAgeLabel: "享年", RecordedAgeText: "七十九", DharmaNameRaw: "架空院𠮷号", DharmaReadingRaw: "かくういん")) { Households = links };
         await service.SaveAsync(earlier);
         await service.SaveAsync(new(Guid.NewGuid(), extra, 0, new(await Person(), "架空", new()
         {
@@ -42,7 +42,7 @@ public sealed class DeceasedListTests
         Assert.Equal(await service.ListAsync(take: 100), rows);
         Assert.Equal([extra, first, second], rows.Select(x => x.Id));
         Assert.Equal(new DeceasedListRow(first, 1, false, raw, null, "架空院𠮷号", "２０２２年", 2022,
-            VerificationStatus.Confirmed, "享年", "七十九", 2), rows[1]);
+            VerificationStatus.Confirmed, "享年", "七十九", 2) { DharmaReadingRaw = "かくういん" }, rows[1]);
         Assert.Equal("", rows[0].RecordedAgeText);
         Assert.Null(rows[2].RecordedAgeText);
         await service.SaveAsync(earlier with

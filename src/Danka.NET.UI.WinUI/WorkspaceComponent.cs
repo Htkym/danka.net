@@ -239,7 +239,8 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
         string? reason = null, Action<string>? setReason = null, Element? header = null, Element? footer = null)
     {
         var content = Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto, GridSize.Star(), GridSize.Auto],
-            VStack(8, header, Label(title, 20, true)).Margin(16),
+            VStack(8, header, Label(title, 20, true).TextTrimming(TextTrimming.CharacterEllipsis)
+                .Set(label => label.MaxLines = 2).ToolTip(title)).Margin(16),
             Btn("ClosePane", "閉じる", close).SubtleButton().ToolTip("Esc").Grid(column: 1).Margin(8),
             FormScroll(body).Grid(row: 1, columnSpan: 2).Padding(16, 4),
             VStack(8, Feedback(), footer,

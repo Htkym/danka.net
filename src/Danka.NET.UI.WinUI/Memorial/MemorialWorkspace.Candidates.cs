@@ -49,7 +49,7 @@ internal sealed partial class MemorialWorkspace
 
         var summary = $"第{batch.RuleVersion}版　連番 {batch.InputContentSequence}　候補 {batch.Candidates.Count}件　算定不能 {batch.UnresolvedRecords.Count}件";
         var toolbar = VStack(8, conditions, Toolbar(
-            Search("CandidateSearch", filter.Search, x => FilterCandidates(filter with { Search = x }), "俗名・法名・世帯・年忌"),
+            Search("CandidateSearch", filter.Search, x => FilterCandidates(filter with { Search = x }), "俗名・戒名（法名）・世帯・年忌"),
             Switcher("CandidateFilter", ["すべて", "要確認", "算定不能", "確認済み"], (int)filter.Review,
                 i => FilterCandidates(filter with { Review = (MemorialReview)i })),
             Choice("CandidateDistrict", "地区", (Guid[])[Guid.Empty, ..candidateDistricts.Keys], filter.DistrictId ?? Guid.Empty,
@@ -60,7 +60,7 @@ internal sealed partial class MemorialWorkspace
         return ListArea(toolbar, Table("MemorialCandidatesGrid", visible, row => row.Key, Inspect,
             ("確認", 112, row => CandidateBadge(row)),
             ("俗名", 140, row => row.Name),
-            ("法名", 144, row => row.Dharma),
+            ("戒名・法名", 144, row => row.Dharma),
             ("年忌", 112, row => row.Label),
             ("理論日", 120, row => row.Due),
             ("算定根拠", 176, row => row.Calculation),
@@ -79,7 +79,7 @@ internal sealed partial class MemorialWorkspace
     private static StatusCell CandidateBadge(MemorialRow row)
     {
         var text = row.State switch { MemorialReview.Unresolved => "算定不能", MemorialReview.Check => "要確認", _ => "確認済み" };
-        return new(text, row.State != MemorialReview.Confirmed, "CandidateStatus" + row.Key, $"{text}　{row.Name}の過去帳を開く",
+        return new(text, row.State != MemorialReview.Confirmed, "CandidateStatus" + row.Key, $"{text}　{NamePairText.Format(row.Name, row.Dharma)}の過去帳を開く",
             row.Reasons.Length > 0 ? row.Reasons : "過去帳を開く");
     }
 
@@ -129,7 +129,7 @@ internal sealed partial class MemorialWorkspace
         var title = mailing ? "宛名差し込み" : "確認一覧";
         var scope = mailing ? $"表示中のうち、確認済みで宛先が一つに決まる{count}件" : $"表示中の{count}件";
         var confirmed = await Runtime.Interaction.ConfirmAsync("個人情報を含むCSVを保存",
-            $"{scope}の氏名・住所・電話番号・法名を含む{title}を暗号化せずに保存します。保存先を確認してください。", ct);
+            $"{scope}の氏名・住所・電話番号・戒名・法名を含む{title}を暗号化せずに保存します。保存先を確認してください。", ct);
         EnsureActive(ct);
         if (!confirmed) return;
         var path = await Runtime.Files.ChooseOutputPathAsync($"年忌{title}-{result.TargetYear}", ".csv", ct);

@@ -1,10 +1,22 @@
 using Danka.NET.Application.Export;
+using Danka.NET.Application.Ledger;
 using Danka.NET.Application.Memorial;
 using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Memorial;
 using Danka.NET.Domain.Records;
 
 namespace Danka.NET.UI.WinUI;
+
+public static class NamePairText
+{
+    public static string Format(string name, string? dharmaName) =>
+        string.IsNullOrWhiteSpace(dharmaName) ? name : $"{name}　｜　{dharmaName}";
+
+    public static string Format(PersonDetails person) => Format(person.Input.NameRaw,
+        person.DharmaNames.SingleOrDefault(name => name.Status == CurrentRecordStatus.Current)?.Input.NameRaw);
+
+    public static string Format(DeceasedInput input) => Format(input.SecularNameRaw, input.DharmaNameRaw);
+}
 
 public static class DisplayText
 {
@@ -67,8 +79,8 @@ public static class DisplayText
         UserRole.Viewer => "閲覧者",
         UserStatus.Active => "有効", UserStatus.Disabled => "無効",
         LookupKind.District => "地区", LookupKind.HouseholdCategory => "世帯区分",
-        DharmaNameKind.Unspecified => "未指定", DharmaNameKind.Living => "生前法名", DharmaNameKind.Jugo => "寿号",
-        DharmaNameKind.Gyakushu => "逆修", DharmaNameKind.Posthumous => "没後法名",
+        DharmaNameKind.Unspecified => "未指定", DharmaNameKind.Living => "生前戒名・法名", DharmaNameKind.Jugo => "寿号",
+        DharmaNameKind.Gyakushu => "逆修", DharmaNameKind.Posthumous => "没後戒名・法名",
         RuleSetStatus.Draft => "下書き", RuleSetStatus.Confirmed => "確定済み", RuleSetStatus.Retired => "廃止済み",
         LeapDayPolicy.NeedsReview => "要確認", LeapDayPolicy.February28 => "2月28日", LeapDayPolicy.March01 => "3月1日",
         ApprovalStatus.Approved => "承認済み", ApprovalStatus.Revoked => "承認取消",

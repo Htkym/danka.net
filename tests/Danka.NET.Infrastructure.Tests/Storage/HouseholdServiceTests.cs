@@ -15,7 +15,8 @@ public sealed class HouseholdServiceTests : IDisposable
     {
         await fixture.SignInAsync("editor");
         var command = new RegisterHouseholdBundle(Guid.NewGuid(), Guid.NewGuid(), new("架空家"),
-            new(new("架空　花子", "かくうはなこ"), "本人"), [new(new("架空　太郎"), "子")]);
+            new(new("架空　花子", "かくうはなこ"), "本人") { LivingName = new("釋妙光", "しゃくみょうこう") },
+            [new(new("架空　太郎"), "子") { LivingName = new("釋慈光") }]);
         var result = await Service.RegisterAsync(command);
         Assert.Equal(result, await Service.RegisterAsync(command));
         using var db = fixture.Database.OpenContext();
@@ -29,7 +30,11 @@ public sealed class HouseholdServiceTests : IDisposable
         Assert.Equal(("架空　花子", "かくうはなこ", "本人"), (representative.NameRaw, representative.ReadingRaw, representative.RelationshipRaw));
         Assert.Contains(members, row => row.NameRaw == "架空　太郎" && row.RelationshipRaw == "子");
         Assert.Single(db.Set<OperationReceipt>());
-        Assert.Equal(5, db.Set<AuditEvent>().Count());
+        var people = await new PersonService(fixture.Transactions, fixture.Session, fixture.Clock).ListAsync(householdId: household.Id);
+        Assert.Equal("釋妙光", people.Single(p => p.Id == representative.Id).DharmaNameRaw);
+        Assert.Equal("しゃくみょうこう", people.Single(p => p.Id == representative.Id).DharmaReadingRaw);
+        Assert.Equal("釋慈光", people.Single(p => p.Id != representative.Id).DharmaNameRaw);
+        Assert.Equal(7, db.Set<AuditEvent>().Count());
         Assert.Equal(1, db.Set<DatasetMetadata>().Single().ContentChangeSequence);
     }
 
@@ -58,6 +63,8 @@ public sealed class HouseholdServiceTests : IDisposable
         var command = new RegisterHouseholdBundle(Guid.NewGuid(), Guid.NewGuid(), new("架空家"),
             new(new("架空　甲")), [new(new("　"))]);
         await Assert.ThrowsAsync<UseCaseException>(() => Service.RegisterAsync(command).AsTask());
+        var invalid = command with { Family = [new(new("架空　乙")) { LivingName = new("", "読みのみ") }] };
+        Assert.Equal("VALIDATION_FAILED", (await Assert.ThrowsAsync<UseCaseException>(() => Service.RegisterAsync(invalid).AsTask())).Code);
         using var db = fixture.Database.OpenContext();
         Assert.Empty(db.Set<Household>());
         Assert.Empty(db.Set<Person>());

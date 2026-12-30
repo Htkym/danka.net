@@ -16,6 +16,42 @@ namespace Danka.NET.WinUI.Tests;
 [DoNotParallelize]
 public sealed class ReactorTests
 {
+    public TestContext TestContext { get; set; } = null!;
+
+    [TestMethod]
+    public Task AdjacentNameFieldsKeepSeparateReadingsAndDrafts() => RunAsync(async window =>
+    {
+        string name = "", dharma = "";
+        string? reading = null, phonetic = null;
+        window.Mount(_ =>
+        {
+            var left = DankaUI.NameInputs("Person", "氏名", name, text => name = text, reading, f => reading = f(reading), true);
+            var right = DankaUI.NameInputs("Dharma", "戒名・法名", dharma, text => dharma = text, phonetic, f => phonetic = f(phonetic), true);
+            return DankaUI.Pair(VStack(6, left.Name, left.Reading), VStack(6, right.Name, right.Reading));
+        });
+        var first = await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "PersonName", box => box.IsLoaded && box.ActualWidth > 0);
+        var second = await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "DharmaName", box => box.ActualWidth > 0);
+        var kana = await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "PersonReading");
+        var other = await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "DharmaReading");
+        Assert.IsTrue(first.TransformToVisual(second).TransformPoint(default).X < 0);
+        first.Text = "山田 花子";
+        kana.Text = "やまだ はなこ";
+        other.Text = "しゃくみょうこう";
+        second.Text = "釋";
+        const string input = "架空院釋妙光";
+        var elapsed = new List<double>();
+        for (var i = 1; i <= input.Length; i++)
+        {
+            var part = input[..i];
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            second.Text = part;
+            elapsed.Add(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            Assert.AreEqual(part, dharma);
+        }
+        Assert.AreEqual(("山田 花子", "やまだ はなこ", "しゃくみょうこう"), (name, reading, phonetic));
+        TestContext.WriteLine($"WinUI synchronous text changes (ms): {string.Join(", ", elapsed)}");
+    });
+
     [TestMethod]
     public Task ClearingTextBeforeTheNextRenderClearsTheDraft() => RunAsync(async window =>
     {

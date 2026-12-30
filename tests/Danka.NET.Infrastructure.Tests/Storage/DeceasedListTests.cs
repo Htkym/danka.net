@@ -42,7 +42,7 @@ public sealed class DeceasedListTests
         Assert.Equal(await service.ListAsync(take: 100), rows);
         Assert.Equal([extra, first, second], rows.Select(x => x.Id));
         Assert.Equal(new DeceasedListRow(first, 1, false, raw, null, "架空院𠮷号", "２０２２年", 2022,
-            VerificationStatus.Confirmed, "享年", "七十九", 2) { DharmaReadingRaw = "かくういん" }, rows[1]);
+            VerificationStatus.Confirmed, "享年", "七十九", 2) { PersonId = earlier.Input.PersonId, DharmaReadingRaw = "かくういん" }, rows[1]);
         Assert.Equal("", rows[0].RecordedAgeText);
         Assert.Null(rows[2].RecordedAgeText);
         await service.SaveAsync(earlier with

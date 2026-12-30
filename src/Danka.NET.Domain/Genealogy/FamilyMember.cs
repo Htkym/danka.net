@@ -7,6 +7,7 @@ public sealed record FamilyMember(Guid Id, string NameRaw, string? ReadingRaw, s
     string? DharmaReadingRaw, HistoricalDate? BirthDate, HistoricalDate? DeathDate, string? Age,
     string? RelationshipRaw, DateTimeOffset CreatedAtUtc, bool IsRepresentative, bool IsExternal)
 {
+    public string? RelationLabelRaw { get; init; }
     public override string ToString() => nameof(FamilyMember);
 }
 

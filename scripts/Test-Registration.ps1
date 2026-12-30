@@ -53,7 +53,7 @@ function Test-Registration {
     if ((Get-Field HouseholdName) -cne '架空髙橋家') { throw 'Global telephone search lost the original glyph.' }
     Invoke-Control ClosePane
     Wait-Closed HouseholdName
-    Invoke-Control RosterView1
+    Invoke-Control RosterView2
     Set-Field RosterSearch '高 橋一郎'
     Invoke-DankaUI wait-for PeopleGrid-Count -p Name --value '1 件' -t 12000 | Out-Null
     Invoke-Control (Find-Control '^PeopleGrid-[0-9a-f]{32}$')
@@ -91,6 +91,7 @@ function Test-Registration {
     Invoke-DankaUI scroll-into-view DaySchedulePdf | Out-Null
     Test-UiPage 'day-schedule' @('DaySchedulePdf','DeathDate')
     Test-Report DaySchedulePdf 'schedule'
+    Test-UiPage 'vertical-export' @('ExportVerticalRegister','ExportRegister')
     Test-Report ExportVerticalRegister 'vertical'
     Test-Report ExportRegister 'horizontal'
     Invoke-Control MemorialSections1
@@ -98,6 +99,7 @@ function Test-Registration {
     Set-Field CandidateYear '２０２６'
     Invoke-Control CalculateCandidates
     Wait-Enabled ExportMailMergeCsv
+    Test-UiPage 'mail-merge' @('ExportMemorialPdf','ExportAddressLabels','ExportMailMergeCsv')
     Test-Report ExportMemorialPdf 'memorial'
     Test-Report ExportAddressLabels 'postcard'
     Invoke-Control ExportMailMergeCsv

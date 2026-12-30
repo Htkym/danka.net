@@ -34,7 +34,13 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
         var settings = await Send(Permission.Read, (b, t) => b.SendAsync(new GetDirectorySettings(), t), ct);
         lookups = settings.Lookups;
         await ReadListAsync(filter, ct);
+        var familyTree = Runtime.HasFamilyTreeTarget;
         if (Runtime.TakeTarget(Area.Roster) is not { } target) return;
+        if (familyTree)
+        {
+            await LoadTreeAsync(new(null, target), target, ct);
+            return;
+        }
         var household = await Send(Permission.Read, (b, t) => b.SendAsync(new GetHousehold(target), t), ct);
         if (household is not null) await OpenFamilyAsync(household, ct);
         else
@@ -183,6 +189,14 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
 
     protected override void Escape()
     {
+        if (tree is not null)
+        {
+            if (connecting is not null) { connecting = null; DetailChanged(); }
+            else if (showSuggestions || showPdf) { showSuggestions = showPdf = false; Changed(); }
+            else if (treeSelection.HasValue) ChooseCard(null);
+            else Close(ClearTree);
+            return;
+        }
         if (importing) { Close(CloseImportDetail); return; }
         if (parent is { } id) Navigate(ct => FamilyByIdAsync(id, ct));
         else if (current is not null) Close(() => Select(null));
@@ -191,6 +205,7 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
     protected override void OnUnmount()
     {
         ClearImport();
+        ClearTree();
         Select(null);
         families = [];
         people = [];

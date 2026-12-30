@@ -7,7 +7,7 @@ using WinRT.Interop;
 
 namespace Danka.NET.UI.WinUI;
 
-public sealed class WorkspaceInteraction(Func<XamlRoot?> getRoot, Func<IntPtr> getWindowHandle)
+public sealed partial class WorkspaceInteraction(Func<XamlRoot?> getRoot, Func<IntPtr> getWindowHandle)
 {
     private static readonly SemaphoreSlim DialogGate = new(1, 1);
     private readonly Func<XamlRoot?> _getRoot = getRoot ?? throw new ArgumentNullException(nameof(getRoot));

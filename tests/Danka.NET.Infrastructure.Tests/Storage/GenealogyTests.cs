@@ -22,7 +22,8 @@ public sealed class GenealogyTests : IDisposable
         var parent = new NewRelative(Guid.NewGuid(), home.HouseholdId!.Value, "架空 山田一郎", "いちろう",
             "架空院釋明信", "かくういん", new() { RawText = "明治三年春" }, "父");
         var command = new SaveKinship(Guid.NewGuid(), home.ContentChangeSequence,
-            [Link(parent.Id, head), Link(other, head, KinshipKind.Spouse)], "続柄を確認", parent);
+            [new(Guid.NewGuid(), 0, new(parent.Id, head, KinshipKind.ParentChild, RelationLabelRaw: "実父")),
+                Link(other, head, KinshipKind.Spouse)], "続柄を確認", parent);
         var sequence = await Trees.SaveAsync(command);
         Assert.Equal(sequence, await Trees.SaveAsync(command));
         var loaded = await Trees.GetAsync(new(null, parent.Id));
@@ -30,6 +31,7 @@ public sealed class GenealogyTests : IDisposable
         var member = Assert.Single(loaded.Members, m => m.Id == parent.Id);
         Assert.Equal((parent.Name, parent.DharmaName, parent.DharmaReading, "明治三年春", "父"),
             (member.NameRaw, member.DharmaNameRaw, member.DharmaReadingRaw, member.DeathDate?.RawText, member.RelationshipRaw));
+        Assert.Equal("故人　実父", FamilyCardText.Caption(member));
         Assert.Equal(2, loaded.Links.Count);
         var pair = loaded.Links.Single(l => l.Input.Kind == KinshipKind.Spouse).Input;
         Assert.True(pair.FirstPersonId.CompareTo(pair.SecondPersonId) < 0);
@@ -48,6 +50,24 @@ public sealed class GenealogyTests : IDisposable
         var tree = await Trees.GetAsync(new(home.HouseholdId));
         Assert.Equal("架空釋心", tree.Members.Single(m => m.Id == child.Id).DharmaNameRaw);
         Assert.Equal(4, tree.Links.Count);
+    }
+
+    [Fact]
+    public async Task APersonWithoutAHouseholdDoesNotIncludeOtherFamiliesByDefault()
+    {
+        await fixture.SignInAsync();
+        var person = new SavePerson(Guid.NewGuid(), Guid.NewGuid(), 0, new("架空 独立"));
+        await new PersonService(fixture.Transactions, fixture.Session, fixture.Clock).SaveAsync(person);
+        var family = await CreateFamilyAsync("架空本家");
+        var parent = family.Members.Single(m => m.IsRepresentative);
+        await Trees.SaveAsync(new(Guid.NewGuid(), family.ContentChangeSequence, [Link(parent.Id, person.PersonId)], "原本照合"));
+        var query = new GetFamilyTree(null, person.PersonId);
+        var local = await Trees.GetAsync(query);
+        Assert.Equal(person.PersonId, Assert.Single(local.Members).Id);
+        Assert.Empty(local.Links);
+        var expanded = await Trees.GetAsync(query with { IncludeRelatives = true });
+        Assert.Equal(parent.Id, Assert.Single(expanded.Members, m => m.IsExternal).Id);
+        Assert.Single(expanded.Links);
     }
 
     [Fact]

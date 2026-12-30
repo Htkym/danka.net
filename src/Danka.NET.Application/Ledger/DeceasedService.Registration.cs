@@ -34,7 +34,7 @@ public sealed partial class DeceasedService
         return executor.ExecuteAsync(record.OperationId, "Deceased.Register.v1", Permission.EditLedger, request, RegisterCoreAsync, cancellationToken);
     }
 
-    private async ValueTask<LedgerSaveResult> RegisterCoreAsync(WorkspaceOperation operation, RegisterDeath request, CancellationToken token)
+    internal async ValueTask<LedgerSaveResult> RegisterCoreAsync(WorkspaceOperation operation, RegisterDeath request, CancellationToken token)
     {
         var repository = operation.Transaction.People;
         var record = request.Record;

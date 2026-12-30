@@ -46,7 +46,7 @@ public sealed class PersonService
             if (row is null || row.Revision != input.ExpectedRevision || input.ExpectedRevision < 1) throw LedgerValidation.Conflict();
             if (row.IsDeleted == input.Deleted) throw new UseCaseException("STATE_UNCHANGED", "すでに指定した状態です。");
             if (input.Deleted && await repository.HasPersonDependenciesAsync(row.Id, token).ConfigureAwait(false))
-                throw new UseCaseException("HAS_DEPENDENCIES", "有効な世帯・過去帳・関係者・墓所との関連があるため、この人物を削除できません。");
+                throw new UseCaseException("HAS_DEPENDENCIES", "有効な世帯・家系図・過去帳・関係者・墓所との関連があるため、この人物を削除できません。");
             operation.Audit(nameof(Person), row.Id, input.Deleted ? "Delete" : "Restore", input.Reason, new { before = row.IsDeleted, after = input.Deleted });
             row.IsDeleted = input.Deleted; row.DeletedAtUtc = input.Deleted ? operation.Time : null;
             row.DeletedByUserId = input.Deleted ? operation.ActorId : null; row.DeleteReason = input.Deleted ? input.Reason : null;
@@ -84,7 +84,7 @@ public sealed class PersonService
         }, cancellationToken);
     }
 
-    private async ValueTask<LedgerSaveResult> SaveCoreAsync(WorkspaceOperation operation, SavePerson request, CancellationToken token)
+    internal async ValueTask<LedgerSaveResult> SaveCoreAsync(WorkspaceOperation operation, SavePerson request, CancellationToken token)
     {
         if (request.PersonId == Guid.Empty || request.ExpectedRevision < 0) throw LedgerRelations.Invalid();
         var repository = operation.Transaction.People;

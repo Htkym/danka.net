@@ -5,6 +5,13 @@ namespace Danka.NET.Infrastructure.Storage;
 
 internal static class SystemSchema
 {
+    internal static IEnumerable<KeyValuePair<string, string>> TemplateProfiles(int version) => version switch
+    {
+        < 3 => GuideTemplateSettings.Profiles.Where(p => p.Key == "visitor-guide"),
+        3 => GuideTemplateSettings.Profiles.Where(p => p.Key != "family-tree"),
+        _ => GuideTemplateSettings.Profiles
+    };
+
     internal static void Configure(ModelBuilder model, int version)
     {
         var metadata = model.Entity<DatasetMetadata>();
@@ -33,7 +40,7 @@ internal static class SystemSchema
         else
         {
             template.HasIndex(value => value.TemplateId).IsUnique();
-            var profiles = string.Join(" OR ", GuideTemplateSettings.Profiles.Select(p => $"(TemplateId = '{p.Key}' AND PageProfile = '{p.Value}')"));
+            var profiles = string.Join(" OR ", TemplateProfiles(version).Select(p => $"(TemplateId = '{p.Key}' AND PageProfile = '{p.Value}')"));
             DatasetSchema.Check(template, "Profile", $"Singleton = 1 AND TemplateVersion = 1 AND FixedLabelProfile = 'ja-v1' AND ({profiles})");
         }
         var resources = model.Entity<GuideTemplateResource>();

@@ -20,6 +20,7 @@ internal sealed record Temple(int Households, int Audits, int Backups, Guid Imag
     public static readonly Guid Rule = Id(2);
     private static readonly Guid Root = Id(3);
     private static Guid Id(int group, int row = 0) => new(row, (short)group, 0, new byte[8]);
+    public static Guid Home(int row) => Id(7, row);
     public static Guid Space(int row) => Id(4, row);
     public static Guid Record(int row) => Id(5, row);
     private static readonly DateTimeOffset Epoch = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -96,7 +97,7 @@ internal sealed record Temple(int Households, int Audits, int Backups, Guid Imag
             });
         for (var n = 0; n < households; n++)
         {
-            var home = Id(7, n);
+            var home = Home(n);
             var holder = Id(8, n);
             var name = n % 10 == 1 ? $"架空山田{n:D4}" : $"架空佐藤{n:D4}";
             db.Add(new Person { Id = holder, NameRaw = name + " 太郎", SearchKey = SearchText.Normalize(name + " 太郎") });
@@ -134,6 +135,11 @@ internal sealed record Temple(int Households, int Audits, int Backups, Guid Imag
                     }
                 });
                 db.Add(new DeceasedHouseholdLink { Id = Id(13, i), DeceasedRecordId = Record(i), HouseholdId = home });
+                db.Add(new KinshipLink
+                {
+                    Id = Id(18, i), Kind = KinshipKind.ParentChild, FirstPersonId = person,
+                    SecondPersonId = i % 5 < 2 ? holder : Id(11, n * 5 + (i % 5 - 2) / 2)
+                });
                 db.Add(new DeceasedPersonLink { Id = Id(14, i), DeceasedRecordId = Record(i), RelatedPersonId = holder });
                 if (occupied)
                     db.Add(new IntermentRecord { Id = Id(15, i), BurialSpaceId = Space(n), DeceasedRecordId = Record(i) });

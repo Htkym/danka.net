@@ -2,7 +2,7 @@ namespace Danka.NET.Domain.Records;
 
 public sealed class DatasetMetadata
 {
-    public const int CurrentSchemaVersion = 3;
+    public const int CurrentSchemaVersion = 4;
     public int Singleton { get; set; } = 1;
     public Guid DatasetId { get; set; }
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;

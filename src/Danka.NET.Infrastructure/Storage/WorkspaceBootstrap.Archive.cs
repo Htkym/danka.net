@@ -81,7 +81,8 @@ public sealed partial class WorkspaceBootstrap
             if (transaction is not null) await transaction.CommitAsync(token).ConfigureAwait(false);
             if (portable)
             {
-                await using var db = new DankaDbContext(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection!).Options, clock);
+                var options = new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection!).Options;
+                await using var db = DankaDbContext.ForVersion(options, manifest.DatabaseSchemaVersion, clock);
                 var descriptors = await db.Set<AssetDescriptor>().AsNoTracking().ToArrayAsync(token).ConfigureAwait(false);
                 if (descriptors.Length != assets.Count) throw new InvalidDataException("Missing asset metadata.");
                 using var update = connection!.BeginTransaction();

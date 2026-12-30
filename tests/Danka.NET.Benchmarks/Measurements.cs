@@ -1,12 +1,14 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using Danka.NET.Application.Assets;
+using Danka.NET.Application.Genealogy;
 using Danka.NET.Application.Ledger;
 using Danka.NET.Application.Maps;
 using Danka.NET.Application.Memorial;
 using Danka.NET.Application.Security;
 using Danka.NET.Application.Settings;
 using Danka.NET.Application.Storage;
+using Danka.NET.Domain.Genealogy;
 using Danka.NET.Domain.Maps;
 using Danka.NET.Domain.Records;
 using Danka.NET.Infrastructure.Pdf;
@@ -22,6 +24,32 @@ internal sealed class Measurements(Temple temple, string directory, string works
 {
     private readonly List<Measurement> results = [];
     private readonly PasswordCredentials passwords = new();
+
+    public async Task<IReadOnlyList<Measurement>> FamilyTreesAsync()
+    {
+        await using var manager = new LocalWorkspaceManager(new WorkspaceBootstrap(passwords), passwords);
+        using var session = new AuthenticationSession(manager);
+        await OpenAsync(manager, session, "cold.");
+        var homes = await new HouseholdService(manager, session).ListAsync();
+        Require(homes.Count == temple.Households, "Roster before family tree");
+        var service = new GenealogyService(manager, session);
+        using var queries = new Queries();
+        foreach (var index in new[] { 0, 1, 127, 499, 750, 999 })
+        {
+            await Measure(index == 0 ? "warmup.family-tree" : "family-tree", async () =>
+            {
+                var tree = await service.GetAsync(new(Temple.Home(index)));
+                return FamilyTreeLayout.Calculate(tree.Members, tree.Connections);
+            }, layout =>
+            {
+                Require(layout.Cards.Count == 6 && layout.Cards.Values.Count(c => c.Member.DharmaNameRaw != null) == 5 &&
+                    layout.Cards.Values.All(c => c.Generation >= 0) && layout.Segments.Count > 0, "Family tree");
+                return (layout.Cards.Count, 0);
+            }, queries);
+        }
+        Require(results.Where(r => r.Name == "family-tree").All(r => r.Ms <= 100), "Family tree exceeded 100 ms");
+        return results;
+    }
 
     public async Task<IReadOnlyList<Measurement>> FirstVisitAsync()
     {

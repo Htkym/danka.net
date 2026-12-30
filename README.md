@@ -63,7 +63,7 @@ dotnet build src/Danka.NET.UI.WinUI/Danka.NET.UI.WinUI.csproj -p:Platform=x64
 winapp run src/Danka.NET.UI.WinUI/Danka.NET.UI.WinUI.csproj --arch x64 --detach
 ```
 
-The solution covers Domain, Application, Infrastructure and headless UI logic. Build the WinUI and packaged test projects separately on Windows. The native tests exercise Reactor controls, a virtualized grid, Win2D and image decoding. To build and check the Japanese guide with LithoSharp 6.2.0, run `./site/Build.ps1`.
+The solution covers Domain, Application, Infrastructure and headless UI logic. Build the WinUI and packaged test projects separately on Windows. The native tests exercise Reactor controls, a virtualized grid, Win2D and image decoding. To build and check the Japanese guide with LithoSharp 6.3.0, run `./site/Build.ps1`.
 
 ## Build a tagged installer
 

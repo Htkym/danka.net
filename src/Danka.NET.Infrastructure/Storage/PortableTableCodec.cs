@@ -31,8 +31,14 @@ internal static class PortableTableCodec
         "DatasetMetadata", "BasicLookup", "AppUser", "ProtectionSettings", "GuideTemplateSettings", "GuideTemplateResource", "AuditEvent", "OperationReceipt", "MaintenanceRun"
     ];
 
-    internal static IReadOnlyList<string> Tables { get; } = [.. LegacyTables, "MapFacility", "CsvImportBatch", "DayScheduleRule"];
-    internal static IReadOnlyList<string> TablesFor(int version) => version < 3 ? LegacyTables : Tables;
+    private static readonly string[] Version3Tables = [.. LegacyTables, "MapFacility", "CsvImportBatch", "DayScheduleRule"];
+    internal static IReadOnlyList<string> Tables { get; } = [.. Version3Tables, "KinshipLink"];
+    internal static IReadOnlyList<string> TablesFor(int version) => version switch
+    {
+        < 3 => LegacyTables,
+        3 => Version3Tables,
+        _ => Tables
+    };
 
     private static readonly IReadOnlyDictionary<string, HashSet<string>> LegacyColumns = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)
     {
@@ -68,11 +74,12 @@ internal static class PortableTableCodec
         ["MaintenanceRun"] = Entity("Kind", "TriggerKind", "SnapshotSequence", "StartedAtUtc", "FinishedAtUtc", "Status", "OutputReference", "ErrorCode")
     };
 
-    private static readonly IReadOnlyDictionary<string, HashSet<string>> KnownColumns = Version3Columns();
+    private static readonly IReadOnlyDictionary<string, HashSet<string>> KnownColumns = CreateKnownColumns();
 
-    private static Dictionary<string, HashSet<string>> Version3Columns()
+    private static Dictionary<string, HashSet<string>> CreateKnownColumns()
     {
         var columns = LegacyColumns.ToDictionary(item => item.Key, item => new HashSet<string>(item.Value, StringComparer.Ordinal));
+        columns["KinshipLink"] = Soft("FirstPersonId", "SecondPersonId", "Kind", "LineageKind", "RelationLabelRaw", "SortOrder", "NoteRaw");
         columns["Person"].Add("PhoneKey");
         columns["Household"].UnionWith(["PhoneKey", "HouseholdCode", "HouseholdCodeKey"]);
         columns["DayScheduleRule"] = Entity("Version", "IncludeDeathDay", "ObonMonth", "ObonDay", "ObonAfterFortyNine",

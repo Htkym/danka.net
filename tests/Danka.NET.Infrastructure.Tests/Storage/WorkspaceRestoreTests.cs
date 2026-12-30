@@ -30,7 +30,7 @@ public sealed partial class WorkspaceRestoreTests
         var sourceInventory = await fixture.InventoryAsync();
         var sourceKeys = await fixture.RowKeysAsync();
         var sourceRevisions = await fixture.EntityRevisionsAsync();
-        Assert.Equal(33, sourceInventory.Length);
+        Assert.Equal(34, sourceInventory.Length);
         Assert.All(sourceInventory, table => Assert.True(table.Rows > 0, table.Table));
         var archive = await fixture.CreateArchiveAsync(portable);
         var target = Path.Combine(fixture.Root, portable ? "portable-target" : "backup-target");
@@ -76,6 +76,36 @@ public sealed partial class WorkspaceRestoreTests
         }
         finally { CryptographicOperations.ZeroMemory(state.AssetBytes); }
         await AssertFullScenarioAsync(restored, fixture, sourceInventory, sourceKeys, sourceRevisions, portable);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RestoreRejectsAKinshipWithADeletedPersonOrCycleBeforePublishing(bool deleted)
+    {
+        await using var fixture = await RestoreFixture.CreateAsync();
+        await fixture.Manager.UseWorkspaceAsync(async (workspace, token) =>
+        {
+            await using var db = workspace.Database.OpenContext();
+            if (deleted)
+            {
+                var person = await db.Set<Person>().SingleAsync(p => p.Id == fixture.RelatedPersonId, token);
+                person.IsDeleted = true;
+                person.DeletedByUserId = await db.Set<AppUser>().Select(user => user.Id).SingleAsync(token);
+                person.DeletedAtUtc = DateTimeOffset.UtcNow;
+                person.DeleteReason = "不整合の確認";
+            }
+            else db.Add(new KinshipLink { Id = Guid.NewGuid(), FirstPersonId = fixture.RelatedPersonId, SecondPersonId = fixture.PersonId });
+            return await db.SaveChangesAsync(token);
+        }, default);
+        var archive = await fixture.CreateArchiveAsync(portable: true);
+        var target = Directory.CreateDirectory(Path.Combine(fixture.Root, "invalid-kinship")).FullName;
+        var setup = new WorkspaceRestoreSetup(archive, fixture.RecoveryCode, "admin", ReplacementPassword, "復旧試験");
+        var bootstrap = new WorkspaceBootstrap(new PasswordCredentials());
+        var error = await Assert.ThrowsAsync<UseCaseException>(() =>
+            bootstrap.RestoreAsync(target, setup, confirmRecoveryCode: ConfirmRecoveryCode).AsTask());
+        Assert.Equal("WORKSPACE_RESTORE_FAILED", error.Code);
+        Assert.False(File.Exists(Path.Combine(target, "workspace.json")));
     }
 
     [Theory, Trait("Acceptance", "T-SAFE-10")]
@@ -191,6 +221,10 @@ public sealed partial class WorkspaceRestoreTests
                 if (source.Key is not (nameof(AppUser) or nameof(ProtectionSettings) or nameof(MaintenanceRun)))
                     Assert.Equal(source.Value, entityRevisions[source.Key]);
 
+            var kinship = await db.Set<KinshipLink>().SingleAsync(token);
+            Assert.Equal((fixture.PersonId, fixture.RelatedPersonId, KinshipKind.ParentChild, LineageKind.Adopted),
+                (kinship.FirstPersonId, kinship.SecondPersonId, kinship.Kind, kinship.LineageKind));
+            Assert.Equal(("養女", 3, "寺務用の続柄備考"), (kinship.RelationLabelRaw, kinship.SortOrder, kinship.NoteRaw));
             var schedule = await db.Set<DayScheduleRule>().SingleAsync(token);
             Assert.Equal((true, 8, 13, true), (schedule.IncludeDeathDay, schedule.ObonMonth, schedule.ObonDay, schedule.ObonAfterFortyNine));
             var batch = await db.Set<CsvImportBatch>().SingleAsync(token);
@@ -516,6 +550,8 @@ public sealed partial class WorkspaceRestoreTests
                     district, category, import, household, person, related, deceased, site, root, area, space, original, internalMap, visitorMap, templateAsset,
                     new PersonSearchAlias { Id = AliasId, PersonId = PersonId, Kind = AliasKind.SearchAlias, TextRaw = "旧字", SearchKey = "旧字" },
                     new PersonHouseholdLink { Id = LinkId, PersonId = PersonId, HouseholdId = HouseholdId, RelationshipRaw = "世帯員" },
+                    new KinshipLink { Id = Guid.NewGuid(), Kind = KinshipKind.ParentChild, LineageKind = LineageKind.Adopted,
+                        FirstPersonId = PersonId, SecondPersonId = RelatedPersonId, RelationLabelRaw = "養女", SortOrder = 3, NoteRaw = "寺務用の続柄備考" },
                     new DeceasedHouseholdLink { Id = DeceasedHouseholdLinkId, DeceasedRecordId = DeceasedId, HouseholdId = HouseholdId, RelationshipRaw = "本家" },
                     new DeceasedPersonLink { Id = DeceasedPersonLinkId, DeceasedRecordId = DeceasedId, RelatedPersonId = RelatedPersonId, RoleLabelRaw = "関係者" },
                     new DharmaNameRecord { Id = PriorNameId, PersonId = PersonId, NameRaw = "元の寿号", SearchKey = "元の寿号",

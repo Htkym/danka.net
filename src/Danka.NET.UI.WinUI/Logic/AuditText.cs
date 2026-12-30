@@ -12,6 +12,7 @@ internal static class AuditText
     public static string Entity(string name) => name switch
     {
         "AppUser" => "利用者", "DatasetMetadata" => "台帳", "BasicLookup" => "地区・区分",
+        "KinshipLink" => "家系図の続柄",
         "Household" => "世帯", "Person" => "人物", "PersonHouseholdLink" => "所属世帯",
         "PersonSearchAlias" => "旧姓・別名", "DeceasedRecord" => "過去帳", "DharmaNameRecord" => "法名",
         "DeceasedHouseholdLink" => "故人の関連世帯", "DeceasedPersonLink" => "故人の関係者",
@@ -73,13 +74,14 @@ internal static class AuditText
             "UsageStatus" => Show<UsageStatus>(), "RestrictionStatus" => Show<RestrictionStatus>(),
             "LeapDayPolicy" => Show<LeapDayPolicy>(), "TriggerKind" => Show<MaintenanceTrigger>(),
             "MetadataPolicy" => Show<MetadataPolicy>(), "kind" => Show<MemorialCsvKind>(), "status" => Show<MemorialReview>(),
+            "LineageKind" => Show<LineageKind>(),
             "Kind" => entity switch
             {
                 "DharmaNameRecord" => Show<DharmaNameKind>(), "BurialSite" => Show<BurialSiteKind>(),
                 "BurialSpace" => Show<BurialSpaceKind>(), "LocationNode" => Show<LocationKind>(),
                 "BasicLookup" => Show<LookupKind>(), "PersonSearchAlias" => Show<AliasKind>(),
                 "AssetDescriptor" => Show<AssetKind>(), "MaintenanceRun" => Show<MaintenanceKind>(),
-                "CsvImportBatch" => Show<CsvImportKind>(), _ => text
+                "KinshipLink" => Show<KinshipKind>(), "CsvImportBatch" => Show<CsvImportKind>(), _ => text
             },
             "Status" => entity switch
             {
@@ -92,7 +94,7 @@ internal static class AuditText
             {
                 "visitor-guide" => "来訪者用案内図", "internal-map" => "内部用区画図", "memorial-list" => "年忌一覧",
                 "death-register" => "過去帳（横書き）", "death-register-vertical" => "過去帳（縦書き）",
-                "address-label" => "宛名はがき", "day-schedule" => "忌日表", _ => text
+                "address-label" => "宛名はがき", "day-schedule" => "忌日表", "family-tree" => "家系図", _ => text
             },
             _ => text
         };
@@ -105,6 +107,8 @@ internal static class AuditText
         "SecularNameRaw" => "俗名", "SecularReadingRaw" => "俗名の読み", "DharmaNameRaw" => "法名",
         "DharmaReadingRaw" => "法名の読み", "HouseholdCode" => "世帯番号", "AddressRaw" => "住所",
         "PhoneRaw" => "電話番号", "PostalCodeRaw" => "郵便番号", "DistrictId" => "地区", "CategoryId" => "区分",
+        "FirstPersonId" => "親・配偶者", "SecondPersonId" => "子・配偶者",
+        "LineageKind" => "縁組・婚姻区分", "RelationLabelRaw" => "続柄の表記",
         "RepresentativePersonId" => "代表者", "PersonId" => "人物", "HouseholdId" => "世帯", "RelationshipRaw" => "続柄",
         "BirthDate" => "生年月日", "DeathDate" => "没年月日", "RawText" => "原記載", "GregorianYear" => "西暦年",
         "Month" => "月", "Day" => "日", "Precision" => "精度", "VerificationStatus" => "確認状態", "SourceCalendar" => "暦",

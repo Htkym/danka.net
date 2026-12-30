@@ -74,6 +74,28 @@ public sealed class PeopleServiceTests : IDisposable
         Assert.Contains(db.Set<AuditEvent>(), row => row.Action == "RemoveRelation" && row.Reason == remove.Reason);
     }
 
+    [Fact]
+    public async Task APersonCannotBeDeletedUntilEveryKinshipIsRemoved()
+    {
+        await fixture.SignInAsync();
+        var parent = new Person { Id = Guid.NewGuid(), NameRaw = "架空親" };
+        var child = new Person { Id = Guid.NewGuid(), NameRaw = "架空子" };
+        var link = new KinshipLink { Id = Guid.NewGuid(), FirstPersonId = parent.Id, SecondPersonId = child.Id };
+        using var db = fixture.Database.OpenContext();
+        db.AddRange(parent, child, link);
+        await db.SaveChangesAsync();
+        foreach (var id in new[] { parent.Id, child.Id })
+            Assert.Equal("HAS_DEPENDENCIES", (await Assert.ThrowsAsync<UseCaseException>(() =>
+                People.SetDeletedAsync(new(Guid.NewGuid(), id, 1, true, "誤登録")).AsTask())).Code);
+        link.IsDeleted = true;
+        link.DeletedAtUtc = fixture.Clock.GetUtcNow();
+        link.DeletedByUserId = fixture.AdministratorId;
+        link.DeleteReason = "続柄の解除";
+        await db.SaveChangesAsync();
+        await People.SetDeletedAsync(new(Guid.NewGuid(), child.Id, 1, true, "誤登録"));
+        Assert.Null(await People.GetAsync(child.Id));
+    }
+
     [Fact, Trait("Acceptance", "T-LED-03")]
     public async Task ReadingVariantsAreDistinctAliasesAndReadingWithoutDharmaNameIsRejected()
     {

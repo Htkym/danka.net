@@ -35,6 +35,32 @@ public sealed class DatasetSchemaTests : IDisposable
     }
 
     [Fact]
+    public void KinshipChecksRestrictEndpointsLineageAndActiveDuplicates()
+    {
+        using var db = new DankaDbContext(options);
+        var first = new Person { Id = Guid.NewGuid(), NameRaw = "架空の甲" };
+        var second = new Person { Id = Guid.NewGuid(), NameRaw = "架空の乙" };
+        if (first.Id.CompareTo(second.Id) > 0) (first, second) = (second, first);
+        db.AddRange(first, second);
+        db.SaveChanges();
+        Reject(first.Id, first.Id, KinshipKind.ParentChild, LineageKind.Standard);
+        Reject(first.Id, second.Id, KinshipKind.ParentChild, LineageKind.FormerSpouse);
+        Reject(first.Id, second.Id, KinshipKind.Spouse, LineageKind.Adopted);
+        Reject(second.Id, first.Id, KinshipKind.Spouse, LineageKind.Standard);
+        db.Add(new KinshipLink { Id = Guid.NewGuid(), FirstPersonId = first.Id, SecondPersonId = second.Id, Kind = KinshipKind.Spouse });
+        db.SaveChanges();
+        Reject(first.Id, second.Id, KinshipKind.Spouse, LineageKind.FormerSpouse, 2067);
+
+        void Reject(Guid from, Guid to, KinshipKind kind, LineageKind lineage, int expected = 275)
+        {
+            using var attempt = new DankaDbContext(options);
+            attempt.Add(new KinshipLink { Id = Guid.NewGuid(), FirstPersonId = from, SecondPersonId = to, Kind = kind, LineageKind = lineage });
+            var error = Assert.Throws<DbUpdateException>(() => attempt.SaveChanges());
+            Assert.Equal(expected, Assert.IsType<SqliteException>(error.InnerException).SqliteExtendedErrorCode);
+        }
+    }
+
+    [Fact]
     public void DharmaRevisionCannotReferenceAnotherPerson()
     {
         using var db = new DankaDbContext(options);

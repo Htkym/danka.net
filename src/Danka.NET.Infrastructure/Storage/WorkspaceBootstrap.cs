@@ -175,7 +175,7 @@ public sealed partial class WorkspaceBootstrap(PasswordCredentials passwords, Ti
             if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) throw InvalidWorkspace();
         if (!await db.Set<AppUser>().AnyAsync(user => user.Role == UserRole.Administrator && user.Status == UserStatus.Active, cancellationToken).ConfigureAwait(false) ||
             await db.Set<ProtectionSettings>().CountAsync(value => value.RecoveryKeyId == expectedKeyId, cancellationToken).ConfigureAwait(false) != 1 ||
-            await db.Set<GuideTemplateSettings>().CountAsync(cancellationToken).ConfigureAwait(false) != (database.SchemaVersion < 3 ? 1 : GuideTemplateSettings.Profiles.Count))
+            await db.Set<GuideTemplateSettings>().CountAsync(cancellationToken).ConfigureAwait(false) != SystemSchema.TemplateProfiles(database.SchemaVersion).Count())
             throw InvalidWorkspace();
     }
 

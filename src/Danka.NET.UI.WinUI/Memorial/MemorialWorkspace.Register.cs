@@ -113,6 +113,8 @@ internal sealed partial class MemorialWorkspace
                 Btn("TranscribeDeceased", "古い過去帳から人物も登録", () => Transcribe(draft, "")));
 
         return VStack(12,
+            draft.Revision > 0 && !details.IsDeleted ? Btn("DeceasedFamilyTree", "家系図を開く",
+                () => Close(() => Runtime.OpenFamilyTree(input.PersonId))) : null,
             draft.Revision == 0 && draft.Subject is null ? Badge("俗名と読みを名簿にも登録します") :
                 Label($"名簿　{people.GetValueOrDefault(input.PersonId)}", 16, true),
             draft.Revision == 0 && editable ? Btn("ReselectDeceased", "本人を選び直す", () => Close(StartDeceased)).SubtleButton() : null,

@@ -161,6 +161,11 @@ internal static partial class DankaUI
                     .. matches.Deceased.Select(Deceased),
                     .. matches.Spaces.Select(b => new LookupHit(b.Id, "墓所　" + b.Input.CodeRaw, b.CurrentHolders, Area.Burial))
                 ];
+            case LookupKindTarget.Relative:
+                var deaths = await bus.SendAsync(new GetDeceasedList(text, Take: 12), token);
+                var relatives = await bus.SendAsync(new GetPersonList(text, Take: 12), token);
+                return deaths.Select(row => Deceased(row) with { Id = row.PersonId })
+                    .Concat(relatives.Select(Person)).DistinctBy(hit => hit.Id).ToArray();
             case LookupKindTarget.Person:
                 var people = await bus.SendAsync(new GetPersonList(text, Take: 12), token);
                 return people.Select(Person).ToArray();
@@ -177,7 +182,7 @@ internal static partial class DankaUI
     }
 }
 
-internal enum LookupKindTarget { Person, Household, Deceased, Space, All }
+internal enum LookupKindTarget { Person, Household, Deceased, Space, Relative, All }
 internal sealed record LookupHit(Guid Id, string Name, string Detail, Area Target = Area.Roster,
     string? Kind = null, string? DharmaName = null, string? Reading = null, string? DharmaReading = null)
 {

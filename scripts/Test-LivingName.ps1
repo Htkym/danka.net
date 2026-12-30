@@ -12,7 +12,7 @@ function Test-LivingName {
     }
 
     Invoke-Control NavRoster
-    Invoke-Control RosterView1
+    Invoke-Control RosterView2
     Invoke-Control NewPerson
     Wait-Enabled PersonName
     Set-Field PersonName '架空授与春子'

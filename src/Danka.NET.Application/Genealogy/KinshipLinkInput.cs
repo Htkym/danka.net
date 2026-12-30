@@ -10,6 +10,9 @@ namespace Danka.NET.Application.Genealogy;
 public sealed record KinshipLinkInput(Guid FirstPersonId, Guid SecondPersonId, KinshipKind Kind,
     LineageKind LineageKind = LineageKind.Standard, string? RelationLabelRaw = null, int SortOrder = 0, string? NoteRaw = null)
 {
+    public Guid? LabelTarget(Guid? head) => FirstPersonId == head ? SecondPersonId : SecondPersonId == head ? FirstPersonId
+        : Kind == KinshipKind.ParentChild ? SecondPersonId : null;
+
     public override string ToString() => nameof(KinshipLinkInput);
 }
 

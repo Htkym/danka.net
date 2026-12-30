@@ -1,6 +1,7 @@
 using Danka.NET.Application;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Export;
+using Danka.NET.Application.Genealogy;
 using Danka.NET.Application.Ledger;
 using Danka.NET.Application.Memorial;
 using Danka.NET.Application.Storage;
@@ -21,6 +22,69 @@ public sealed class ReportPdfServiceTests : IDisposable
 {
     private readonly WorkspaceFixture workspace = new();
     private readonly string directory = Directory.CreateDirectory(Path.Combine(GuidePdfRendererTests.CreateArtifactDirectory(), Guid.NewGuid().ToString("N"))).FullName;
+
+    [Fact]
+    public async Task OnlyTheOfficeFamilyTreeReceivesTheHouseholdNumberAndNotes()
+    {
+        await workspace.SignInAsync("editor");
+        var homes = new HouseholdService(workspace.Transactions, workspace.Session, workspace.Clock);
+        var home = await homes.RegisterAsync(new(Guid.NewGuid(), Guid.NewGuid(),
+            new("架空山田家", NoteRaw: "世帯のみの覚書", HouseholdCode: "ABC-123"),
+            new(new("架空花子", NoteRaw: "個人の備考"), "本人"), []));
+        var trees = new GenealogyService(workspace.Transactions, workspace.Session, workspace.Clock);
+        var query = new GetFamilyTree(home.HouseholdId);
+        var tree = await trees.GetAsync(query);
+        var parent = new NewRelative(Guid.NewGuid(), home.HouseholdId, "架空一郎", "いちろう",
+            "架空院釋明信", "かくういん", new() { RawText = "明治三年春", BasisNoteRaw = "寺務用の日付根拠" }, "父");
+        var sequence = await trees.SaveAsync(new(Guid.NewGuid(), tree.ContentChangeSequence,
+            [new(Guid.NewGuid(), 0, new(parent.Id, Assert.Single(tree.Members).Id, KinshipKind.ParentChild, NoteRaw: "続柄の備考"))],
+            "続柄を確認", parent));
+
+        var renderer = new FamilyRenderer();
+        var reports = new ReportPdfService(workspace.Transactions, workspace.Session, renderer, new OutputFileStore(), workspace.Clock);
+        var selection = new ReportSelection.FamilyTree(query, sequence, false);
+        var request = new ExportReportPdf(selection, Path.Combine(directory, "family.pdf"), true);
+        var stale = request with { Selection = selection with { ContentSequence = tree.ContentChangeSequence } };
+        Assert.Equal("REPORT_SOURCE_CHANGED", (await Assert.ThrowsAsync<UseCaseException>(() => reports.ExportAsync(stale).AsTask())).Code);
+        Assert.False(File.Exists(stale.Destination));
+
+        var result = await reports.ExportAsync(request);
+        Assert.Equal(("family-tree", 2), (result.TemplateId, result.RowCount));
+        Assert.Null(renderer.Last!.Office);
+        using var handout = PdfDocument.Open(request.Destination);
+        var page = Assert.Single(handout.GetPages());
+        Assert.InRange(page.Width, 841, 842);
+        Assert.InRange(page.Height, 595, 596);
+        Assert.Equal("家系図", handout.Information.Title);
+        foreach (var field in new[] { "架空山田家", "架空寺院", "2026年1月1日", "1 頁", "架空花子", "代表者", "故人",
+            "架空一郎", "いちろう", "架空院釋明信", "かくういん", "明治三年春", "檀家お渡し用" })
+            Assert.Contains(field, page.Text);
+        foreach (var field in new[] { "ABC-123", "世帯番号", "世帯のみの覚書", "続柄の備考", "個人の備考", "寺務用の日付根拠" })
+            Assert.DoesNotContain(field, page.Text);
+        Assert.True(page.Letters.Single(l => l.Value == "郎").BoundingBox.Right < page.Letters.Single(l => l.Value == "釋").BoundingBox.Left);
+
+        var office = request with { Selection = selection with { Office = true }, Destination = Path.Combine(directory, "office.pdf") };
+        await reports.ExportAsync(office);
+        using var copy = PdfDocument.Open(office.Destination);
+        var text = string.Concat(copy.GetPages().Select(p => p.Text));
+        foreach (var field in new[] { "寺務控え", "世帯番号", "ABC-123", "世帯のみの覚書", "続柄の備考" })
+            Assert.Contains(field, text);
+        Assert.DoesNotContain("個人の備考", text);
+        Assert.DoesNotContain("寺務用の日付根拠", text);
+
+        await workspace.SignInAsync("viewer");
+        Assert.Equal("ACCESS_DENIED", (await Assert.ThrowsAsync<UseCaseException>(() => reports.ExportAsync(office).AsTask())).Code);
+    }
+
+    private sealed class FamilyRenderer : IReportPdfRenderer
+    {
+        public FamilyTreePdf? Last { get; private set; }
+        public byte[] Render(ReportPdf report, CancellationToken cancellationToken = default)
+        {
+            Last = Assert.IsType<FamilyTreePdf>(report);
+            return new ReportPdfRenderer().Render(report, cancellationToken);
+        }
+    }
 
     [Fact, Trait("Acceptance", "T-MEM-10")]
     public async Task ConfirmedDayRulesBindOnePageToBothTheDeathAndTheActiveTempleVersion()

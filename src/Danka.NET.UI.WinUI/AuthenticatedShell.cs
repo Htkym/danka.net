@@ -39,7 +39,7 @@ internal sealed partial class AuthenticatedShell : Component<SessionLease>
         });
         var admin = Props.User.Role == UserRole.Administrator;
         var navigation = Grid([GridSize.Star()], [GridSize.Star(), GridSize.Auto],
-            VStack(4, Destination(Area.Roster, "名簿", "名簿", "\uE716"),
+            VStack(4, Destination(Area.Roster, "名簿・家系図", "名簿", "\uE716"),
                 Destination(Area.Memorial, "過去帳・年忌", "過去帳", "\uE8A5"),
                 Destination(Area.Burial, "墓所・区画図", "墓所", "\uE707")),
             admin ? VStack(4, Destination(Area.Protection, "保全・持出し", "保全", "\uE72E"),

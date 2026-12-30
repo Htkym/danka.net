@@ -111,7 +111,7 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
                       select new DeceasedListRow(d.Id, d.Revision, d.IsDeleted, d.SecularNameRaw, d.SecularReadingRaw, name.NameRaw,
                           d.DeathDate.RawText, d.DeathDate.GregorianYear, d.DeathDate.VerificationStatus,
                           d.RecordedAgeLabel, d.RecordedAgeText, links.Count(l => l.DeceasedRecordId == d.Id))
-                      { DharmaReadingRaw = name.ReadingRaw })
+                      { PersonId = d.PersonId, DharmaReadingRaw = name.ReadingRaw })
             .ToArrayAsync(token).ConfigureAwait(false);
     }
 
@@ -121,7 +121,7 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
             SELECT d.Id, d.Revision, d.SecularNameRaw, d.SecularReadingRaw, n.NameRaw,
                    d.DeathDate_RawText, d.DeathDate_GregorianYear, d.DeathDate_VerificationStatus,
                    d.RecordedAgeLabel, d.RecordedAgeText,
-                   (SELECT COUNT(*) FROM DeceasedHouseholdLink l WHERE l.IsDeleted = 0 AND l.DeceasedRecordId = d.Id), n.ReadingRaw
+                   (SELECT COUNT(*) FROM DeceasedHouseholdLink l WHERE l.IsDeleted = 0 AND l.DeceasedRecordId = d.Id), n.ReadingRaw, d.PersonId
             FROM DeceasedRecord d
             LEFT JOIN DharmaNameRecord n ON n.PersonId = d.PersonId AND n.Status = 'Current'
             WHERE NOT d.IsDeleted
@@ -139,7 +139,7 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
                 Encoding.UTF8.GetString(raw.sqlite3_column_blob(statement, 2)), OptionalText(3), OptionalText(4), OptionalText(5),
                 raw.sqlite3_column_type(statement, 6) == raw.SQLITE_NULL ? null : raw.sqlite3_column_int(statement, 6),
                 Verification(raw.sqlite3_column_blob(statement, 7)), OptionalText(8), OptionalText(9), raw.sqlite3_column_int(statement, 10))
-                { DharmaReadingRaw = OptionalText(11) });
+                { PersonId = Guid.Parse(raw.sqlite3_column_blob(statement, 12)), DharmaReadingRaw = OptionalText(11) });
         }
         return rows;
 

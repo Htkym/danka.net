@@ -65,7 +65,7 @@ internal static class Program
             Backdrop = BackdropChoice.Of(BackdropKind.Mica),
             Icon = WindowIcon.FromPath(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico")),
             ExtendsContentIntoTitleBar = true
-        }.WithPersistence("main", WindowStartPosition.CenterOnPrimary), host => host.Reconciler.Pool.Enabled = true);
+        }.WithPersistence("main", WindowStartPosition.CenterOnPrimary), host => host.Reconciler.Pool.Enabled = false);
     }
 }
 
@@ -95,14 +95,22 @@ internal sealed class WorkspaceRuntime : IAsyncDisposable
     public void RefreshSettings() => SettingsChanged?.Invoke();
     public static readonly Context<SessionLease> Lease = new(null!);
     public static readonly Context<bool> Visible = new(true);
-    private (Area Area, Guid? Id, bool RegisterDeath, BurialCatalog? Catalog)? destination;
+    private enum Intent { Open, RegisterDeath, FamilyTree }
+    private (Area Area, Guid? Id, Intent Intent, BurialCatalog? Catalog)? destination;
+    public bool HasFamilyTreeTarget => destination?.Intent == Intent.FamilyTree;
+    public void OpenFamilyTree(Guid personId)
+    {
+        destination = (Area.Roster, personId, Intent.FamilyTree, null);
+        Navigated?.Invoke(Area.Roster);
+    }
+
     public bool HasTarget => destination.HasValue;
     public Guid? TakeTarget(Area area) => TakeTarget(area, out _);
     public Guid? TakeTarget(Area area, out bool registerDeath)
     {
         var link = destination;
         destination = null;
-        registerDeath = link is { RegisterDeath: true } && area == Area.Memorial;
+        registerDeath = link is { Intent: Intent.RegisterDeath } && area == Area.Memorial;
         return link?.Area == area ? link.Value.Id : null;
     }
     public (Guid? Id, BurialCatalog? Catalog) TakeBurialTarget()
@@ -114,19 +122,19 @@ internal sealed class WorkspaceRuntime : IAsyncDisposable
     public event Action<Area>? Navigated;
     public void Open(Area area, Guid? target = null)
     {
-        destination = target is { } id ? (area, id, false, null) : null;
+        destination = target is { } id ? (area, id, Intent.Open, null) : null;
         Navigated?.Invoke(area);
     }
 
     public void Open(BurialCatalog catalog)
     {
-        destination = (Area.Burial, null, false, catalog);
+        destination = (Area.Burial, null, Intent.Open, catalog);
         Navigated?.Invoke(Area.Burial);
     }
 
     public void OpenDeath(Guid personId)
     {
-        destination = (Area.Memorial, personId, true, null);
+        destination = (Area.Memorial, personId, Intent.RegisterDeath, null);
         Navigated?.Invoke(Area.Memorial);
     }
 
@@ -196,7 +204,6 @@ internal sealed class WorkspaceRoot : Component
         var window = UseWindow()!;
         var runtime = UseMemo(() => new WorkspaceRuntime(window.NativeWindow));
         var session = UseSession(runtime);
-        UseEffect(() => window.Host.Reconciler.Pool.Clear(), session?.SessionId);
         UseClosingGuard(() =>
         {
             if (closed) return true;

@@ -1,21 +1,23 @@
 # Reactor と Zendiator の統合仕様
 
-Danka.NET は .NET 11 と C# 15 を使います。WinUI 3 のアプリと実機テストは `net11.0-windows10.0.26100.0`、ほかのプロジェクトは `net11.0` が対象です。Windows 上で .NET 11 SDK（11.0.100 以降の 11.0 系）、NuGet の依存パッケージ、WinApp CLI を使います。[ビルド手順](../README.ja.md)と[試用時の手順](V0.3-OPERATION-CHECK.md)を分けて記載しています。
+Danka.NET Alpha 1（v0.2.0-alpha.1）は .NET 11 と C# 15 を使います。WinUI 3 のアプリと実機テストは `net11.0-windows10.0.26100.0`、ほかのプロジェクトは `net11.0` が対象です。Windows 上で .NET 11 SDK（11.0.100 以降の 11.0 系）、NuGet の依存パッケージ、WinApp CLI を使います。[ビルド手順](../README.ja.md)と[試用時の手順](V0.3-OPERATION-CHECK.md)を分けて記載しています。
 
 ## 構成と責務
 
 | 層 | 実装と責務 |
 |---|---|
-| [UI](../src/Danka.NET.UI.WinUI) | `Program.cs` が `ReactorApp` を起動します。`Microsoft.UI.Reactor` と `Microsoft.UI.Reactor.Advanced` はともに `0.1.0-preview.18` です。Devtools は Debug 構成だけに含めます。 |
-| [Application](../src/Danka.NET.Application) | `ApplicationServices.AddDankaApplication` で `AddZendiator()` を呼び、`[Handler]` を付けた処理を Zendiator `2.0.0` がコンパイル時に登録します。認可、操作の重複防止、監査、保存と復旧を担当します。 |
-| [Domain](../src/Danka.NET.Domain) | 歴史日付、年忌、区画図などの業務規則を定義します。UI への依存はありません。 |
-| [Infrastructure](../src/Danka.NET.Infrastructure) | EF Core 11 と [SQLite3 Multiple Ciphers](ADR-ENCRYPTED-SQLITE.md) で台帳を保存し、暗号化した素材、世代の切り替え、ファイルの出力を扱います。 |
+| [UI](../src/Danka.NET.UI.WinUI) | `Program.cs` が `ReactorApp` を起動します。`Microsoft.UI.Reactor` と `Microsoft.UI.Reactor.Advanced` はともに `0.1.0-preview.19` です。Devtools は同じ版を Debug 構成だけに含めます。 |
+| [Application](../src/Danka.NET.Application) | [ApplicationServices](../src/Danka.NET.Application/ApplicationServices.cs) で `AddZenValidation()` と `AddZendiator()` を呼びます。ZenValidation `0.3.0` で入力を検証し、Zendiator `2.2.0` が生成するルートで要求を処理します。認可、操作の重複防止、監査、保存と復旧を担当します。 |
+| [Domain](../src/Danka.NET.Domain) | 家系図の関係と配置、歴史日付、年忌、区画図などの業務規則を定義します。UI への依存はありません。 |
+| [Infrastructure](../src/Danka.NET.Infrastructure) | EF Core 11 と [SQLite3 Multiple Ciphers](ADR-ENCRYPTED-SQLITE.md) で台帳を保存します。世帯、親族、墓所などの検索条件には ZenPredicator `0.2.0` を使います。暗号化した素材、世代の切り替え、ファイルの出力も扱います。 |
+
+Application と Infrastructure は ZenMapper `0.2.0` でデータを変換します。例えば [GenealogyMappingProfile](../src/Danka.NET.Application/Genealogy/KinshipLinkInput.cs) は続柄の記録から編集用の値と詳細を作ります。[AppUser](../src/Danka.NET.Domain/Records/AppUser.cs) の認証情報には `[MapSensitive]` を付けています。
 
 WinUI の2プロジェクトでは、Reactor が参照する `System.Drawing.Common` を 11.0.1 に指定しています。実機テストではカバレッジ計測が参照する `Microsoft.Extensions.DependencyModel` も 11.0.1 に揃えています。
 
 `WorkspaceRuntime` はウィンドウ単位でサービスとスコープを所有し、`IZendiator`、セッション、保存先、ファイル選択、未保存の確認をコンポーネントに渡します。自動バックアップは別のスコープで実行します。アプリの起動後と定期確認時、保全設定を保存した直後に、実行時期の判定を Application に依頼します。
 
-結果を返すコマンドが35件、結果を返さない `OpenWorkspace` と `UpgradeWorkspace` が2件、クエリが23件あります。[RouteTests](../tests/Danka.NET.Application.Tests/RouteTests.cs) は公開要求と生成された `SendAsync` の引数を型ごとに照合します。実際のサービス解決と台帳操作は [ZendiatorWorkspaceFlowTests](../tests/Danka.NET.Infrastructure.Tests/Storage/ZendiatorWorkspaceFlowTests.cs) で確認します。
+[RouteTests](../tests/Danka.NET.Application.Tests/RouteTests.cs) は公開要求と生成された `SendAsync` の引数を型ごとに照合します。[家系図の入力検証](../tests/Danka.NET.Application.Tests/GenealogyTests.cs)では Zendiator.Testing `2.2.0` を使い、不正な関係を保存しようとしたときに台帳を開かないことを確かめます。実際のサービス解決と台帳操作は [ZendiatorWorkspaceFlowTests](../tests/Danka.NET.Infrastructure.Tests/Storage/ZendiatorWorkspaceFlowTests.cs) で確認します。
 
 ## 画面と操作
 
@@ -23,8 +25,8 @@ WinUI の2プロジェクトでは、Reactor が参照する `System.Drawing.Com
 
 | 領域 | 操作とデータの扱い | 主な検証先 |
 |---|---|---|
-| 名簿 | 世帯から家族・故人・墓所を展開できます。新規の世帯・代表者・家族は `RegisterHouseholdBundle` でまとめて保存します。既存の人を結び付ける操作や、管理者の [CSV 取込](CSV-IMPORT.md)もあります。 | `RosterDraftTests`、`HouseholdServiceTests`、`PeopleServiceTests` |
-| 過去帳・年忌 | 和暦の換算候補には根拠と人による確認が必要です。原記載と精度を保ち、不明な月日を補いません。年忌候補と忌日表には別々の確定規則を使います。生前法名の履歴を引き継ぎ、逝去、代表者の交代、納骨をまとめて登録できます。 | `DateInputTests`、`MemorialServiceTests`、`MemorialCsvServiceTests` |
+| 名簿・家系図 | 「世帯一覧」「家系図」「全人物」を切り替えます。新規の世帯・代表者・家族は `RegisterHouseholdBundle` でまとめて保存します。管理者の [CSV 取込](CSV-IMPORT.md)でも、続柄を入力しただけでは親子や配偶者の関係を確定しません。 | `RosterDraftTests`、`HouseholdServiceTests`、`PeopleServiceTests`、`FamilyTreeTests`、`GenealogyTests` |
+| 過去帳・年忌 | 和暦の換算候補には根拠と人による確認が必要です。原記載と精度を保ち、不明な月日を補いません。年忌候補と忌日表には別々の確定規則を使います。生前戒名・法名の履歴を引き継ぎ、逝去、代表者の交代、納骨をまとめて登録できます。 | `DateInputTests`、`MemorialServiceTests`、`MemorialCsvServiceTests` |
 | 墓所・区画図 | 施設・階層・対象区画を台帳、図面、分割照合で共有します。名義承継・返還・分骨・改葬は元の記録を参照します。管理者の誤記訂正とは異なる操作です。 | `BurialFormTests`、`BurialServiceTests`、`MapGeometryTests`、`MapServiceTests` |
 | 保全・持出し | 暗号化バックアップ、可搬形式の書き出し、保存先と保持件数の設定、実行履歴とエラーを扱います。復旧は認証ハブから行います。 | `WorkspaceMaintenanceTests`、`WorkspaceBackupRetentionTests`、`WorkspaceRestoreTests` |
 | 管理・監査 | 条件で絞り込んだ監査記録の変更内容を JSON で表示します。利用者、寺院名、地区、区分もここで管理します。 | `OperationsTests`、`AdminSecurityServiceTests`、`DirectorySettingsTests` |
@@ -36,6 +38,16 @@ WinUI の2プロジェクトでは、Reactor が参照する `System.Drawing.Com
 ウィンドウの初期サイズは作業領域内で最大 1360 × 880 DIP です。幅 1280 DIP 以上では左ナビゲーションを展開し、狭くなると短いラベルに切り替えます。幅 1024 DIP 未満では詳細ペインを一覧に重ねます。詳細ペインは 440 DIP を基準にウィンドウ幅の半分まで広げられ、スクロールしても保存欄は下部に残ります。詳細ペインは縦方向にスクロールし、関連先のリンクを折り返します。一覧は横方向にもスクロールできます。
 
 `Ctrl+K` は権限を確認した1回の読取で4種類の候補を探し、選んだ ID で対象領域へ移動します。詳細ペインは別の Reactor ホストで入力を処理します。一覧の再利用は認証セッション、検索条件と `ContentChangeSequence` に従います。墓所を初めて開くときは、権限を確認して施設・階層・区画とデータの更新番号を一緒に読み取ります。前に開いた一覧へ戻るときは更新番号を再確認し、データが変わっていれば読み直します。端末の `preferences.json` に画面配置、右ペインの幅、表ごとの列幅とソート順、選択した規則版を保存します。
+
+## 家系図と名前の照合
+
+スキーマ v4 では、親子と配偶者の関係を [KinshipLink](../src/Danka.NET.Domain/Records/KinshipLink.cs) として保存します。[形式の更新](../src/Danka.NET.Infrastructure/Storage/DatasetSchemaUpgrade.cs)と、既存の続柄から得た候補の確定は別の操作です。
+
+1. `GetFamilyTree` で選んだ世帯の人とつながりを取得します。別世帯の親族は利用者が表示を選んだときに加えます。
+2. 利用者が選んだ関係を `SaveKinship` で保存します。[FamilyTreeGraph](../src/Danka.NET.Domain/Genealogy/FamilyTreeGraph.cs) が重複、親子と配偶者の矛盾、先祖へ戻る親子関係などを検査します。新しく親族を加えるときは、人物の作成とつながりの保存を一括で行います。
+3. [FamilyTreeLayout](../src/Danka.NET.Domain/Genealogy/FamilyTreeLayout.cs) が世代ときょうだいの順番から人物の枠と線を配置します。まだつないでいない人も図の下に並べます。
+
+名簿、過去帳、横断検索、納骨の候補では、氏名または俗名と戒名・法名を並べ、利用者が同姓同名の候補を見分けられるようにします。[家系図の PDF](../site/content/ふだんの操作/10-family-tree.md) は、世帯番号と備考を載せる寺務控えと、これらを省く檀家お渡し用を区別します。どちらも個人情報を含みます。
 
 ## ロック、終了、保存失敗の扱い
 
@@ -58,12 +70,14 @@ WinUI の2プロジェクトでは、Reactor が参照する `System.Drawing.Com
 | 検証方法 | 確認する範囲 |
 |---|---|
 | `dotnet test danka.net.slnx -c Release -m:1` | ドメイン規則、要求のルート、権限、保存と監査、暗号化、復旧ジャーナル、[UI ロジック](../tests/Danka.NET.UI.Tests) |
+| [家系図の配置と関係](../tests/Danka.NET.Domain.Tests/FamilyTreeTests.cs)、[親族の保存](../tests/Danka.NET.Infrastructure.Tests/Storage/GenealogyTests.cs) | CsCheck による世代順、枠の重なり、線の経路と循環の検査。親族の一括登録、別世帯の表示、関係を外した後の人物の保持 |
 | [Test-NativeAdapters.ps1](../scripts/Test-NativeAdapters.ps1) | パッケージ内での入力と全消去、関連先の折り返し、歴史日付の年と月の連続入力、500行の仮想化、並べ替えと絞り込み後の件数、Win2D の再描画、PNG と JPEG の変換 |
 | [Test-Ui.ps1](../scripts/Test-Ui.ps1) `-ExerciseDemo -JapaneseIme` | 架空の台帳を作成し、5領域の操作、識別子、IME の長文確定、終了取消後の入力とフォーカス、年忌 CSV、区画図の公開、閲覧者の制限、2種類の別フォルダーへの復旧を確認 |
-| [動作確認手順](V0.3-OPERATION-CHECK.md) | 実際の表示倍率、テーマ、キー操作、内部用と来訪者用の背景、案内 PDF、利用者の判断が必要な記載と帳票の照合 |
+| [動作確認手順](V0.3-OPERATION-CHECK.md) | 実際の表示倍率、テーマ、キー操作、氏名と戒名・法名の照合、家系図の向きと2種類の PDF、内部用と来訪者用の背景、案内 PDF、原本と帳票の照合 |
+| [Build.ps1](../site/Build.ps1) | LithoSharp `6.2.0` で使い方ガイドをビルドし、`verify-dist` で配布用ファイルとリンクを確認 |
 
 UI Automation の集計は検査時に表示された対話要素が対象です。別の画面でも表示されるボタンは各画面で検査します。OS のウィンドウメニューと仮想化でまだ生成されていない行は集計に含めません。展開用の三角印はテキストとして公開されるため、世帯行の ID に `-Expand` を付けて直接操作します。
 
-Reactor のプレビュー版を更新する際は、仮想化された行の展開、件数の日本語表示と読み上げ、並べ替え後の行 ID、画面切り替え後のフォーカスと UI Automation の親子関係を再確認してください。ルートと詳細の両ホストで要素の再利用を有効にしています。入力欄と表のイベントはマウント時に購読し、取り外すときに解除します。
+Reactor のプレビュー版を更新する際は、仮想化された行の展開、件数の日本語表示と読み上げ、並べ替え後の行 ID、画面切り替え後のフォーカスと UI Automation の親子関係を再確認してください。メイン画面で要素を再利用すると、保全画面のボタンが、非表示の家系図の子として UI Automation に残ることがあります。メイン画面では要素の再利用を無効にし、詳細ペインの独立したホストでは有効にしています。入力欄と表のイベントはマウント時に購読し、取り外すときに解除します。
 
 [受入台帳](MVP-ACCEPTANCE.md)と `docs/verification/` の日付付き記録は、それぞれの実施時点の範囲を示します。開発側の自動試験が通っても、寺院担当者による実見本の照合や実データの受入は別途必要です。

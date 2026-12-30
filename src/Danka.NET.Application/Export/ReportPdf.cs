@@ -1,6 +1,7 @@
 using Danka.NET.Application.Memorial;
 using Danka.NET.Application.Maps;
 using Danka.NET.Application.Storage;
+using Danka.NET.Domain.Genealogy;
 using Danka.NET.Domain.Maps;
 
 namespace Danka.NET.Application.Export;
@@ -9,6 +10,22 @@ public abstract record ReportPdf(string TemplateId, int RowCount)
 {
     public sealed override string ToString() => TemplateId;
 }
+
+public sealed record FamilyPrintCard(double X, double Y, string Caption, string Name, string? Reading,
+    string? DharmaName, string? DharmaReading, string Dates)
+{
+    public override string ToString() => nameof(FamilyPrintCard);
+}
+
+public sealed record FamilyOfficeCopy(string? HouseholdCode, IReadOnlyList<string> Notes)
+{
+    public override string ToString() => nameof(FamilyOfficeCopy);
+}
+
+public sealed record FamilyTreePdf(string HouseholdName, string TempleName, DateOnly IssuedOn,
+    IReadOnlyList<FamilyPrintCard> Cards, IReadOnlyList<FamilySegment> Segments, IReadOnlyList<FamilyLabel> Labels,
+    double? UnlinkedHeadingY, FamilyOfficeCopy? Office = null)
+    : ReportPdf("family-tree", Cards.Count);
 
 public sealed record DaySchedulePdf(string SecularName, DateOnly DeathDate, IReadOnlyList<(string Label, DateOnly Date)> Days,
     string? DharmaName = null, string? DharmaReading = null, string? SecularReading = null)

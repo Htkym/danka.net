@@ -7,7 +7,9 @@ function Test-MapEditing {
         Wait-Enabled $Id
         Invoke-DankaUI scroll-into-view $Id | Out-Null
         Invoke-DankaUI focus InputBox --root $Id | Out-Null
-        Invoke-DankaUI set-value InputBox $Value --root $Id | Out-Null
+        Invoke-DankaUI wait-for InputBox --root $Id -p HasKeyboardFocus --value True -t 3000 | Out-Null
+        Send-Keys 'ctrl+a'
+        Invoke-DankaUI send-keys $Value --verbatim --via send-input | Out-Null
         Send-Keys 'enter'
         Invoke-DankaUI wait-for InputBox --root $Id -p Value --value $Value.Normalize([Text.NormalizationForm]::FormKC) -t 5000 | Out-Null
     }
@@ -147,10 +149,36 @@ function Test-MapEditing {
     Invoke-Control Save
     Invoke-Control PrimaryButton
     Wait-Enabled MapCopyDraft
+    Invoke-Control MapSections0
+    Invoke-Control (Find-Control '^MapShape_[0-9a-f]{32}$')
+    Wait-Control MapShapeX
+    $x = Get-MapNumber MapShapeX
+    $y = Get-MapNumber MapShapeY
+    $w = Get-MapNumber MapShapeWidth
+    $h = Get-MapNumber MapShapeHeight
+    $aisle = if ($x -gt $w) { [int]($x - 4) } else { [int]($x + $w + 4) }
+    $side = if ($y -gt $h) { -1 } else { 1 }
+    $entry = [int]($y + $h / 2 + $side * $h)
     Invoke-Control MapSections3
     Invoke-Control MapGuideArea1
     Wait-Enabled MapPreviewGuide
     Test-UiPage 'map-grid-guide' @('MapGuideArea0','MapGuideArea1','MapPreviewGuide') @('MapAddShape','MapSave')
+    Invoke-DankaUI invoke MapGuideEntrance --action toggle-on | Out-Null
+    Set-MapTestNumber MapEntranceX $aisle
+    Set-MapTestNumber MapEntranceY $entry
+    Invoke-DankaUI invoke MapGuideArrow --action toggle-on | Out-Null
+    Set-MapTestNumber MapStartX $aisle
+    Set-MapTestNumber MapStartY ($entry - $side * 10)
+    Set-MapTestNumber MapEndX ([int]($x + $w / 2))
+    Set-MapTestNumber MapEndY ([int]($y + $h / 2))
+    Invoke-Control MapPreviewGuide
+    Wait-Enabled PrimaryButton
+    Test-UiPage 'visitor-preview' @('PrimaryButton','CloseButton')
+    Invoke-Control PrimaryButton
+    $visitor = Join-Path $run 'visitor-guide.pdf'
+    Save-OutputFile $visitor
+    Close-OutputDialog 'visitor-guide' -Document
+    if ((Get-Item -LiteralPath $visitor).Length -lt 1000) { throw 'Missing visitor guide PDF.' }
     Invoke-Control BurialSurface0
     Wait-Enabled BurialCode
     Select-Option BurialSite 0

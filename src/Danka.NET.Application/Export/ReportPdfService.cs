@@ -1,10 +1,12 @@
 using System.Security.Cryptography;
 using Danka.NET.Application.Common;
+using Danka.NET.Application.Genealogy;
 using Danka.NET.Application.Maps;
 using Danka.NET.Application.Memorial;
 using Danka.NET.Application.Security;
 using Danka.NET.Application.Storage;
 using Danka.NET.Domain.Common;
+using Danka.NET.Domain.Genealogy;
 using Danka.NET.Domain.Maps;
 using Danka.NET.Domain.Memorial;
 using Danka.NET.Domain.Records;
@@ -25,11 +27,13 @@ public sealed partial class ReportPdfService(IWorkspaceTransactionFactory transa
             ReportSelection.Memorial { Rows.Count: > 0 } memorial => memorial with { Rows = memorial.Rows.ToArray() },
             ReportSelection.InternalMap map => map,
             ReportSelection.DaySchedule schedule => schedule,
+            ReportSelection.FamilyTree { Query: not null } family => family,
             _ => throw new UseCaseException("REPORT_EMPTY", "出力する記録を選んでください。")
         };
         return ExportAsync(request.Destination, request.PersonalDataExportConfirmed, selection.Permission,
             (read, token) => selection switch
             {
+                ReportSelection.FamilyTree family => FamilyTreeAsync(read, family, token),
                 ReportSelection.DaySchedule schedule => DayScheduleAsync(read, schedule, token),
                 ReportSelection.Register register => RegisterAsync(read, register, token),
                 ReportSelection.Memorial memorial => MemorialAsync(read, memorial, token),
@@ -93,6 +97,32 @@ public sealed partial class ReportPdfService(IWorkspaceTransactionFactory transa
             return await Task.Run(() => renderer.Render(report, token), token).ConfigureAwait(false);
         }
         finally { if (png is not null) CryptographicOperations.ZeroMemory(png); }
+    }
+
+    private async ValueTask<ReportPdf> FamilyTreeAsync(IReadOnlyWorkspaceTransaction read,
+        ReportSelection.FamilyTree selection, CancellationToken token)
+    {
+        if (selection.ContentSequence != read.ContentChangeSequence) throw Changed();
+        var tree = await GenealogyService.ReadAsync(read, selection.Query, token).ConfigureAwait(false);
+        if (tree.Members.Count == 0) throw new UseCaseException("REPORT_EMPTY", "家系図に表示する人がいません。");
+        var layout = FamilyTreeLayout.Calculate(tree.Members, tree.Connections);
+        var cards = layout.Cards.Values.Select(c => new FamilyPrintCard(c.X, c.Y, FamilyCardText.Caption(c.Member),
+            c.Member.NameRaw, c.Member.ReadingRaw, c.Member.DharmaNameRaw, c.Member.DharmaReadingRaw,
+            FamilyCardText.Dates(c.Member))).ToArray();
+        FamilyOfficeCopy? office = null;
+        if (selection.Office)
+        {
+            var notes = new List<string>();
+            if (tree.HouseholdId is { } id &&
+                (await read.Households.FindAsync(id, token).ConfigureAwait(false))?.NoteRaw is { Length: > 0 } note)
+                notes.Add($"世帯　{note}");
+            foreach (var link in tree.Links.Select(l => l.Input))
+                if (!string.IsNullOrWhiteSpace(link.NoteRaw))
+                    notes.Add($"{layout.Cards[link.FirstPersonId].Member.NameRaw}・{layout.Cards[link.SecondPersonId].Member.NameRaw}　{link.NoteRaw}");
+            office = new(tree.HouseholdCode, notes);
+        }
+        return new FamilyTreePdf(tree.Title, read.Directory.Metadata.TempleNameRaw, DateOnly.FromDateTime(clock.GetLocalNow().DateTime),
+            cards, layout.Segments, layout.Labels, layout.UnlinkedHeadingY, office);
     }
 
     private static async ValueTask<ReportPdf> DayScheduleAsync(IReadOnlyWorkspaceTransaction read,

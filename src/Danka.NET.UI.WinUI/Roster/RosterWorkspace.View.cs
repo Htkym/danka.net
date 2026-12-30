@@ -18,10 +18,10 @@ internal sealed partial class RosterWorkspace
         if (!loaded) return Error.Length == 0 ? Label("読み込み中") :
             Empty("名簿を開けませんでした。", Btn("RetryRoster", "再試行", () => Run(LoadAsync)));
         if (importing) return ImportView();
+        if (tree is { } shown) return TreeView(shown);
         var member = filter.People;
         var toolbar = Toolbar(
-            Switcher("RosterView", ["世帯ツリー", "全人物"], member ? 1 : 0,
-                i => Navigate(async ct => { await ReadListAsync(filter with { People = i == 1 }, ct); Select(null); })),
+            RosterTabs(),
             Search("RosterSearch", filter.Text, text => FilterBy(filter with { Text = text }), member ? "氏名・戒名（法名）・読み・別名" : "世帯名・読み・世帯番号"),
             !member ? Lookup("DistrictFilter", "地区", LookupKind.District, filter.District,
                 id => FilterBy(filter with { District = id }), true).Width(132) : null,
@@ -50,7 +50,9 @@ internal sealed partial class RosterWorkspace
         var draft = current!;
         var action = draft.Deleted ? "復元する" : "ごみ箱に移す";
         var editable = !draft.Deleted && !deleting && Allowed(Permission.EditLedger);
-        var body = VStack(16, draft switch
+        var body = VStack(16,
+            draft is { Revision: > 0, Deleted: false } && !deleting ? Btn("OpenFamilyTree", "家系図を開く", () => OpenTree()) : null,
+            draft switch
         {
             Family family => FamilyForm(family, editable),
             Member person => PersonForm(person, editable),

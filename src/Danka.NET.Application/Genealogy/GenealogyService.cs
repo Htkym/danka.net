@@ -41,9 +41,9 @@ public sealed class GenealogyService(IWorkspaceTransactionFactory transactions, 
         {
             var found = await repository.LinksAsync(pending, token).ConfigureAwait(false);
             foreach (var row in found)
-                if (request.IncludeRelatives || home is null || ids.Contains(row.FirstPersonId) && ids.Contains(row.SecondPersonId))
+                if (request.IncludeRelatives || ids.Contains(row.FirstPersonId) && ids.Contains(row.SecondPersonId))
                     links.TryAdd(row.Id, GenealogyMappingProfileMaps.MapToKinshipLinkDetails(row));
-            if (!request.IncludeRelatives && home is not null) break;
+            if (!request.IncludeRelatives) break;
             pending = found.SelectMany(l => new[] { l.FirstPersonId, l.SecondPersonId }).Where(ids.Add).ToArray();
         }
 
@@ -51,10 +51,18 @@ public sealed class GenealogyService(IWorkspaceTransactionFactory transactions, 
         {
             var external = ids.Except(members.Select(m => m.Id)).ToArray();
             var relatives = await repository.MembersAsync(null, external, token).ConfigureAwait(false);
-            members.AddRange(relatives.Select(m => m with { IsExternal = home is not null }));
+            members.AddRange(relatives.Select(m => m with { IsExternal = true }));
         }
         if (members.Count != ids.Count || request.PersonId is { } focus && !ids.Contains(focus))
             throw LedgerRelations.Invalid();
+        var labels = new Dictionary<Guid, string>();
+        foreach (var link in links.Values.Where(l => !string.IsNullOrWhiteSpace(l.Input.RelationLabelRaw))
+                     .OrderByDescending(l => l.Input.FirstPersonId == anchor || l.Input.SecondPersonId == anchor).ThenBy(l => l.Id))
+            if (link.Input.LabelTarget(home?.RepresentativePersonId) is { } target)
+                labels.TryAdd(target, link.Input.RelationLabelRaw!);
+        for (var i = 0; i < members.Count; i++)
+            if (labels.TryGetValue(members[i].Id, out var label))
+                members[i] = members[i] with { RelationLabelRaw = label };
         return new(homeId, home?.DisplayNameRaw ?? members[0].NameRaw, home?.HouseholdCode,
             transaction.ContentChangeSequence, members, links.Values.ToArray());
     }

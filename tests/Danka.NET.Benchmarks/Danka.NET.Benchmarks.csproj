@@ -6,6 +6,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <RuntimeHostConfigurationOption Include="Microsoft.Extensions.DependencyInjection.DisableDynamicEngine" Value="true" />
     <PackageReference Include="PdfPig" Version="0.1.16" />
     <ProjectReference Include="../../src/Danka.NET.Infrastructure/Danka.NET.Infrastructure.csproj" />
   </ItemGroup>

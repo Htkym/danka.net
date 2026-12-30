@@ -9,8 +9,29 @@ $root = Split-Path $PSScriptRoot -Parent
 $project = Join-Path $root 'src/Danka.NET.UI.WinUI/Danka.NET.UI.WinUI.csproj'
 $results = [Collections.Generic.List[object]]::new()
 
+Add-Type -Namespace DankaDesktop -Name Input -MemberDefinition @"
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr handle,out uint id);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetDpiForSystem();
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr hwnd,System.IntPtr after,int x,int y,int width,int height,uint flags);
+"@
+
 function Invoke-DankaUI {
     if ($ExerciseDemo -and $owned.HasExited) { throw "The demo exited with code $($owned.ExitCode) before $($args[0])." }
+    if ($ExerciseDemo -and $args[0] -in 'focus','click','send-keys','drag') {
+        $foreground = [Diagnostics.Stopwatch]::StartNew()
+        $foregroundReported = $false
+        do {
+            [uint32]$receiver = 0
+            [void][DankaDesktop.Input]::GetWindowThreadProcessId([DankaDesktop.Input]::GetForegroundWindow(), [ref]$receiver)
+            if ($receiver -eq $script:AppPid) { break }
+            if (!$foregroundReported) {
+                Write-Warning "Waiting for Danka.NET to return to the foreground (PID $AppPid)."
+                $foregroundReported = $true
+            }
+            if ($owned.WaitForExit(250) -or $foreground.Elapsed.TotalMinutes -ge 8) { throw 'The demo lost foreground focus. Stopping desktop input.' }
+        } while ($true)
+    }
     $output = & winapp ui @args -a $script:AppPid
     if ($LASTEXITCODE) { throw "winapp ui $($args[0]) failed on $($args[1])" }
     $output
@@ -43,7 +64,11 @@ function Test-UiPage([string]$Name, [string[]]$Required, [string[]]$Absent = @()
         ($shapes | Where-Object { !$_.name -or $_.automationId -notmatch '^MapShape_[0-9a-f]{32}$' }))) {
         throw "Invalid or duplicate map shape in $Name"
     }
-    if ($ExerciseDemo -and !$NoScreenshot) { Invoke-DankaUI screenshot -o (Join-Path $run "$Name.png") --json | Out-Null }
+    if ($ExerciseDemo -and !$NoScreenshot) {
+        Invoke-DankaUI screenshot -o (Join-Path $run "$Name.png") --json | Out-Null
+        $controls | Select-Object automationId,x,y,width,height | ConvertTo-Json -AsArray |
+            Set-Content -LiteralPath (Join-Path $run "$Name.bounds.json")
+    }
     $results.Add([pscustomobject]@{ Page=$Name; Controls=$controls.Count; Shapes=$shapes.Count })
     Write-Host "$Name ($($controls.Count) controls)"
 }
@@ -81,6 +106,19 @@ function Start-Demo {
         Write-Host "Demo package $family"
     } elseif ($prefs -ne $path) { throw 'The demo package identity changed after reopening.' }
     Invoke-DankaUI wait-for HubCreate -t 60000 | Out-Null
+    if (!$script:demoSized) {
+        Add-Type -AssemblyName System.Windows.Forms
+        $screen = [Windows.Forms.Screen]::FromHandle($owned.MainWindowHandle).WorkingArea
+        $scale = [DankaDesktop.Input]::GetDpiForSystem() / 96
+        $width = [int](1504 * $scale)
+        $height = [int](864 * $scale)
+        if ($screen.Width -ge $width -and $screen.Height -ge $height) {
+            $x = $screen.X + [int](($screen.Width - $width) / 2)
+            $y = $screen.Y + [int](($screen.Height - $height) / 2)
+            if (![DankaDesktop.Input]::SetWindowPos($owned.MainWindowHandle, 0, $x, $y, $width, $height, 20)) { throw 'Demo window resize failed.' }
+        }
+        $script:demoSized = $true
+    }
 }
 
 function Close-Demo {
@@ -117,8 +155,14 @@ function Save-OutputFile([string]$Path,[switch]$Existing) {
         $button = ($items | Where-Object { $_.type -eq 'Button' -and $_.automationId -eq '1' }).selector
         if ($edit -and $button) {
             & winapp ui set-value $edit $Path -w $picker | Out-Null
-            if (!$LASTEXITCODE) { & winapp ui invoke $button -w $picker | Out-Null }
             if ($LASTEXITCODE) { throw 'The file picker rejected the path.' }
+            $entered = & winapp ui get-value $edit -w $picker --json | ConvertFrom-Json
+            if ($LASTEXITCODE -or $entered.text -cne $Path) {
+                & winapp ui invoke 2 --type Button -w $picker | Out-Null
+                throw 'The file name changed before confirmation. Cancelled the picker.'
+            }
+            & winapp ui invoke $button -w $picker | Out-Null
+            if ($LASTEXITCODE) { throw 'The file picker did not accept the selection.' }
             return
         }
     } while ($timer.Elapsed.TotalSeconds -lt 12)
@@ -151,9 +195,9 @@ function Restore-Demo([string]$Archive,[string]$Name) {
     Start-Demo
     Invoke-Control HubRestore
     Wait-Control RecoveryCode
+    Test-UiPage "restore-$Name" @('ChooseArchive','ReplaceExisting','RecoveryCode','RestoreReason','HubPrimary') @('ExistingPassword')
     Set-Field Archive $Archive
     Set-Field WorkspaceDirectory $target
-    Test-UiPage "restore-$Name" @('ChooseArchive','ReplaceExisting','RecoveryCode','RestoreReason','HubPrimary') @('ExistingPassword')
     Set-Field RecoveryCode $recovery
     Set-Field RestoreReason '隔離した試用台帳での検証'
     Set-Credentials
@@ -173,6 +217,7 @@ function Restore-Demo([string]$Archive,[string]$Name) {
     if ((Get-Field HouseholdName) -cne '架空山田家') { throw "Missing restored household in $Name" }
     Test-UiPage $Name @('HouseholdName','AddFamily')
     if ((Get-ControlWidth 'HouseholdName') -ne $detailWidth) { throw "Pane width was lost in $Name" }
+    Test-SavedTree $Name
     Close-Demo
 }
 
@@ -189,7 +234,9 @@ function Select-Relation([string]$Id,[string]$Value,[string]$HitId,[string]$Expe
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
             $hits = @(Get-UiControls | Where-Object {
-                $_.automationId -match "^$Id-[0-9a-f]{32}$" -and $_.name.StartsWith("$ExpectedName　", [StringComparison]::Ordinal)
+                $title = $_.name -creplace '^(人物|過去帳)　',''
+                $_.automationId -match "^$Id-[0-9a-f]{32}$" -and
+                    ($title -ceq $ExpectedName -or $title.StartsWith("$ExpectedName　", [StringComparison]::Ordinal))
             })
             if ($hits.Count -gt 1) { throw "Ambiguous match for $Value in $Id" }
             if ($hits.Count -eq 1) { $HitId = $hits[0].automationId; break }
@@ -266,15 +313,18 @@ function Test-Roster {
         Set-Field HouseholdName '架空山田家'
         Set-Field HouseholdReading 'かくうやまだけ'
     }
+    Test-UiPage 'named-household' @('HouseholdName','HouseholdReading','Save')
     Send-Keys 'ctrl+s'
     Wait-Enabled AddFamily
+    Test-UiPage 'household-saved' @('AddFamily','OpenFamilyTree')
     if ($JapaneseIme -and (Get-Field HouseholdReading) -cne 'かくうやまだけ') { throw 'The edited reading was not retained on save.' }
     Invoke-Control AddFamily
     Wait-Enabled PersonName
     Set-Field PersonName '架空山田太郎'
     Set-Field PersonReading 'かくうやまだたろう'
-    Set-Field (Find-Control '^Membership.*Relationship$') '本人'
-    Set-Field BirthDate '昭和60年3月'
+    Set-Field (Find-Control '^Membership.*Relationship$') '父'
+    Set-Field BirthDate '昭和十五年三月'
+    Invoke-DankaUI scroll-into-view PersonName | Out-Null
     Test-UiPage 'family' @('BirthDateDetails','AddAlias','Save') @('ChangeReason')
     Invoke-Control Save
     Wait-Enabled Representative
@@ -287,6 +337,7 @@ function Test-Roster {
     Wait-Enabled HouseholdName
     Invoke-DankaUI focus HouseholdName | Out-Null
     Invoke-DankaUI wait-for HouseholdName -p HasKeyboardFocus --value True -t 3000 | Out-Null
+    Test-UiPage 'edit' @('HouseholdName','Representative','OpenFamilyTree')
     $before = Get-ControlWidth 'HouseholdName'
     Invoke-Control DetailSplitter
     $script:detailWidth = Get-ControlWidth 'HouseholdName'
@@ -304,12 +355,12 @@ function Test-Roster {
     $row = Find-Control '^HouseholdsGrid-[0-9a-f]{32}$'
     Invoke-DankaUI focus $row | Out-Null
     Send-Keys 'ctrl+enter'
-    Wait-Control '家族　架空山田太郎 本人'
+    Wait-Control '家族　架空山田太郎（父）'
     $member = Find-Control '^Row[0-9a-f]{32}Member'
     Test-UiPage 'expanded-household' @($row,$member) @('HouseholdName')
     Invoke-DankaUI click "$row-Expand" | Out-Null
     Wait-Closed $member
-    Invoke-Control RosterView1
+    Invoke-Control RosterView2
     Wait-Control 'PeopleGrid-Sort-氏名'
     Test-UiPage 'people' @('RosterSearch','NewPerson')
     Invoke-Control NavBurial
@@ -331,9 +382,11 @@ function Test-Memorial {
     if ((Get-Field SecularName) -cne '架空山田太郎') { throw 'Wrong person.' }
     Set-Field DeathDate '2025年'
     Set-Field DharmaName '架空院釋明信'
+    Set-Field DharmaReading 'かくういんしゃくみょうしん'
     $inherited = Find-Control '^DeceasedFamily[0-9a-f]{32}Relation$'
-    if ((Get-Field $inherited) -cne '本人') { throw 'Household membership was not inherited.' }
+    if ((Get-Field $inherited) -cne '父') { throw 'Household membership was not inherited.' }
     $successor = Find-Control '^DeathSuccessor[0-9a-f]{32}$'
+    Invoke-DankaUI scroll-into-view SecularName | Out-Null
     Test-UiPage 'register' @('DeathDateDetails','Save') @('DeathDateDay','ChangeReason')
     Invoke-Control DeathDateDetails
     Wait-Control DeathDateYear
@@ -342,24 +395,26 @@ function Test-Memorial {
     Invoke-Control DeathDateDetails
     Wait-Closed DeathDateYear
     Invoke-DankaUI focus TextBox --root DeceasedRelated | Out-Null
-    Invoke-DankaUI send-keys '架空親族花子' --via send-input --verbatim | Out-Null
+    Invoke-DankaUI send-keys '架空山田花子' --via send-input --verbatim | Out-Null
     Wait-Control DeceasedRelated-Create
     Send-Keys 'down enter'
     Wait-Enabled InlineName
-    if ((Get-Field InlineName) -cne '架空親族花子') { throw 'Wrong inline name.' }
+    if ((Get-Field InlineName) -cne '架空山田花子') { throw 'Wrong inline name.' }
     Test-UiPage 'inline-person' @('InlineReading','InlineRegister','InlineCancel')
-    Set-Field InlineReading 'かくうしんぞくはなこ'
+    Set-Field InlineReading 'かくうやまだはなこ'
     Invoke-Control InlineRegister
     Wait-Closed InlineName
     $relation = Find-Control '^DeceasedPerson[0-9a-f]{32}Relation$'
-    Set-Field $relation '姪'
+    Set-Field $relation '娘'
     if ((Get-UiControls | Where-Object automationId -eq 'Save').isEnabled) { throw 'Representative replacement is required.' }
     Wait-Enabled $successor
-    Select-Relation $successor '架空親族花子'
+    Select-Relation $successor '架空山田花子'
     Invoke-Control Save
     Invoke-Control PrimaryButton
     Wait-Closed Save
-    if ((Get-Field $relation) -cne '姪') { throw 'Inline relationship was lost.' }
+    if ((Get-Field $relation) -cne '娘') { throw 'Inline relationship was lost.' }
+    Invoke-DankaUI scroll-into-view SecularName | Out-Null
+    Test-UiPage 'deceased' @('DeceasedFamilyTree','SecularName','DharmaName')
     Invoke-Control MemorialSections2
     Invoke-Control NewMemorialRule
     Wait-Control RuleCode
@@ -432,7 +487,7 @@ function Test-BurialHistory {
     $previous = Find-Control '^SucceedRight-'
     Invoke-Control $previous
     Wait-Enabled RightHolder
-    Select-Relation RightHolder '架空親族花子'
+    Select-Relation RightHolder '架空山田花子'
     Set-Field KnownSince '2026年'
     Set-Field ChangeReason '架空の名義承継'
     Test-UiPage 'succession' @('RightContactNote','KnownSince','ChangeReason','Save')
@@ -595,6 +650,7 @@ function Test-Admin {
     Invoke-Control NavAdmin
     Wait-Enabled AdminPages1
     $row = Find-Control '^AuditEventsGrid-\d+$'
+    Test-UiPage 'audit-list' @('AuditEntity','AuditActor','AuditAction',$row)
     Invoke-Control $row
     Wait-Control AuditChangesJson
     Test-UiPage 'audit' @('AuditEntity','AuditActor','AuditAction','AuditFrom','AuditTo','ResetAuditFilters','ApplyAuditFilters')
@@ -650,10 +706,17 @@ function Test-Admin {
     Invoke-Control HubPrimary
     Wait-Enabled RosterSearch
     Test-OwnPassword reader NavRoster
+    Set-Field RosterSearch '架空山田家'
+    Invoke-DankaUI wait-for HouseholdsGrid-Count -p Name --value '1 件' -t 12000 | Out-Null
     Invoke-Control (Find-Control '^HouseholdsGrid-[0-9a-f]{32}$')
     Wait-Control HouseholdName
     Test-UiPage 'viewer' @('HouseholdName','NavMemorial','NavBurial') @('OpenCsvImport','NewHousehold','NavAdmin','NavProtection','Save','AddFamily')
     if ((Get-UiControls | Where-Object automationId -eq 'HouseholdName').isEnabled) { throw 'Viewing must be read only.' }
+    Invoke-Control OpenFamilyTree
+    Wait-Control FamilyTreeCanvas
+    Invoke-Control (Find-Control '^FamilyMember_')
+    Wait-Control TreeOpenPerson
+    Test-UiPage 'viewer-tree' @('TreeOpenPerson') @('TreeAddParent','TreeAddSpouse','TreeAddChild','TreeSuggest','TreePdf')
     Invoke-Control NavMemorial
     Wait-Control DeceasedSearch
     Invoke-Control (Find-Control '^DeceasedGrid-[0-9a-f]{32}$')
@@ -664,7 +727,7 @@ function Test-Admin {
     Set-Field BurialSearch 'C-03'
     Invoke-DankaUI wait-for BurialSpacesGrid-Count -p Name --value '1 件' -t 12000 | Out-Null
     Invoke-Control NavRoster
-    Wait-Control HouseholdName
+    Wait-Control TreeOpenPerson
     Invoke-Control NavBurial
     Invoke-DankaUI wait-for BurialSpacesGrid-Count -p Name --value '1 件' -t 12000 | Out-Null
     if ((Get-Field BurialSearch) -cne 'C-03') { throw 'The plot search was lost on return.' }
@@ -694,14 +757,14 @@ $prefs = $original = $null
 Write-Host $run
 try {
     Start-Demo
-    Test-UiPage 'start' @('HubCreate','HubRestore','HubPrimary','UserGuide') -NoScreenshot
+    Test-UiPage 'start' @('HubCreate','HubRestore','HubPrimary','UserGuide') -NoScreenshot:([bool]$original)
     Invoke-Control HubCreate
     Wait-Control TempleName
-    Set-Field WorkspaceDirectory $workspace
     Set-Field TempleName '架空光明寺'
     Invoke-DankaUI invoke Demo --action toggle-on | Out-Null
     Set-Field AdministratorName '検証管理者'
     Test-UiPage 'create' @('WorkspaceDirectory','ChooseDirectory','Demo','PasswordConfirmation','HubPrimary')
+    Set-Field WorkspaceDirectory $workspace
     Set-Credentials
     Invoke-Control HubPrimary
     Wait-Control RecoveryCodeValue
@@ -725,8 +788,10 @@ try {
     . "$PSScriptRoot/Test-LivingName.ps1"
     Test-LivingName
     Test-Registration
+    . "$PSScriptRoot/Test-FamilyTree.ps1"
+    Test-FamilyTree
     Invoke-Control BackupStatus
-    Wait-Enabled CreateBackup
+    Wait-Enabled CheckRecovery
     Test-UiPage 'protection' @('CreateBackup','OpenPortableExport','AutomaticBackupSettings','CheckRecovery','InspectIntegrity')
     Test-RecoveryAndLock
     $backup = Join-Path $run 'manual.dankabackup'
@@ -735,6 +800,7 @@ try {
     Close-OutputDialog 'backup'
     Wait-Enabled CreateBackup
     if (!(Test-Path -LiteralPath $backup)) { throw 'No encrypted backup.' }
+    Test-UiPage 'backup-history' @('CreateBackup',(Find-Control '^MaintenanceRunsGrid-[0-9a-f]'))
     $portable = Join-Path $run 'portable.dankaexport'
     Invoke-Control OpenPortableExport
     Wait-Control PortableRecoveryCode
@@ -753,6 +819,17 @@ try {
     if ($saved.LastWorkspaceDirectory -ne $workspace -or !$saved.Placement -or [guid]$saved.MemorialRuleId -eq [guid]::Empty) {
         throw 'The demo did not persist its window placement and confirmed rule.'
     }
+    Start-Demo
+    Wait-Control HubOther
+    Invoke-Control HubPrimary
+    Open-Demo
+    Set-Field RosterSearch '架空山田家'
+    Invoke-DankaUI wait-for HouseholdsGrid-Count -p Name --value '1 件' -t 12000 | Out-Null
+    Invoke-Control (Find-Control '^HouseholdsGrid-[0-9a-f]{32}$')
+    Wait-Enabled OpenFamilyTree
+    Test-UiPage 'reopened' @('HouseholdName','OpenFamilyTree')
+    Test-SavedTree 'original'
+    Close-Demo
     Restore-Demo $backup 'backup'
     Restore-Demo $portable 'portable'
 } finally {
@@ -789,3 +866,4 @@ try {
     }
     $results | ConvertTo-Json -AsArray | Set-Content -LiteralPath (Join-Path $run 'results.json')
 }
+$run

@@ -14,7 +14,7 @@ using static Danka.NET.Infrastructure.Pdf.GuidePdfFontResolver;
 
 namespace Danka.NET.Infrastructure.Pdf;
 
-public sealed class ReportPdfRenderer : IReportPdfRenderer
+public sealed partial class ReportPdfRenderer : IReportPdfRenderer
 {
     private static readonly XSolidBrush Ink = new(XColor.FromArgb(32, 53, 68));
     private static readonly XBrush Tint = new XSolidBrush(XColor.FromArgb(240, 244, 246));
@@ -31,6 +31,10 @@ public sealed class ReportPdfRenderer : IReportPdfRenderer
         document.Info.Creator = "Danka.NET";
         switch (report)
         {
+            case FamilyTreePdf family:
+                document.Info.Title = "家系図";
+                FamilyTree(document, family, cancellationToken);
+                break;
             case DeathRegisterPdf register:
                 document.Info.Title = "過去帳";
                 if (register.Vertical) VerticalRegister(document, register, cancellationToken);

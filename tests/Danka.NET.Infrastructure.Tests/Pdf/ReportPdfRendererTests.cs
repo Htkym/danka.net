@@ -1,8 +1,11 @@
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Export;
+using Danka.NET.Application.Genealogy;
 using Danka.NET.Application.Memorial;
 using Danka.NET.Domain.Dates;
+using Danka.NET.Domain.Genealogy;
 using Danka.NET.Domain.Maps;
+using Danka.NET.Domain.Records;
 using Danka.NET.Infrastructure.Pdf;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Geometry;
@@ -38,6 +41,49 @@ public sealed class ReportPdfRendererTests
             var rotated = Math.Abs(letter.EndBaseLine.Y - letter.StartBaseLine.Y) > 0.5;
             Assert.Equal(vertical && glyph != "髙", rotated);
         }
+    }
+
+    [Fact]
+    public void LargeFamiliesKeepCardsAndAdoptionLabelsTogetherAndPrintFullLongNames()
+    {
+        var longName = string.Concat(Enumerable.Repeat("清蓮院釋妙光大姉", 5));
+        var members = Enumerable.Range(1, 17).Select(i => new FamilyMember(Guid.NewGuid(), $"架空第{i:D2}名", "かくう",
+            i == 1 ? longName : null, null, null, null, null, null, DateTimeOffset.UnixEpoch, false, false)).ToArray();
+        var links = Enumerable.Range(1, 15).Select(i => new FamilyConnection(Guid.NewGuid(), members[i < 10 ? 0 : i - 1].Id,
+            members[i].Id, KinshipKind.ParentChild, i == 11 ? LineageKind.Adopted : LineageKind.Standard)).ToArray();
+        var layout = FamilyTreeLayout.Calculate(members, links);
+        var cards = layout.Cards.Values.Select(c => new FamilyPrintCard(c.X, c.Y, FamilyCardText.Caption(c.Member),
+            c.Member.NameRaw, c.Member.ReadingRaw, c.Member.DharmaNameRaw, c.Member.DharmaReadingRaw, FamilyCardText.Dates(c.Member))).ToArray();
+        using var document = Render(new FamilyTreePdf("架空山田家", "架空寺院", new(2026, 8, 3),
+            cards, layout.Segments, layout.Labels, layout.UnlinkedHeadingY));
+        Assert.True(document.NumberOfPages > 2);
+        var pages = document.GetPages().ToArray();
+        foreach (var page in pages)
+        {
+            Assert.InRange(page.Width, 841, 842);
+            Assert.InRange(page.Height, 595, 596);
+            Assert.Contains("架空山田家", page.Text);
+            Assert.Contains("2026年8月3日", page.Text);
+            Assert.Contains($"{page.Number} 頁", page.Text);
+        }
+        Assert.Contains("右は 2 頁", pages[0].Text);
+        Assert.Contains("左は 1 頁", pages[1].Text);
+        var text = string.Concat(pages.Select(page => page.Text));
+        foreach (var member in members) Assert.Contains(member.NameRaw, text);
+        Assert.Contains(longName, text);
+        Assert.Contains(members[11].NameRaw, Assert.Single(pages, p => p.Text.Contains("養子")).Text);
+        Assert.Contains(members[^1].NameRaw, Assert.Single(pages, p => p.Text.Contains(FamilyCardText.Unlinked)).Text);
+    }
+
+    [Fact]
+    public void FamilyTreeRejectsMissingGlyphsEvenBeyondTheCardPreview()
+    {
+        var name = new string('氏', 80) + "\U000E0100";
+        var report = new FamilyTreePdf("架空家", "架空寺院", new(2026, 8, 3),
+            [new(0, 0, "代表者", name, null, null, null, "")], [], [], null);
+        var error = Assert.Throws<UseCaseException>(() => new ReportPdfRenderer().Render(report));
+        Assert.Equal("PDF_MISSING_GLYPH", error.Code);
+        Assert.DoesNotContain(name, error.Message);
     }
 
     [Fact]

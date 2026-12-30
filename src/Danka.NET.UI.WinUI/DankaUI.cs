@@ -158,6 +158,9 @@ internal static partial class DankaUI
         }).Header(label).HAlign(HorizontalAlignment.Stretch).AutomationId(id).AutomationName(label).IsEnabled(enabled).WithKey(id);
     }
 
+    public static Element Pair(Element first, Element second) => Grid(
+        [GridSize.Star(), GridSize.Px(8), GridSize.Star()], [GridSize.Auto], first, second.Grid(column: 2));
+
     public static FlexElement Toolbar(params Element?[] items) =>
         FlexRow(items) with { ColumnGap = 8, RowGap = 8, AlignItems = FlexAlign.FlexEnd, Wrap = FlexWrap.Wrap };
 

@@ -46,11 +46,13 @@ internal sealed partial class MemorialWorkspace
         if (dayRule is not { } rule) return Label("「年忌規則」で忌日・初盆の設定を確定すると忌日表を表示できます。", 12);
         var dates = rule.Policy.Calculate(draft.Details.Input.DeathDate);
         if (dates is null) return Label("忌日表には確認済みの没年月日が必要です。", 12);
+        var names = NamePairText.Format(draft.Details.Input);
         return VStack(6, Toolbar(Label("忌日表", 16, true),
                 Allowed(Permission.ExportLedgerPdf) ? Btn("DaySchedulePdf", "遺族控えPDF…", () => Run(ct =>
                     ExportReportAsync(new ReportSelection.DaySchedule(draft.Id, draft.Revision, rule.Id), "忌日表",
-                        $"「{draft.Details.Input.SecularNameRaw}」の命日と忌日表を1ページで出力します。",
+                        $"「{names}」の命日と忌日表を1ページで出力します。",
                         () => current == draft && dayRule == rule && !Dirty, ct))) : null),
+            Label(names, 16, true).AutomationId("DayScheduleNames"),
             Label(Describe(rule.Policy), 12),
             VStack(4, dates.Select(day => Pair(Label(day.Label), Label($"{day.Date:yyyy年M月d日}"))
                 .WithKey(day.Label)).ToArray()).AutomationId("DaySchedule"));

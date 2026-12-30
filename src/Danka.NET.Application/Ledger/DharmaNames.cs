@@ -56,7 +56,7 @@ internal static class DharmaNames
     {
         var repository = operation.Transaction.People;
         if (await repository.HasDeceasedAsync(personId, Guid.Empty, token).ConfigureAwait(false))
-            throw new UseCaseException("DHARMA_DECEASED", "過去帳に登録済みの人物です。法名は過去帳から確認してください。");
+            throw new UseCaseException("DHARMA_DECEASED", "過去帳に登録済みの人物です。戒名・法名は過去帳から確認してください。");
         var current = await repository.CurrentDharmaNameAsync(personId, token).ConfigureAwait(false);
         if (current?.Id != change.ExpectedNameId) throw LedgerValidation.Conflict();
         await ReplaceAsync(operation, personId, current, change.Input, reason, token).ConfigureAwait(false);
@@ -95,7 +95,7 @@ internal static class DharmaNames
         {
             if (proposed is null)
             {
-                InputValidation.Text(reason, "法名の解除理由", 2048, true);
+                InputValidation.Text(reason, "戒名・法名の解除理由", 2048, true);
                 current.Status = CurrentRecordStatus.Voided;
                 operation.Audit(nameof(DharmaNameRecord), current.Id, "RemoveName", reason, new { before = previous });
                 return;

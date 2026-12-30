@@ -34,7 +34,10 @@ public sealed class LivingNameTests : IDisposable
         Assert.Equal("旧字を保持\r\n授与台帳", first.Input.NoteRaw);
         var query = new SearchDirectoryHandler(fixture.Transactions, fixture.Session);
         var matches = await query.HandleAsync(new("ｼｬｸｼﾞｺｳ"), default);
-        Assert.Equal(first.Input.NameRaw, Assert.Single(matches.People).DharmaNameRaw);
+        var living = Assert.Single(matches.People);
+        Assert.False(living.IsDeceased);
+        Assert.Equal(first.Input.NameRaw, living.DharmaNameRaw);
+        Assert.Equal(first.Input.ReadingRaw, living.DharmaReadingRaw);
         Assert.Empty(matches.Deceased);
         var edit = initial with
         {
@@ -65,6 +68,12 @@ public sealed class LivingNameTests : IDisposable
         await Deaths.SaveAsync(after);
         var final = (await People.GetAsync(member.Id))!;
         Assert.True(final.HasDeathRecord);
+        var paired = await query.HandleAsync(new("しゃくじょうしん"), default);
+        var person = Assert.Single(paired.People);
+        Assert.True(person.IsDeceased);
+        Assert.Equal("釋浄信", person.DharmaNameRaw);
+        Assert.Equal("しゃくじょうしん", person.DharmaReadingRaw);
+        Assert.Equal(person.DharmaReadingRaw, Assert.Single(paired.Deceased).DharmaReadingRaw);
         Assert.Equal(3, final.DharmaNames.Count);
         Assert.Equal(newest.Id, final.DharmaNames[0].CorrectionOfId);
         Assert.Equal(DharmaNameKind.Posthumous, final.DharmaNames[0].Input.Kind);

@@ -36,7 +36,7 @@ internal sealed partial class MemorialWorkspace
             {
                 records = await ReadDeceasedAsync(value, trash, ct);
                 search = value;
-            }), "俗名・法名・読み・別名"),
+            }), "俗名・戒名（法名）・読み・別名"),
             Allowed(Permission.DeleteOrRestore)
                 ? Switcher("DeceasedFilter", ["登録中", "ごみ箱"], trash ? 1 : 0, i => Navigate(async ct =>
                 {
@@ -56,12 +56,13 @@ internal sealed partial class MemorialWorkspace
             Navigate(ct => OpenDeceasedAsync(row.Id, ct, row.IsDeleted));
         },
             ("俗名", 148, d => d.SecularNameRaw),
-            ("法名", 168, d => d.DharmaNameRaw),
+            ("戒名・法名", 168, d => d.DharmaNameRaw),
             ("没年", 80, d => d.DeathYear),
             ("没年月日・原記載", 168, d => d.DeathDateRaw),
             ("確認", 108, d => DisplayText.Of(d.VerificationStatus)),
             ("年齢の原記載", 124, d => $"{d.RecordedAgeLabel}{d.RecordedAgeText}"),
             ("読み", 140, d => d.SecularReadingRaw),
+            ("戒名・法名の読み", 160, d => d.DharmaReadingRaw),
             ("世帯数", 88, d => d.HouseholdCount)));
     }
 
@@ -86,8 +87,8 @@ internal sealed partial class MemorialWorkspace
         var names = new Dictionary<Guid, string>();
         var families = new Dictionary<Guid, string>();
         foreach (var person in details.RelatedPeople.Select(x => x.RelatedPersonId).Append(details.Input.PersonId).Distinct())
-            names[person] = (await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetPerson(person), token), ct))
-                ?.Input.NameRaw ?? "登録のない人物";
+            names[person] = await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetPerson(person), token), ct) is { } found
+                ? NamePairText.Format(found) : "登録のない人物";
         foreach (var family in details.Households)
             families[family.HouseholdId] = (await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetHousehold(family.HouseholdId), token), ct))
                 ?.Input.DisplayNameRaw ?? "登録のない世帯";
@@ -115,12 +116,14 @@ internal sealed partial class MemorialWorkspace
             draft.Revision == 0 && draft.Subject is null ? Badge("俗名と読みを名簿にも登録します") :
                 Label($"名簿　{people.GetValueOrDefault(input.PersonId)}", 16, true),
             draft.Revision == 0 && editable ? Btn("ReselectDeceased", "本人を選び直す", () => Close(StartDeceased)).SubtleButton() : null,
-            Pair(NameField("SecularName", "俗名（必須）", input.SecularNameRaw, x => Input(i => i with { SecularNameRaw = x }),
-                suggest => Input(i => i with { SecularReadingRaw = suggest(i.SecularReadingRaw) }), editable),
-                 Field("SecularReading", "俗名の読み", input.SecularReadingRaw, x => Input(i => i with { SecularReadingRaw = OptionalText(x) }), editable)),
-            Pair(NameField("DharmaName", "法名", input.DharmaNameRaw, x => Input(i => i with { DharmaNameRaw = OptionalText(x) }),
-                suggest => Input(i => i with { DharmaReadingRaw = suggest(i.DharmaReadingRaw) }), editable),
-                 Field("DharmaReading", "法名の読み", input.DharmaReadingRaw, x => Input(i => i with { DharmaReadingRaw = OptionalText(x) }), editable)),
+            Pair(VStack(8,
+                NameField("SecularName", "俗名（必須）", input.SecularNameRaw, x => Input(i => i with { SecularNameRaw = x }),
+                    suggest => Input(i => i with { SecularReadingRaw = suggest(i.SecularReadingRaw) }), editable),
+                Field("SecularReading", "俗名の読み", input.SecularReadingRaw, x => Input(i => i with { SecularReadingRaw = OptionalText(x) }), editable)),
+                VStack(8,
+                NameField("DharmaName", "戒名・法名", input.DharmaNameRaw, x => Input(i => i with { DharmaNameRaw = OptionalText(x) }),
+                    suggest => Input(i => i with { DharmaReadingRaw = suggest(i.DharmaReadingRaw) }), editable),
+                Field("DharmaReading", "戒名・法名の読み", input.DharmaReadingRaw, x => Input(i => i with { DharmaReadingRaw = OptionalText(x) }), editable))),
             DharmaNameHistory(details.DharmaNames),
             HistoricalDateInput("DeathDate", "没年月日（必須）", draft.Death,
                 change => ChangeRegister(draft.Id, d => d with { Death = change(d.Death) }), editable),
@@ -165,7 +168,7 @@ internal sealed partial class MemorialWorkspace
                 Error = "本人や登録済みの関係者は選択できません。";
                 return d;
             }
-            people[hit.Id] = hit.Name;
+            people[hit.Id] = hit.DisplayName;
             return d with { Details = details with { RelatedPeople = (RelatedPersonInput[])[.. details.RelatedPeople, new(Guid.NewGuid(), hit.Id)] } };
         });
     }

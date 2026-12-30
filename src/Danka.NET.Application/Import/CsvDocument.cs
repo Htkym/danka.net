@@ -19,9 +19,15 @@ internal sealed record CsvDocument(CsvImportKind Kind, string EncodingName, stri
     {
         var layout = CsvLayout.For(kind);
         var headers = layout.Headers;
-        var names = headers.Select(name => mapping.GetValueOrDefault(name, name)).ToArray();
-        if (mapping.Keys.Any(k => !headers.Contains(k)) || names.Any(string.IsNullOrWhiteSpace) || names.Distinct().Count() != names.Length)
-            throw new UseCaseException("CSV_MAPPING", "列名の対応を重複しないように指定してください。");
+        var names = headers.ToArray();
+        var mapped = new HashSet<int>();
+        foreach (var (target, source) in mapping)
+        {
+            var index = headers.IndexOf(Header(target));
+            if (index < 0 || !mapped.Add(index) || string.IsNullOrWhiteSpace(source)) throw InvalidMapping();
+            names[index] = Header(source);
+        }
+        if (names.Distinct().Count() != names.Length) throw InvalidMapping();
         var digest = Convert.ToHexString(SHA256.HashData(bytes));
         var encoding = DetectEncoding(bytes);
         var text = encoding.GetString(bytes.StartsWith(Encoding.UTF8.Preamble) ? bytes[3..] : bytes);
@@ -31,7 +37,7 @@ internal sealed record CsvDocument(CsvImportKind Kind, string EncodingName, stri
         {
             var first = records.Current;
             var problems = first.Errors.ToBuilder();
-            var fields = first.Fields.Select(field => field.Trim()).ToArray();
+            var fields = first.Fields.Select(field => Header(field.Trim())).ToArray();
             if (fields.Distinct().Count() != fields.Length) problems.Add("見出しの列名が重複しています。");
             if (fields.Except(names).Any()) problems.Add("未対応の列があります。テンプレートの見出しを確認してください。");
             var positions = names.Select(name => Array.IndexOf(fields, name)).ToArray();
@@ -59,6 +65,16 @@ internal sealed record CsvDocument(CsvImportKind Kind, string EncodingName, stri
         if (rows.Count == 0) rows.Add(new(1, [], ["見出しに続けてデータを入力してください。"]));
         return new(kind, encoding == ShiftJis ? "Shift_JIS" : "UTF-8", digest, headers, rows.ToImmutable());
     }
+
+    private static string Header(string value) => value switch
+    {
+        "法名" => "戒名・法名",
+        "法名読み" => "戒名・法名読み",
+        "生前法名" => "生前戒名・法名",
+        _ => value
+    };
+
+    private static UseCaseException InvalidMapping() => new("CSV_MAPPING", "列名の対応を重複しないように指定してください。");
 
     private static Encoding DetectEncoding(ReadOnlySpan<byte> bytes)
     {

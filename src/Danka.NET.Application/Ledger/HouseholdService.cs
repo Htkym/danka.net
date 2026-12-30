@@ -33,6 +33,7 @@ public sealed class HouseholdService
         {
             if (member?.Person is null) throw new UseCaseException("VALIDATION_FAILED", "家族の情報を確認してください。");
             PersonService.ValidateInput(member.Person);
+            if (member.LivingName is { } name) DharmaNames.Validate(new(null, name));
             InputValidation.Text(member.RelationshipRaw, "続柄", 512);
         }
         return executor.ExecuteAsync(request.OperationId, "Household.RegisterBundle.v1", Permission.EditLedger, request,
@@ -94,6 +95,8 @@ public sealed class HouseholdService
             foreach (var member in bundle.Family.Prepend(bundle.Representative))
             {
                 var person = PersonService.Store(operation, Guid.NewGuid(), member.Person);
+                if (member.LivingName is { } name)
+                    await DharmaNames.SaveLivingAsync(operation, person.Id, new(null, name), null, token).ConfigureAwait(false);
                 var link = new PersonHouseholdLink
                 {
                     Id = Guid.NewGuid(), HouseholdId = entity.Id, PersonId = person.Id, RelationshipRaw = member.RelationshipRaw

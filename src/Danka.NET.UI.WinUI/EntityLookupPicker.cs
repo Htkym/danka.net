@@ -44,6 +44,7 @@ internal static partial class DankaUI
                         var guard = new SessionGuard(runtime.Session, lease, ct);
                         await Task.Delay(150, ct);
                         var result = await guard.SendAsync(Permission.Read, token => FindAsync(runtime.Bus, target, text, token), ct);
+                        ct.ThrowIfCancellationRequested();
                         setMatches(new(text, target, result));
                         if (result.Length == 0) setMessage("該当する記録がありません");
                     }
@@ -103,54 +104,72 @@ internal static partial class DankaUI
                     box.IsSuggestionListOpen = items.Length > 0;
                 });
             if (global)
-                return picker.ToolTip(message.Length > 0 ? message : "世帯・氏名・旧姓・電話番号・法名・区画番号で検索");
+                return picker.ToolTip(message.Length > 0 ? message : "世帯・氏名・旧姓・電話番号・戒名（法名）・区画番号で検索");
             return VStack(4, picker, message.Length > 0 ? Label(message, 12) : null);
         }
 
         private static Native.ListViewItem Suggestion(string id, LookupHit hit)
         {
-            var name = new Native.TextBlock { Text = hit.Name, TextTrimming = TextTrimming.CharacterEllipsis };
-            var detail = new Native.TextBlock { Text = hit.Detail, TextTrimming = TextTrimming.CharacterEllipsis };
-            Native.Grid.SetColumn(detail, 1);
+            var title = hit.Kind is null ? hit.Name : $"{hit.Kind}　{hit.Name}";
+            var name = Column(title, hit.Reading);
+            var dharma = Column(hit.DharmaName ?? "", hit.DharmaReading);
+            var detail = Column(hit.Detail, null);
+            Native.Grid.SetColumn(dharma, 1);
+            Native.Grid.SetColumn(detail, 2);
             var row = new Native.Grid
             {
-                ColumnSpacing = 12,
+                ColumnSpacing = 8,
                 ColumnDefinitions =
                 {
-                    new Native.ColumnDefinition { Width = new GridLength(144) },
-                    new Native.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+                    new Native.ColumnDefinition { Width = new GridLength(10, GridUnitType.Star), MaxWidth = 200 },
+                    new Native.ColumnDefinition { Width = new GridLength(hit.DharmaName is null ? 0 : 9, GridUnitType.Star), MaxWidth = 180 },
+                    new Native.ColumnDefinition { Width = new GridLength(7, GridUnitType.Star) }
                 },
-                Children = { name, detail }
+                Children = { name, dharma, detail }
             };
+            var text = string.Join("　", new[] { title, hit.DharmaName, hit.Reading, hit.DharmaReading, hit.Detail }
+                .Where(value => !string.IsNullOrWhiteSpace(value)));
             var item = new Native.ListViewItem { Content = row, Tag = hit, HorizontalContentAlignment = HorizontalAlignment.Stretch };
             AutomationProperties.SetAutomationId(item, $"{id}-{hit.Id:N}");
-            AutomationProperties.SetName(item, $"{hit.Name}　{hit.Detail}");
-            Native.ToolTipService.SetToolTip(item, $"{hit.Name}　{hit.Detail}");
+            AutomationProperties.SetName(item, text);
+            Native.ToolTipService.SetToolTip(item, text);
             return item;
+
+            static Native.TextBlock Column(string value, string? reading) => new()
+            {
+                Text = string.IsNullOrWhiteSpace(reading) ? value : $"{value}\n{reading}",
+                FontSize = 14, TextWrapping = TextWrapping.Wrap, MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis
+            };
         }
     }
 
     private static async ValueTask<LookupHit[]> FindAsync(IZendiator bus, LookupKindTarget target, string text, CancellationToken token)
     {
+        static LookupHit Person(PersonListRow row) => new(row.Id, row.NameRaw, row.Households, Area.Roster,
+            "人物", row.DharmaNameRaw, row.ReadingRaw, row.DharmaReadingRaw);
+        static LookupHit Deceased(DeceasedListRow row) => new(row.Id, row.SecularNameRaw,
+            row.DeathDateRaw ?? (row.DeathYear is { } year ? $"{year}年" : ""), Area.Memorial,
+            "過去帳", row.DharmaNameRaw, row.SecularReadingRaw, row.DharmaReadingRaw);
+
         switch (target)
         {
             case LookupKindTarget.All:
                 var matches = await bus.SendAsync(new SearchDirectory(text), token);
                 return [
                     .. matches.Households.Select(h => new LookupHit(h.Id, "世帯　" + h.DisplayNameRaw, $"{h.HouseholdCode}　{h.AddressRaw}", Area.Roster)),
-                    .. matches.People.Select(p => new LookupHit(p.Id, "人物　" + p.NameRaw, $"{p.ReadingRaw}　{p.DharmaNameRaw}　{p.Households}", Area.Roster)),
-                    .. matches.Deceased.Select(d => new LookupHit(d.Id, "過去帳　" + d.SecularNameRaw, $"{d.DharmaNameRaw}　{d.DeathDateRaw}", Area.Memorial)),
+                    .. matches.People.Select(Person),
+                    .. matches.Deceased.Select(Deceased),
                     .. matches.Spaces.Select(b => new LookupHit(b.Id, "墓所　" + b.Input.CodeRaw, b.CurrentHolders, Area.Burial))
                 ];
             case LookupKindTarget.Person:
                 var people = await bus.SendAsync(new GetPersonList(text, Take: 12), token);
-                return people.Select(p => new LookupHit(p.Id, p.NameRaw, $"{p.ReadingRaw}　{p.Households}")).ToArray();
+                return people.Select(Person).ToArray();
             case LookupKindTarget.Household:
                 return (await bus.SendAsync(new GetHouseholdList(text, Take: 12), token))
                     .Select(h => new LookupHit(h.Id, h.DisplayNameRaw, $"{h.ReadingRaw}　{h.AddressRaw}")).ToArray();
             case LookupKindTarget.Deceased:
                 return (await bus.SendAsync(new GetDeceasedList(text, Take: 12), token))
-                    .Select(d => new LookupHit(d.Id, d.SecularNameRaw, $"{d.DharmaNameRaw}　{d.DeathDateRaw}")).ToArray();
+                    .Select(Deceased).ToArray();
             default:
                 return (await bus.SendAsync(new GetBurialSpaceList(Search: text, Take: 12), token))
                     .Select(b => new LookupHit(b.Id, b.Input.CodeRaw, DisplayText.Of(b.Input.Kind))).ToArray();
@@ -159,4 +178,8 @@ internal static partial class DankaUI
 }
 
 internal enum LookupKindTarget { Person, Household, Deceased, Space, All }
-internal sealed record LookupHit(Guid Id, string Name, string Detail, Area Target = Area.Roster);
+internal sealed record LookupHit(Guid Id, string Name, string Detail, Area Target = Area.Roster,
+    string? Kind = null, string? DharmaName = null, string? Reading = null, string? DharmaReading = null)
+{
+    public string DisplayName => NamePairText.Format(Name, DharmaName);
+}

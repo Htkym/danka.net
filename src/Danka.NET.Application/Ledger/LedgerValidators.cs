@@ -66,10 +66,10 @@ internal sealed partial class DeceasedInputValidator : Validator<DeceasedInput>
         rules.For(x => x.NoteRaw).MaxLength(16384).WithMessage(InvalidText)
             .Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("備考");
         rules.For(x => x.DharmaNameRaw).MaxLength(4096).WithMessage(InvalidText)
-            .Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("法名");
+            .Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("戒名・法名");
         rules.For(x => x.DharmaReadingRaw).MaxLength(4096).WithMessage(InvalidText)
-            .Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("法名の読み");
-        rules.For(x => x.DharmaNameRaw).NotEmpty().WithMessage(InvalidText).WithName("法名")
+            .Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("戒名・法名の読み");
+        rules.For(x => x.DharmaNameRaw).NotEmpty().WithMessage(InvalidText).WithName("戒名・法名")
             .When(x => !string.IsNullOrEmpty(x.DharmaNameRaw) || !string.IsNullOrEmpty(x.DharmaReadingRaw));
         rules.For(x => x.DeathDate).NotNull().WithErrorCode("REFERENCE_INVALID").WithMessage(LedgerRelations.InvalidMessage);
     }
@@ -83,9 +83,9 @@ internal sealed partial class DharmaNameInputValidator : Validator<DharmaNameInp
         rules.For(x => x.Kind).Must(kind => kind is DharmaNameKind.Living or DharmaNameKind.Jugo or DharmaNameKind.Gyakushu)
             .WithErrorCode("REFERENCE_INVALID").WithMessage(LedgerRelations.InvalidMessage);
         rules.For(x => x.NameRaw).Cascade(CascadeMode.Stop).NotEmpty().WithMessage(InvalidText)
-            .MaxLength(4096).WithMessage(InvalidText).Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("生前法名");
+            .MaxLength(4096).WithMessage(InvalidText).Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("生前戒名・法名");
         rules.For(x => x.ReadingRaw).MaxLength(4096).WithMessage(InvalidText)
-            .Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("生前法名の読み");
+            .Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("生前戒名・法名の読み");
         rules.For(x => x.NoteRaw).MaxLength(16384).WithMessage(InvalidText)
             .Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("授与の備考");
     }

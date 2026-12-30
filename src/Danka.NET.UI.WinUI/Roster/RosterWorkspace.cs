@@ -127,7 +127,7 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
         if (deleting && !await Runtime.Interaction.ConfirmAsync(draft.Deleted ? "復元しますか。" : "ごみ箱に移しますか。",
             $"{Title(draft)}　{why}", ct)) return;
         if (!deleting && draft is Member { RemovingName: true } removing &&
-            !await Runtime.Interaction.ConfirmAsync("生前法名の登録を取り消しますか。", $"「{removing.CurrentName!.Input.NameRaw}」は履歴に残ります。", ct)) return;
+            !await Runtime.Interaction.ConfirmAsync("生前戒名・法名の登録を取り消しますか。", $"「{removing.CurrentName!.Input.NameRaw}」は履歴に残ります。", ct)) return;
         EnsureActive(ct);
         if (draft != current || back != parent || deleting != deletingRecord || why != (draft.Revision == 0 ? null : reason) || !CanSave)
             throw Missing();

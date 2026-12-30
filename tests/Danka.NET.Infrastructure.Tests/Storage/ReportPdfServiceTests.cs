@@ -50,6 +50,10 @@ public sealed class ReportPdfServiceTests : IDisposable
         using var book = PdfDocument.Open(path);
         Assert.Equal(1, book.NumberOfPages);
         var text = book.GetPage(1).Text;
+        Assert.Contains("架空故人", text);
+        Assert.Contains("かくう", text);
+        Assert.Contains("釋光明", text);
+        Assert.Contains("しゃくこうみょう", text);
         Assert.Contains("2024年10月18日", text);
         Assert.Contains("2024年11月29日", text);
         Assert.Contains("2025年1月19日", text);
@@ -175,7 +179,8 @@ public sealed class ReportPdfServiceTests : IDisposable
             var person = Guid.NewGuid();
             await people.SaveAsync(new(Guid.NewGuid(), person, 0, new(name)));
             saved.Add(await service.SaveAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0,
-                new(person, name, date, NoteRaw: "秘密の備考", DharmaNameRaw: "釋光明"))
+                new(person, name, date, SecularReadingRaw: "かくう", NoteRaw: "秘密の備考",
+                    DharmaNameRaw: "釋光明", DharmaReadingRaw: "しゃくこうみょう"))
             { Households = [new(Guid.NewGuid(), home)] }));
         }
         var batch = await rules.CalculateAsync(2026, rule);

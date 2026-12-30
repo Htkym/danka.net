@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Danka.NET.Application.Storage;
+using Danka.NET.Domain.Genealogy;
 using Danka.NET.Domain.Maps;
 using Danka.NET.Domain.Records;
 using Danka.NET.Infrastructure.Protection;
@@ -39,6 +40,13 @@ public sealed partial class WorkspaceBootstrap
             throw new InvalidDataException("Restored template version mismatch.");
         await ValidateArchiveRelationsAsync(connection, token).ConfigureAwait(false);
         if (database.SchemaVersion >= 3) await ValidateGeometryAsync(db, token).ConfigureAwait(false);
+        if (database.SchemaVersion >= 4)
+        {
+            var links = await new SqliteGenealogyRepository(db).ConnectionsAsync(token).ConfigureAwait(false);
+            if (FamilyTreeGraph.Validate(links) is not null || await db.Set<KinshipLink>().AnyAsync(link => !link.IsDeleted &&
+                db.Set<Person>().Any(person => person.IsDeleted && (person.Id == link.FirstPersonId || person.Id == link.SecondPersonId)), token).ConfigureAwait(false))
+                throw new InvalidDataException("Invalid family relationships.");
+        }
         var descriptors = await db.Set<AssetDescriptor>().AsNoTracking().ToArrayAsync(token).ConfigureAwait(false);
         var expectedAssets = manifest.Files.Where(file => file.AssetId is not null).ToDictionary(file => file.AssetId!.Value);
         if (descriptors.Length != expectedAssets.Count) throw new InvalidDataException("Restored asset inventory mismatch.");

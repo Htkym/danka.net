@@ -10,6 +10,7 @@ public interface IReadOnlyWorkspaceTransaction : IAsyncDisposable
     Guid DatasetId { get; }
     Danka.NET.Application.Import.ICsvImportRepository Imports { get; }
     IHouseholdRepository Households { get; }
+    Danka.NET.Application.Genealogy.IGenealogyRepository Genealogy { get; }
     IPeopleRepository People { get; }
     Danka.NET.Application.Memorial.IMemorialRepository Memorials { get; }
     Danka.NET.Application.Burial.IBurialRepository Burials { get; }

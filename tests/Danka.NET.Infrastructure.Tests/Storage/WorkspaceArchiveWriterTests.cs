@@ -49,7 +49,7 @@ public sealed class WorkspaceArchiveWriterTests
         }
         finally { CryptographicOperations.ZeroMemory(backupKey); }
         Assert.NotNull(manifest); Assert.Equal("Complete", manifest.CompletenessStatus);
-        Assert.Equal(33, manifest.Entities.Count); Assert.Equal(2, manifest.Files.Count);
+        Assert.Equal(34, manifest.Entities.Count); Assert.Equal(2, manifest.Files.Count);
         Assert.Equal(MapRevision.CurrentSchemaVersion, manifest.MapSchemaVersion);
         Assert.Equal(result.SnapshotContentSequence, manifest.SnapshotContentSequence);
         Assert.Equal(1, manifest.Entities.Single(row => row.Table == nameof(Household)).Rows);

@@ -69,6 +69,18 @@ internal static class LedgerSchema
         peopleHouseholds.HasOne<Household>().WithMany().HasForeignKey(value => value.HouseholdId);
         peopleHouseholds.HasIndex(value => new { value.PersonId, value.HouseholdId }).IsUnique().HasFilter("IsDeleted = 0");
 
+        if (version >= 4)
+        {
+            var links = DatasetSchema.Row<KinshipLink>(model);
+            links.HasOne<Person>().WithMany().HasForeignKey(link => link.FirstPersonId);
+            links.HasOne<Person>().WithMany().HasForeignKey(link => link.SecondPersonId);
+            links.HasIndex(link => new { link.FirstPersonId, link.SecondPersonId, link.Kind }).IsUnique().HasFilter("IsDeleted = 0");
+            DatasetSchema.Check(links, "Endpoints", "FirstPersonId <> SecondPersonId AND (Kind <> 'Spouse' OR FirstPersonId < SecondPersonId)");
+            DatasetSchema.Check(links, "Lineage", "(Kind = 'ParentChild' AND LineageKind IN ('Standard','Adopted')) OR " +
+                "(Kind = 'Spouse' AND LineageKind IN ('Standard','FormerSpouse'))");
+            DatasetSchema.Check(links, "Text", "length(RelationLabelRaw) <= 128 AND length(NoteRaw) <= 4096");
+        }
+
         var deceased = DatasetSchema.Row<DeceasedRecord>(model);
         deceased.HasOne<Person>().WithMany().HasForeignKey(value => value.PersonId);
         deceased.HasIndex(value => value.PersonId).IsUnique();

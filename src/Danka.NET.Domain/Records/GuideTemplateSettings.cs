@@ -10,7 +10,8 @@ public sealed class GuideTemplateSettings : Entity
         ["death-register"] = "A4-landscape",
         ["death-register-vertical"] = "A4-portrait",
         ["address-label"] = "postcard-portrait",
-        ["day-schedule"] = "A4-portrait"
+        ["day-schedule"] = "A4-portrait",
+        ["family-tree"] = "A4-landscape"
     }.AsReadOnly();
 
     public static GuideTemplateSettings[] CreateDefaults() => Profiles.Select(profile => new GuideTemplateSettings

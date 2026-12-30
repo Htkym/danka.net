@@ -179,6 +179,21 @@ public sealed class CsvImportTests : IDisposable
     }
 
     [Fact]
+    public async Task ANewKinshipPreventsUndoingTheImportedPeople()
+    {
+        await fixture.SignInAsync();
+        await Import(CsvImportKind.Household, "世帯番号,世帯名\n1,架空家");
+        var people = await Import(CsvImportKind.Person, "世帯番号,氏名\n1,架空親\n1,架空子");
+        using var db = fixture.Database.OpenContext();
+        var ids = db.Set<Person>().Where(person => person.ImportBatchId == people.BatchId).Select(person => person.Id).ToArray();
+        db.Add(new KinshipLink { Id = Guid.NewGuid(), FirstPersonId = ids[0], SecondPersonId = ids[1] });
+        await db.SaveChangesAsync();
+        Assert.Equal("CSV_BATCH_IN_USE", await Reject(() => Imports.UndoAsync(new(Guid.NewGuid(), people.BatchId, "誤取込", true))));
+        Assert.Equal(2, db.Set<Person>().Count(person => person.ImportBatchId == people.BatchId));
+        Assert.Null(db.Set<CsvImportBatch>().Single(batch => batch.Id == people.BatchId).CancelledAtUtc);
+    }
+
+    [Fact]
     public async Task LaterEditsPreventRemovingEvenAnUnchangedSiblingInTheBatch()
     {
         await fixture.SignInAsync();

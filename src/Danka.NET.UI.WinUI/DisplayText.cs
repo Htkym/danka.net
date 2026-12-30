@@ -11,6 +11,8 @@ public static class DisplayText
     public static string Of(object? value) => value switch
     {
         null => string.Empty,
+        KinshipKind.ParentChild => "親子", KinshipKind.Spouse => "配偶者",
+        LineageKind.Standard => "通常", LineageKind.Adopted => "養子", LineageKind.FormerSpouse => "前配偶者",
         AliasKind.FormerSurname => "旧姓",
         AliasKind.SearchAlias => "検索用の別名",
         CalendarKind.Gregorian => "西暦",

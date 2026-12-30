@@ -26,6 +26,7 @@ public static class InfrastructureServices
         services.AddTransient<HouseholdService>();
         services.AddTransient<Danka.NET.Application.Import.CsvImportService>();
         services.AddTransient<PersonService>();
+        services.AddTransient<Danka.NET.Application.Genealogy.GenealogyService>();
         services.AddTransient<DeceasedService>();
         services.AddTransient<Danka.NET.Application.Burial.BurialService>();
         services.AddTransient<Danka.NET.Application.Memorial.MemorialService>();

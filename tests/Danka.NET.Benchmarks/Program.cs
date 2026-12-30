@@ -19,7 +19,7 @@ if (args is ["prepare", var destination, "1000" or "3000"])
     Console.WriteLine(json);
     return;
 }
-if (args is ["measure" or "visit", var source, var report])
+if (args is ["measure" or "visit" or "tree", var source, var report])
 {
     if (Path.Exists(report)) throw new InvalidOperationException("Choose a new report path.");
     var root = Path.GetFullPath(source);
@@ -44,7 +44,12 @@ if (args is ["measure" or "visit", var source, var report])
             }
         }
         var measurement = new Measurements(temple, root, run.FullName);
-        var samples = visit ? await measurement.FirstVisitAsync() : await measurement.RunAsync();
+        var samples = args[0] switch
+        {
+            "tree" => await measurement.FamilyTreesAsync(),
+            "visit" => await measurement.FirstVisitAsync(),
+            _ => await measurement.RunAsync()
+        };
         var result = new
         {
             Build = typeof(WorkspaceBootstrap).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
@@ -62,4 +67,4 @@ if (args is ["measure" or "visit", var source, var report])
     }
     return;
 }
-throw new ArgumentException("prepare <empty-directory> <1000|3000> or (measure|visit) <prepared-directory> <new-report.json>");
+throw new ArgumentException("prepare <empty-directory> <1000|3000> or (measure|visit|tree) <prepared-directory> <new-report.json>");

@@ -28,6 +28,9 @@ internal static class DatasetSchemaUpgrade
                     case 2:
                         UpgradeToVersion3(connection, transaction, token);
                         break;
+                    case 3:
+                        UpgradeToVersion4(connection, transaction, token);
+                        break;
                     default:
                         throw new InvalidDataException("Missing schema upgrade.");
                 }
@@ -44,7 +47,7 @@ internal static class DatasetSchemaUpgrade
         connection.CreateFunction<string?, string>("danka_key", SearchText.Normalize);
         try
         {
-            foreach (var table in PortableTableCodec.Tables.Where(name => name != nameof(DatasetMetadata)))
+            foreach (var table in PortableTableCodec.TablesFor(3).Where(name => name != nameof(DatasetMetadata)))
             {
                 var before = DatasetSchemaValidator.TableStatements(table, 2);
                 var after = DatasetSchemaValidator.TableStatements(table, 3);
@@ -62,13 +65,28 @@ internal static class DatasetSchemaUpgrade
                 UPDATE DharmaNameRecord SET SearchKey=danka_key(NameRaw)||char(10)||danka_key(ReadingRaw);
                 UPDATE BurialSpace SET CodeSearchKey=danka_key(CodeRaw);
                 """);
-            using var current = new DankaDbContext(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options);
-            current.Database.UseTransaction(transaction);
-            current.AddRange(GuideTemplateSettings.CreateDefaults().Where(profile => profile.TemplateId != "visitor-guide"));
-            current.SaveChanges();
+            AddTemplates(connection, transaction, 3);
             SearchIndex.Create(connection, transaction);
         }
         finally { connection.CreateFunction<string?, string>("danka_key", null); }
+    }
+
+    private static void UpgradeToVersion4(SqliteConnection connection, SqliteTransaction transaction, CancellationToken token)
+    {
+        foreach (var statement in DatasetSchemaValidator.TableStatements(nameof(KinshipLink), 4))
+            Execute(connection, transaction, statement);
+        Rebuild(connection, transaction, nameof(GuideTemplateSettings), 4, token);
+        AddTemplates(connection, transaction, 4);
+    }
+
+    private static void AddTemplates(SqliteConnection connection, SqliteTransaction transaction, int version)
+    {
+        var options = new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options;
+        using var db = DankaDbContext.ForVersion(options, version);
+        db.Database.UseTransaction(transaction);
+        var added = SystemSchema.TemplateProfiles(version).Except(SystemSchema.TemplateProfiles(version - 1)).Select(p => p.Key).ToHashSet();
+        db.AddRange(GuideTemplateSettings.CreateDefaults().Where(template => added.Contains(template.TemplateId)));
+        db.SaveChanges();
     }
 
     private static void Rebuild(SqliteConnection connection, SqliteTransaction transaction, string table, int version, CancellationToken token)

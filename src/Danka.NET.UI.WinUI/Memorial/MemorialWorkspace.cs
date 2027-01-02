@@ -28,9 +28,27 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
             }
         });
 
+    protected override object? AutoSaveTarget =>
+        pending == Pending.Edit && Allowed(Permission.EditLedger) && current is { Revision: > 0 } draft &&
+        (draft is not RegisterDraft entry || !entry.Details.IsDeleted && (AutoSaving || !entry.ManualNameChange && !RemovesRelation(entry)))
+            ? (draft.GetType(), draft.Id) : null;
+
     private bool RemovesRelation(RegisterDraft draft) => original is RegisterDraft saved &&
         (saved.Details.Households.Any(old => draft.Details.Households.All(link => link.Id != old.Id)) ||
          saved.Details.RelatedPeople.Any(old => draft.Details.RelatedPeople.All(link => link.Id != old.Id)));
+
+    protected override Func<Guid, CancellationToken, Task<Action>>? CaptureAutoSave()
+    {
+        if (current is RuleDraft rule) return CaptureRuleSave(rule);
+        if (current is not RegisterDraft register || register.ManualNameChange || RemovesRelation(register)) return null;
+        var request = DeceasedCommand(register, Guid.Empty);
+        DeceasedService.ValidateSave(request);
+        return async (id, ct) =>
+        {
+            var result = await Send(Permission.EditLedger, (bus, token) => bus.SendAsync(request with { OperationId = id }, token), ct);
+            return () => ApplyRegisterSave(register, request.Input, result.Revision);
+        };
+    }
 
     protected override async Task LoadAsync(CancellationToken ct)
     {
@@ -93,6 +111,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
 
     private void SetDraft(Draft? value)
     {
+        ResetAutoSave();
         current = original = value;
         pending = Pending.Edit;
         initialPersonName = null;
@@ -103,6 +122,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
     {
         if (next.Id != current?.Id || pending != Pending.Edit) return;
         current = original is not null && SameDraft(next, original) ? original : next;
+        NotifyDraftChanged();
         if (section is Section.Candidates or Section.Rules) Changed();
         else DetailChanged();
     }
@@ -116,7 +136,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
 
     private void Prepare(Pending action)
     {
-        if (Busy || Dirty) return;
+        if (Busy || AutoSaving || Dirty) return;
         pending = action;
         Changed();
     }

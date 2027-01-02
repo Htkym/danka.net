@@ -20,6 +20,25 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
 
     protected override bool Dirty => pending is not null || draft != baseline;
     protected override bool CanSave => Dirty && Allowed(Permission.ManageSettings);
+    protected override object? AutoSaveTarget => draft is null ? null : overview?.Configuration.Id;
+
+    protected override Func<Guid, CancellationToken, Task<Action>>? CaptureAutoSave()
+    {
+        if (draft is not { } input) return null;
+        var request = input.Request(Guid.Empty);
+        return async (operation, ct) =>
+        {
+            var saved = await Send(Permission.ManageSettings, (bus, token) =>
+                bus.SendAsync(request with { OperationId = operation }, token), ct);
+            return () =>
+            {
+                baseline = input with { Revision = saved.Revision };
+                draft = draft! with { Revision = saved.Revision };
+                ApplySettings(saved);
+            };
+        };
+    }
+
     private void ApplySettings(ProtectionConfiguration saved)
     {
         historyGeneration++;
@@ -203,6 +222,7 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
     private void Edit(ProtectionEdit value)
     {
         draft = value;
+        NotifyDraftChanged();
         DetailChanged();
     }
 

@@ -63,6 +63,7 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
             families = entries;
         }
         filter = next;
+        refreshList = false;
         loaded = true;
         generation++;
     }
@@ -77,6 +78,7 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
 
     private void Select(RosterDraft? record, Guid? householdId = null, Relations? related = null)
     {
+        ResetAutoSave();
         current = baseline = record;
         parent = householdId;
         relatives = related;
@@ -108,6 +110,7 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
         if (link && householdId.HasValue)
         {
             current = member.Link(householdId.Value);
+            NotifyDraftChanged();
         }
     }
 
@@ -173,6 +176,7 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
         if (Busy || deleting || current is not T latest || latest.Selection != shown.Selection) return;
         var alreadyDirty = textOnly && Dirty;
         current = change(latest);
+        NotifyDraftChanged();
         if (alreadyDirty && Dirty) return;
         DetailChanged();
     }
@@ -197,6 +201,7 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
         if (importing) { Close(CloseImportDetail); return; }
         if (current is not null) Navigate(async ct =>
         {
+            await RefreshListAsync(ct);
             if (parent is { } id) await FamilyByIdAsync(id, ct);
             else Select(null);
         });

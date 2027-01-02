@@ -1,0 +1,179 @@
+const OVERWRITE: Bool;
+const IGNORE_IME: Bool;
+const APPLY_LATE: Bool;
+
+struct State {
+    dirty: Bool,
+    valid: Bool,
+    composing: Bool,
+    saving: Bool,
+    edited_after_start: Bool,
+    leaving: Bool,
+    inactive: Bool,
+    left: Bool,
+    wrong_ime: Bool,
+    overwritten: Bool,
+    applied_late: Bool,
+}
+
+impl State {
+    action start() -> State {
+        Self {
+            dirty: false,
+            valid: true,
+            composing: false,
+            saving: false,
+            edited_after_start: false,
+            leaving: false,
+            inactive: false,
+            left: false,
+            wrong_ime: false,
+            overwritten: false,
+            applied_late: false,
+        }
+    }
+
+    action edit(self, valid: Bool) -> State {
+        require !self.inactive;
+        Self {
+            ..self,
+            dirty: true,
+            valid: valid,
+            edited_after_start: self.saving,
+        }
+    }
+
+    action compose(self) -> State {
+        require !self.inactive;
+        Self {
+            ..self,
+            composing: !self.composing,
+        }
+    }
+
+    action save(self) -> State {
+        require !self.inactive && self.dirty && self.valid && !self.saving;
+        require !self.composing || IGNORE_IME;
+        Self {
+            ..self,
+            saving: true,
+            wrong_ime: self.composing,
+        }
+    }
+
+    action complete(self) -> State {
+        require self.saving;
+        Self {
+            ..self,
+            saving: false,
+            dirty: (self.inactive && self.dirty) || (self.edited_after_start && !OVERWRITE),
+            overwritten: !self.inactive && self.edited_after_start && OVERWRITE,
+            applied_late: self.inactive && APPLY_LATE,
+            edited_after_start: false,
+        }
+    }
+
+    action fail(self) -> State {
+        require self.saving;
+        Self {
+            ..self,
+            saving: false,
+            edited_after_start: false,
+        }
+    }
+
+    action flush(self) -> State {
+        require !self.inactive && !self.leaving;
+        Self {
+            ..self,
+            leaving: true,
+        }
+    }
+
+    action leave(self, discard: Bool) -> State {
+        require !self.inactive && self.leaving && !self.saving;
+        require discard || !self.dirty;
+        Self {
+            ..self,
+            inactive: true,
+            left: true,
+            dirty: self.dirty && !discard,
+        }
+    }
+
+    action lock_or_invalidate(self) -> State {
+        require !self.inactive;
+        Self {
+            ..self,
+            inactive: true,
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            self.edit(true),
+            self.edit(false),
+            self.compose(),
+            self.save(),
+            self.complete(),
+            self.fail(),
+            self.flush(),
+            self.leave(false),
+            self.leave(true),
+            self.lock_or_invalidate(),
+        }
+    }
+
+    fn no_ime_save(self) -> Bool {
+        !self.wrong_ime
+    }
+
+    fn no_stale_overwrite(self) -> Bool {
+        !self.overwritten
+    }
+
+    fn no_post_lock_apply(self) -> Bool {
+        !self.applied_late
+    }
+
+    fn no_silent_loss_on_leave(self) -> Bool {
+        !self.left || (!self.dirty && !self.saving)
+    }
+
+    fn done(self) -> Bool {
+        self.inactive && !self.saving
+    }
+}
+
+model fixed {
+    const OVERWRITE = false;
+    const IGNORE_IME = false;
+    const APPLY_LATE = false;
+    init = State::start;
+    next = State::next;
+    terminal = State::done;
+    invariants = [
+        State::no_ime_save,
+        State::no_stale_overwrite,
+        State::no_post_lock_apply,
+        State::no_silent_loss_on_leave,
+    ];
+}
+
+model bug_overwrite_inflight {
+    ..fixed;
+    const OVERWRITE = true;
+    expect = invariant(State::no_stale_overwrite);
+}
+
+model bug_save_during_ime {
+    ..fixed;
+    const IGNORE_IME = true;
+    expect = invariant(State::no_ime_save);
+}
+
+model bug_apply_after_lock {
+    ..fixed;
+    const APPLY_LATE = true;
+    expect = invariant(State::no_post_lock_apply);
+}

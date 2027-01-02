@@ -26,7 +26,8 @@ WinUI の2プロジェクトでは、Reactor が参照する `System.Drawing.Com
 | 領域 | 操作とデータの扱い | 主な検証先 |
 |---|---|---|
 | 名簿・家系図 | 「世帯一覧」「家系図」「全人物」を切り替えます。新規の世帯・代表者・家族は `RegisterHouseholdBundle` でまとめて保存します。管理者の [CSV 取込](CSV-IMPORT.md)でも、続柄を入力しただけでは親子や配偶者の関係を確定しません。 | `RosterDraftTests`、`HouseholdServiceTests`、`PeopleServiceTests`、`FamilyTreeTests`、`GenealogyTests` |
-| 過去帳・年忌 | 和暦の換算候補には根拠と人による確認が必要です。原記載と精度を保ち、不明な月日を補いません。回忌数と忌日の数え方を「年忌・忌日設定」で編集します。表出力では対象者と構図を指定できます。生前戒名・法名の履歴を引き継ぎ、逝去、代表者の交代、納骨をまとめて登録できます。 | `DateInputTests`、`MemorialServiceTests`、`MemorialCsvServiceTests` |
+| 過去帳・年忌 | 原記載と精度を保ち、不明な月日を補いません。和暦の換算候補には根拠と人による確認が必要です。本人を選ぶと氏名と所属世帯が表示されます。生前戒名・法名の履歴を引き継ぎ、逝去、代表者の交代、納骨をまとめて登録できます。 | `DateInputTests`、`MemorialServiceTests`、`MemorialCsvServiceTests` |
+| 表作成 | 入力担当と管理者が左のメニューまたは「過去帳・年忌」の「表出力」から開けます。「年忌候補」から年回表を開くと対象年を引き継ぎます。 | `TableExportServiceTests`、`Test-Registration.ps1` |
 | 墓所・区画図 | 施設・階層・対象区画を台帳、図面、分割照合で共有します。位牌の配置を納骨と分けて保存します。名義承継・返還・分骨・改葬は元の記録を参照します。管理者の誤記訂正とは異なる操作です。 | `BurialFormTests`、`BurialServiceTests`、`MapGeometryTests`、`MapServiceTests` |
 | バックアップ | 暗号化バックアップ、移行用ファイルの作成、保存先と残す回数の設定、実行履歴とエラーを扱います。復旧は認証ハブから行います。 | `WorkspaceMaintenanceTests`、`WorkspaceBackupRetentionTests`、`WorkspaceRestoreTests` |
 | 設定 | 「基本設定」で台帳と端末の設定を区別します。「操作履歴」は期間、操作した人、対象で絞り込めます。利用者、寺院名、地区、区分もここで管理します。 | `OperationsTests`、`AdminSecurityServiceTests`、`DirectorySettingsTests` |
@@ -92,7 +93,7 @@ WinUI の2プロジェクトでは、Reactor が参照する `System.Drawing.Com
 | `dotnet test danka.net.slnx -c Release -m:1` | ドメイン規則、要求のルート、権限、保存と監査、暗号化、復旧ジャーナル、[UI ロジック](../tests/Danka.NET.UI.Tests) |
 | [家系図の配置と関係](../tests/Danka.NET.Domain.Tests/FamilyTreeTests.cs)、[親族の保存](../tests/Danka.NET.Infrastructure.Tests/Storage/GenealogyTests.cs) | CsCheck による世代順、枠の重なり、線の経路と循環の検査。親族の一括登録、別世帯の表示、関係を外した後の人物の保持 |
 | [Test-NativeAdapters.ps1](../scripts/Test-NativeAdapters.ps1) | パッケージ内での入力と全消去、関連先の折り返し、歴史日付の年と月の連続入力、500行の仮想化、並べ替えと絞り込み後の件数、Win2D の再描画、PNG と JPEG の変換 |
-| [Test-Ui.ps1](../scripts/Test-Ui.ps1) `-ExerciseDemo -JapaneseIme` | 架空の台帳を作成し、5領域の操作、識別子、IME の長文確定、終了取消後の入力とフォーカス、世帯一覧の列設定、年忌 CSV、年回表、位牌の配置、区画図の公開、閲覧者の制限、2種類の別フォルダーへの復旧を確認 |
+| [Test-Ui.ps1](../scripts/Test-Ui.ps1) `-ExerciseDemo -JapaneseIme` | 架空の台帳を作成し、マウスとキーボードによる候補選択、入力欄ごとの IME 切り替えと長文確定、終了取消後の入力とフォーカス、世帯一覧の列設定、年忌 CSV、年回表、位牌の配置、区画図の公開、閲覧者の制限、2種類の別フォルダーへの復旧を確認 |
 | [動作確認手順](V0.3-OPERATION-CHECK.md) | 実際の表示倍率、テーマ、キー操作、氏名と戒名・法名の照合、家系図の向きと2種類の PDF、内部用と来訪者用の背景、案内 PDF、原本と帳票の照合 |
 | [Build.ps1](../site/Build.ps1) | LithoSharp `6.3.0` で使い方ガイドをビルドし、`verify-dist` で配布用ファイルとリンクを確認 |
 

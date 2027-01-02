@@ -11,7 +11,8 @@ Danka.NET is a Japanese-language Windows application for Buddhist temples. It ke
 - Open **名簿・家系図** to add a [household](site/content/ふだんの操作/01-household.md) and family members. Choose **列の設定…** to show household numbers, annual fees, grave status or the deceased count. Keep the generated household number or use your own.
 - Use `Ctrl+K` to search names, Buddhist names (戒名・法名) or phone numbers. [Edits to existing records](site/content/はじめに/04-basics.md) save automatically by default. Confirm new registrations and deletions explicitly.
 - Review each suggested relationship before adding it to the [family tree](site/content/ふだんの操作/10-family-tree.md). The family PDF omits household numbers and internal notes. Keep the office copy at the temple.
-- Open **過去帳・年忌** to choose anniversaries and prepare a [vertical memorial table](site/content/ふだんの操作/11-tables.md) with Japanese era dates. Preview the names and fonts before printing. Duplicate a template to save a different layout.
+- In **過去帳・年忌**, select a person by clicking a suggestion or pressing Enter on the highlighted row. Check the name and household before registering a death. With a Japanese keyboard layout, name and address fields turn on the IME, while phone and year fields start in direct input mode.
+- Open **表作成** from the left menu to prepare a [vertical memorial table](site/content/ふだんの操作/11-tables.md) with Japanese era dates. Preview the names and fonts before printing. Duplicate a template to save a different layout.
 - Open **墓所・区画図** to [draw a cemetery or tablet hall](site/content/ふだんの操作/06-map.md). Position plots and tablets inside fixed frames. Publishing a visitor guide requires a separate review.
 - Administrators can manage users and review changes in **設定**. Use **バックアップ** to create an encrypted backup and test restoration in a separate empty folder.
 
@@ -87,7 +88,7 @@ Use `./scripts/Test-Ui.ps1 -AppPid <pid>` to inspect the current screen without 
 ./scripts/Test-Ui.ps1 -ExerciseDemo -JapaneseIme
 ```
 
-Omit `-JapaneseIme` to skip the composition check. The test creates a fresh trial workspace, exercises the five areas, exports files and restores each archive to a separate empty folder. Test data, screenshots and results stay under `artifacts/fleet-mvp/`.
+Omit `-JapaneseIme` to skip the IME checks. The test creates a fresh trial workspace, exercises the main menu, exports files and restores each archive to a separate empty folder. Test data, screenshots and results stay under `artifacts/fleet-mvp/`.
 
 ## Architecture
 

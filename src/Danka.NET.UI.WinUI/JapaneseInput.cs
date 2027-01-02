@@ -6,7 +6,8 @@ internal static class JapaneseInput
 {
     public static void SetOpen(bool open)
     {
-        if (EditingComposition.IsComposing || (GetKeyboardLayout(0) & 0xffff) != 0x0411) return;
+        const int japanese = 0x0411;
+        if (DankaUI.EditingComposition.IsComposing || (GetKeyboardLayout(0) & 0xffff) != japanese) return;
         var window = GetFocus();
         if (window == 0) return;
         var context = ImmGetContext(window);

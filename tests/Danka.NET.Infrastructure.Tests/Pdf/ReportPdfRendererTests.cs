@@ -41,6 +41,7 @@ public sealed class ReportPdfRendererTests
             new("三十三回忌", "平成七年", [Entry("梅香院善光居士", "五月七日", "小林春夫")])
         ]);
         using var document = Render(table, "nenkaibyou");
+        Assert.Equal("表作成", document.Information.Title);
         Assert.Equal(2, document.NumberOfPages);
         var first = document.GetPage(1);
         var next = document.GetPage(2);
@@ -180,13 +181,15 @@ public sealed class ReportPdfRendererTests
     public void YearListRepeatsHeadersAcrossPagesAndRetainsReviewReasons()
     {
         var rows = Enumerable.Range(1, 40).Select(i => new MemorialLine($"試験第{i:D2}名", "清蓮院釋妙光",
-            "架空第一世帯・架空第二世帯", "三回忌", new DateOnly(2026, 8, 3), i == 40 ? "没年月日が未確認" : "")).ToArray();
+            "架空第一世帯・架空第二世帯", i == 40 ? "計算できない記録" : "三回忌", i == 40 ? null : new DateOnly(2026, 8, 3),
+            i == 40 ? "没年月日が未確認" : "")).ToArray();
         using var document = Render(new MemorialListPdf(2026, 3, rows));
         Assert.True(document.NumberOfPages > 1);
         Assert.All(document.GetPages(), page =>
         {
             Assert.True(page.Width > page.Height);
-            Assert.Contains("年忌候補一覧", page.Text);
+            Assert.Contains("年忌対象者一覧", page.Text);
+            Assert.Contains("年忌の該当日", page.Text);
             Assert.Contains("俗名戒名・法名", page.Text);
             Assert.Contains("2026年", page.Text);
             Assert.Contains("要確認事項", page.Text);
@@ -194,6 +197,7 @@ public sealed class ReportPdfRendererTests
         var text = string.Concat(document.GetPages().Select(page => page.Text));
         foreach (var row in rows) Assert.Contains(row.SecularName, text);
         Assert.Contains("没年月日が未確認", text);
+        Assert.Contains("計算できない記録", text);
     }
 
     [Fact]

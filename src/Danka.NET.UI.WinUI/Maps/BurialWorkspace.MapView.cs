@@ -48,7 +48,7 @@ internal sealed partial class BurialWorkspace
             Choice("MapVersion", "版", versions, current, MapVersionName,
                 v => { if (v.Id != version.Id) Navigate(ct => ReadMapAsync(doc.Id, v.Id, ct)); }).Header("").Width(152).ToolTip("版"),
             Btn("MapNeedsReview", $"⚠ 未確認 {unverified.Length}", () => JumpMapIssue(unverified), unverified.Length > 0),
-            Btn("MapUnlinked", $"◇ 未紐付け {unlinked.Length}", () => JumpMapIssue(unlinked), unlinked.Length > 0),
+            Btn("MapUnlinked", $"◇ 区画未設定 {unlinked.Length}", () => JumpMapIssue(unlinked), unlinked.Length > 0),
             Btn("MapInspector", mapInspector ? "図面を広げる" : "詳細", () =>
             {
                 if (mapInspector) HideMapInspector();
@@ -259,10 +259,10 @@ internal sealed partial class BurialWorkspace
                 ? VStack(4, source.Diagnostics.Where(d => d.ShapeId == id).Select(d => Label(d.Message, 12).WithKey(d.Code)).ToArray())
                 : null,
             slot && shape.BurialSpaceId is null && selected is { } spaceId
-                ? Btn("MapLinkSelected", $"選択区画 {MapCode(spaceId)} に紐付け", () => LinkMapSpace(id, spaceId))
+                ? Btn("MapLinkSelected", $"区画 {MapCode(spaceId)} と結び付ける", () => LinkMapSpace(id, spaceId))
                 : null,
-            slot ? EntityLookupPicker("MapSpace", "区画を紐付ける", LookupKindTarget.Space, hit => LinkMapSpace(id, hit.Id)).WithKey(id.ToString("N")) : null,
-            slot && shape.BurialSpaceId.HasValue ? Btn("MapUnlink", "紐付けを解除", () =>
+            slot ? EntityLookupPicker("MapSpace", "区画を結び付ける", LookupKindTarget.Space, hit => LinkMapSpace(id, hit.Id)).WithKey(id.ToString("N")) : null,
+            slot && shape.BurialSpaceId.HasValue ? Btn("MapUnlink", "区画との結び付けを解除", () =>
             {
                 if (MapShape is { } current && current.ShapeId == id) ChangeMapShape(current with { BurialSpaceId = null });
             }) : null,
@@ -316,7 +316,7 @@ internal sealed partial class BurialWorkspace
         !source.Unverified.Contains(shape.ShapeId);
 
     private string MapStatus(MapShapeDraft shape) => shape.Role == MapShapeRole.Structure ? shape.IsLocked ? "固定済みの枠" : "外枠" :
-        shape.Role == MapShapeRole.Annotation ? "文字ラベル" : shape.BurialSpaceId is null ? "未紐付け" : MapConfirmed(shape) ? "確認済み" : "要確認";
+        shape.Role == MapShapeRole.Annotation ? "文字ラベル" : shape.BurialSpaceId is null ? "区画未設定" : MapConfirmed(shape) ? "確認済み" : "要確認";
     private string MapMark(MapShapeDraft shape) => shape.Role != MapShapeRole.Slot ? "" : shape.BurialSpaceId is null ? "◇" : MapConfirmed(shape) ? "✓" : "!";
 
     private void SelectMapSpace()
@@ -352,7 +352,7 @@ internal sealed partial class BurialWorkspace
         if (space is null || space.IsDeleted || space.Input.BurialSiteId != source.Document.BurialSiteId)
             throw new UseCaseException("MAP_SPACE_INVALID", "現在の施設で有効な区画を選択してください。");
         if (mapHistory.Current.Any(s => s.BurialSpaceId == spaceId && s.ShapeId != shapeId))
-            throw new UseCaseException("MAP_SPACE_LINKED", "この区画は別の図形に紐付いています。");
+            throw new UseCaseException("MAP_SPACE_LINKED", "この区画は別の図形と結び付いています。");
         if (!source.Spaces.ContainsKey(spaceId))
             mapSource = source with { Spaces = new Dictionary<Guid, BurialSpaceListRow>(source.Spaces)
                 { [spaceId] = new(spaceId, false, space.Input, "") } };

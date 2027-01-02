@@ -44,8 +44,8 @@ internal sealed partial class MemorialWorkspace
 
     private Element DaySchedule(RegisterDraft draft)
     {
-        if (Dirty) return Label("忌日表は保存後の没年月日から算定します。", 12);
-        if (dayRule is not { } rule) return Label("「年忌・忌日設定」を確認してください。", 12);
+        if (Dirty) return Label("保存すると、没年月日をもとに忌日表を作ります。", 12);
+        if (dayRule is not { } rule) return Label("「年忌・忌日の設定」を確認してください。", 12);
         var dates = rule.Policy.Calculate(draft.Details.Input.DeathDate);
         if (dates is null) return Label("忌日表には確認済みの没年月日が必要です。", 12);
         var names = NamePairText.Format(draft.Details.Input);

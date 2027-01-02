@@ -33,7 +33,7 @@ internal sealed partial class RosterWorkspace
             !member ? Choice("GroupBy", "グループ", new[] { 0, 1, 2 }, grouping,
                 i => i switch { 1 => "地区ごと", 2 => "区分ごと", _ => "グループなし" },
                 i => { grouping = i; Changed(); }).Header("").Width(136) : null,
-            !member ? Btn("HouseholdColumnsButton", "列の設定…", () => Run(ConfigureHouseholdColumnsAsync)) : null,
+            !member ? ColumnSettings("Household", "HouseholdsGrid", HouseholdColumns()) : null,
             !member && Allowed(Permission.ManageSettings) ? Btn("ManageDirectory", "地区・区分を管理…",
                 () => Close(() => Runtime.Open(Area.Admin, Guid.Empty))) : null,
             Allowed(Permission.PortableExportOrImport) ? Btn("OpenCsvImport", "CSV取込…", () => Close(OpenImport)) : null,
@@ -124,15 +124,6 @@ internal sealed partial class RosterWorkspace
         new("PostalCode", "郵便番号", 104, h => h.PostalCodeRaw, false),
         new("Note", "備考", 200, h => h.NoteRaw?.ReplaceLineEndings(" "), false)
     ];
-
-    private async Task ConfigureHouseholdColumnsAsync(CancellationToken ct)
-    {
-        const string table = "HouseholdsGrid";
-        var result = await Runtime.Interaction.HouseholdColumnsAsync(HouseholdColumns(), Runtime.Preferences.Table(table), ct);
-        EnsureActive(ct);
-        if (result is { } layout && !Runtime.Preferences.RememberColumnLayout(table, layout.Order, layout.Hidden))
-            Error = "列の設定を保存できませんでした。";
-    }
 
     private Element People() => Table("PeopleGrid", people, p => p.Id.ToString("N"), p =>
     {

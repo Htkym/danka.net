@@ -45,7 +45,7 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
             ? Label(directory).Foreground(Theme.SecondaryText)
             : Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto],
                 Field("WorkspaceDirectory", mode == Mode.Restore ? "復旧先フォルダー" : "保存先フォルダー", directory, s => this.directory = s, japanese: false),
-                Btn("ChooseDirectory", "参照…", () => Run(async () =>
+                Btn("ChooseDirectory", "フォルダーを選ぶ…", () => Run(async () =>
                     this.directory = await runtime.Interaction.ChooseDirectoryAsync(default) ?? this.directory))
                     .Grid(column: 1).Margin(8, 0, 0, 0).VAlign(VerticalAlignment.Bottom));
         var submit = mode switch

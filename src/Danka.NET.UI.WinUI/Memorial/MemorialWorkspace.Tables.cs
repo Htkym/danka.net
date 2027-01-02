@@ -1,4 +1,5 @@
 using Danka.NET.Application.Common;
+using Danka.NET.Application.Memorial;
 using Danka.NET.Application.Settings;
 using Danka.NET.Application.Tables;
 using Danka.NET.Domain.Dates;
@@ -187,7 +188,7 @@ internal sealed partial class MemorialWorkspace
             var (source, selection, layout, page) = template.Definition;
             var (origin, glyph) = selection.Mode switch
             {
-                TableSelectionMode.MemorialYearRule => ("年忌候補", "\uE787"),
+                TableSelectionMode.MemorialYearRule => (MemorialText.ListTitle, "\uE787"),
                 TableSelectionMode.ManualSelection => ("一覧から選択", "\uE716"),
                 _ => source switch
                 {
@@ -227,7 +228,7 @@ internal sealed partial class MemorialWorkspace
     private Element TableEditor()
     {
         var draft = tableDraft!;
-        string[] labels = [Definition.DataSource == TableDataSource.Household ? "世帯" : "人選", "条件", "構図", "項目", "用紙"];
+        string[] labels = [Definition.DataSource == TableDataSource.Household ? "世帯" : "人選", "条件", "配置", "項目", "用紙"];
         var tabs = Switcher("TableTab", labels, tableStep, index => { tableStep = index; Changed(); });
         var body = tableStep switch
         {

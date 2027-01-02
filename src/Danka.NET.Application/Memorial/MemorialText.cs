@@ -2,6 +2,10 @@ namespace Danka.NET.Application.Memorial;
 
 public static class MemorialText
 {
+    public const string ListTitle = "年忌対象者一覧";
+    public const string DueDateHeader = "年忌の該当日";
+    public const string Unresolved = "計算できない記録";
+
     public static string ReviewReasons(IReadOnlyList<string> reasons) => string.Join("・", reasons.Select(reason => reason switch
     {
         "DeathYearUnknown" => "没年不明",

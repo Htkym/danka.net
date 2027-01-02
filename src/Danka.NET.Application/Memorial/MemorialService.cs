@@ -52,11 +52,11 @@ public sealed partial class MemorialService
     {
         if (ruleSetId == Guid.Empty) throw Invalid();
         var row = await transaction.Memorials.FindAsync(ruleSetId, token).ConfigureAwait(false)
-            ?? throw new UseCaseException("RULE_NOT_FOUND", "指定した年忌設定が見つかりません。");
+            ?? throw new UseCaseException("RULE_NOT_FOUND", "指定した年忌の設定が見つかりません。");
         var items = await transaction.Memorials.ItemsAsync(row.Id, token).ConfigureAwait(false);
         var input = await transaction.Memorials.ReadInputsAsync(targetYear, items, token).ConfigureAwait(false);
         try { return (MemorialCalculator.Calculate(targetYear, ToSnapshot(row, items), input, transaction.ContentChangeSequence, now), input); }
-        catch (DomainValidationException) { throw new UseCaseException("MEMORIAL_CALCULATION_INVALID", "年忌候補を計算できません。年忌設定と過去帳を確認してください。"); }
+        catch (DomainValidationException) { throw new UseCaseException("MEMORIAL_CALCULATION_INVALID", "年忌対象者一覧を表示できません。年忌の設定と過去帳を確認してください。"); }
     }
 
     private static async ValueTask<LedgerSaveResult> SaveCoreAsync(WorkspaceOperation operation, SaveMemorialRule request, CancellationToken token)
@@ -70,7 +70,7 @@ public sealed partial class MemorialService
         var row = existing ?? new MemorialRuleSet
         {
             Id = request.RuleSetId, RuleSetCode = request.RuleSetId.ToString("N"), Version = 1,
-            NameRaw = "年忌設定", Status = RuleSetStatus.Confirmed
+            NameRaw = "年忌の設定", Status = RuleSetStatus.Confirmed
         };
         var items = existing is null ? [] : (await repository.ItemsAsync(row.Id, token).ConfigureAwait(false)).ToList();
         var before = existing is null ? null : ToSnapshot(row, items);
@@ -111,6 +111,6 @@ public sealed partial class MemorialService
         new(row.Id, row.Version, row.EffectiveFromTargetYear, row.EffectiveToTargetYear, row.Status, row.LeapDayPolicy,
             row.ConfirmedByUserId, row.ConfirmedAtUtc, items.Select(value => new MemorialRuleItemSnapshot(value.Id, value.ItemCode, value.Label, value.YearOffset, value.SortOrder, value.IsEnabled)).ToArray());
 
-    private static UseCaseException Invalid() => new("VALIDATION_FAILED", "年忌設定の入力を確認してください。");
+    private static UseCaseException Invalid() => new("VALIDATION_FAILED", "年忌の設定の入力を確認してください。");
     private static UseCaseException Conflict() => new("CONFLICT", "保存先の内容が変更されています。入力を保持したまま最新の内容を確認してください。");
 }

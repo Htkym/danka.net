@@ -33,7 +33,7 @@ public sealed class MemorialCsvServiceTests : IDisposable
         Assert.Equal(batch.InputContentSequence, result.InputContentSequence); Assert.Equal(bytes.LongLength, result.BytesWritten);
         Assert.True(bytes.AsSpan(0, 3).SequenceEqual("\uFEFF"u8));
         Assert.Contains("\"状態\"", csv, StringComparison.Ordinal);
-        Assert.Contains("\"要確認\"", csv, StringComparison.Ordinal); Assert.Contains("\"算定不能\"", csv, StringComparison.Ordinal);
+        Assert.Contains("\"要確認\"", csv, StringComparison.Ordinal); Assert.Contains("\"計算できない記録\"", csv, StringComparison.Ordinal);
         Assert.Contains("\"'=架空故人\"", csv, StringComparison.Ordinal); Assert.Contains("没年不明", csv, StringComparison.Ordinal);
         Assert.DoesNotContain("RelatedHouseholdIds", csv);
         Assert.DoesNotContain("[", csv);

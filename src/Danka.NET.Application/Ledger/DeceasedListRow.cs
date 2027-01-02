@@ -6,6 +6,9 @@ public sealed record DeceasedListRow(Guid Id, long Revision, bool IsDeleted, str
 {
     public Guid PersonId { get; init; }
     public string? DharmaReadingRaw { get; init; }
+    public string Households { get; init; } = "";
+    public string? BirthDateRaw { get; init; }
+    public string? NoteRaw { get; init; }
     public override string ToString() => nameof(DeceasedListRow);
 }
 

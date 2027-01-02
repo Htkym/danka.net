@@ -24,7 +24,7 @@ internal sealed partial class RosterWorkspace
             related is not null ? VStack(8, Label("家族と関連記録", 16, true),
                 members.Count > 0 ? Choice("Representative", "代表者", options, selected,
                     p => p is null ? "未指定" : NamePairText.Format(p.NameRaw, p.DharmaNameRaw), p => Update(i => i with { RepresentativePersonId = p?.Id }), editable) : null,
-                editable ? Btn("AddFamily", "家族を追加", () => Close(() => CreatePerson(draft.Id))) : null,
+                editable ? Btn("AddFamily", "新しい家族を入力", () => Close(() => CreatePerson(draft.Id))) : null,
                 editable ? EntityLookupPicker("ExistingFamily", "名簿から家族を追加", LookupKindTarget.Person,
                     hit => Navigate(ct => OpenPersonAsync(hit.Id, draft.Id, ct, true)), text => Close(() => CreatePerson(draft.Id, text))) : null,
                 Links(draft.Id, related, false)) : null,
@@ -53,7 +53,7 @@ internal sealed partial class RosterWorkspace
             Label("管理情報", 16, true),
             Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto],
                 Field("HouseholdCode", "世帯番号", input.HouseholdCode, x => Edit(draft, h => h.SetCode(Optional(x), false)), editable, japanese: false),
-                editable && draft.Revision == 0 ? Btn("RegenerateHouseholdCode", "再生成",
+                editable && draft.Revision == 0 ? Btn("RegenerateHouseholdCode", "別の番号にする",
                     () => Edit(draft, h => h.SetCode(HouseholdCodeGenerator.Generate(), true)))
                     .Grid(column: 1).VAlign(Microsoft.UI.Xaml.VerticalAlignment.Bottom) : null),
             Field("HouseholdNote", "備考", input.NoteRaw, x => Update(i => i with { NoteRaw = Optional(x) }, textOnly: true), editable));
@@ -163,7 +163,7 @@ internal sealed partial class RosterWorkspace
         return VStack(4, Toolbar(
             Btn(key, names.GetValueOrDefault(link.HouseholdId, "登録済みの世帯"), () => Navigate(ct => FamilyByIdAsync(link.HouseholdId, ct))).SubtleButton(),
             canRemove ? Btn(key + "Remove", "関係を解除", () => Update(null)) : null),
-            editable ? Btn(key + "CopyContact", "世帯の住所・電話番号を転記",
+            editable ? Btn(key + "CopyContact", "世帯の住所・電話番号をコピー",
                 () => Run(ct => CopyContactAsync(draft, link.HouseholdId, ct))) : null,
             Field(key + "Relationship", "続柄", link.RelationshipRaw, x => Update(item => item with { RelationshipRaw = Optional(x) }), editable),
             Field(key + "Note", "関係の備考", link.NoteRaw, x => Update(item => item with { NoteRaw = Optional(x) }), editable));
@@ -179,7 +179,7 @@ internal sealed partial class RosterWorkspace
             PostalCodeRaw = source.Input.PostalCodeRaw ?? input.PostalCodeRaw,
             PhoneRaw = source.Input.PhoneRaw ?? input.PhoneRaw
         };
-        if (updated == input) { Status = "転記できる新しい連絡先はありません。"; return; }
+        if (updated == input) { Status = "新しくコピーできる連絡先はありません。"; return; }
         if ((input.AddressRaw != null && input.AddressRaw != updated.AddressRaw ||
              input.PostalCodeRaw != null && input.PostalCodeRaw != updated.PostalCodeRaw ||
              input.PhoneRaw != null && input.PhoneRaw != updated.PhoneRaw) &&

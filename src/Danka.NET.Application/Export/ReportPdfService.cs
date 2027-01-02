@@ -168,7 +168,7 @@ public sealed partial class ReportPdfService(IWorkspaceTransactionFactory transa
         if (selection.AddressLabels)
         {
             if (candidates.Length != selected.Count || candidates.Any(row => row.ReviewReasons.Count > 0 || row.Households.Count != 1))
-                throw new UseCaseException("MAILING_REVIEW_REQUIRED", "要確認事項がなく、関連世帯が1つの候補に絞ってください。");
+                throw new UseCaseException("MAILING_REVIEW_REQUIRED", "確認済みで、関連世帯が1つの方に絞ってください。");
             var ids = candidates.Select(row => row.Households[0].Id).Distinct().ToArray();
             var addresses = await repository.ReadAddressesAsync(ids, token).ConfigureAwait(false);
             if (addresses.Count != ids.Length || addresses.Values.Any(value => !value.CanMail))
@@ -181,7 +181,7 @@ public sealed partial class ReportPdfService(IWorkspaceTransactionFactory transa
         foreach (var row in batch.UnresolvedRecords.Where(row => selected.Contains((row.DeceasedRecordId, null))))
         {
             var input = known[row.DeceasedRecordId];
-            lines.Add(new(input.SecularName, input.DharmaName, Families(input.Households), "算定不能", null, MemorialText.ReviewReasons(row.Reasons)));
+            lines.Add(new(input.SecularName, input.DharmaName, Families(input.Households), MemorialText.Unresolved, null, MemorialText.ReviewReasons(row.Reasons)));
         }
         if (lines.Count != selected.Count) throw Changed();
         return new MemorialListPdf(batch.TargetYear, batch.RuleVersion, lines);
@@ -226,7 +226,7 @@ public sealed partial class ReportPdfService(IWorkspaceTransactionFactory transa
             {
                 var label = shape.BurialSpaceId is { } id ? codes.GetValueOrDefault(id) ?? throw Changed()
                     : shape.LocationNodeId is { } location ? locations!.GetValueOrDefault(location) ?? throw Changed()
-                    : shape.Role == MapShapeRole.Slot ? "未紐付け" : "";
+                    : shape.Role == MapShapeRole.Slot ? "区画未設定" : "";
                 return new NumberedPlot(shape.Bounds, string.IsNullOrWhiteSpace(shape.LabelRaw) ? label : shape.LabelRaw,
                     shape.RotationDegrees, shape.Polygon, shape.Role == MapShapeRole.Structure);
             }).ToArray();

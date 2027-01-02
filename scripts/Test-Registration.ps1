@@ -69,7 +69,7 @@ function Test-Registration {
     Invoke-Control DeathDateConfirmConversion
     Wait-Closed DeathDateConfirmConversion
     Set-Field DharmaName '架空院明光'
-    Select-Relation $successor '架空髙橋次郎' -Click
+    Select-RegisterPerson $successor '架空髙橋次郎'
     Wait-Control ($successor + 'Selected')
     Select-Relation DeathBurialSpace 'A-01'
     Wait-Control DeathBurialSpaceSelected
@@ -80,6 +80,11 @@ function Test-Registration {
     Invoke-Control PrimaryButton
     Wait-Closed Save
     if ((Get-Field DeathDate) -cne '令和七年四月十二日') { throw 'Death date was overwritten by its conversion.' }
+    Set-Field DeceasedNote '関係者と照合'
+    Select-RegisterPerson DeceasedRelated '架空髙橋次郎'
+    Invoke-DankaUI wait-for DeceasedRelatedSelected -p Name --value '追加済み　架空髙橋次郎（選択中）' -t 5000 | Out-Null
+    Wait-AutoSave
+    if ((Get-Field DeceasedNote) -cne '関係者と照合') { throw 'Adding a relative lost the note.' }
     Wait-Enabled DaySchedulePdf
     Invoke-DankaUI scroll-into-view DaySchedulePdf | Out-Null
     Test-UiPage 'day-schedule' @('DaySchedulePdf','DeathDate')

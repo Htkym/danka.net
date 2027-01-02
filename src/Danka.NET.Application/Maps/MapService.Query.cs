@@ -85,9 +85,9 @@ public sealed partial class MapService
             foreach (var shape in content.Shapes)
             {
                 if (shape.Role != MapShapeRole.Slot) continue;
-                if (shape.BurialSpaceId is not { } spaceId) { results.Add(new("UnlinkedShape", "紐付け先がない図形です。", shape.ShapeId)); continue; }
+                if (shape.BurialSpaceId is not { } spaceId) { results.Add(new("UnlinkedShape", "この図形には区画が設定されていません。", shape.ShapeId)); continue; }
                 linked.Add(spaceId);
-                if (!checks.TryGetValue(spaceId, out var status)) { results.Add(new("NeedsReview", "紐付け先の区画を確認してください。", shape.ShapeId, spaceId)); continue; }
+                if (!checks.TryGetValue(spaceId, out var status)) { results.Add(new("NeedsReview", "図形と結び付けた区画を確認してください。", shape.ShapeId, spaceId)); continue; }
                 if (status != VerificationStatus.Confirmed)
                     results.Add(new("SpaceLocationUnconfirmed", "区画の所在確認が必要です。", shape.ShapeId, spaceId));
                 var digest = MapContentDigest.Evidence(content, shape, internalAsset);

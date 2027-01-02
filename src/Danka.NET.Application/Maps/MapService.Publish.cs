@@ -75,8 +75,8 @@ public sealed partial class MapService
             var shape = shapes[index];
             if (!selected.Remove(shape.ShapeId)) continue;
             token.ThrowIfCancellationRequested();
-            if (shape.BurialSpaceId is not { } spaceId) throw new UseCaseException("MAP_SHAPE_UNLINKED", "紐付け済みの図形だけを照合できます。");
-            if (!checks.ContainsKey(spaceId)) throw new UseCaseException("MAP_SPACE_INVALID", "紐付け先の区画を確認してください。");
+            if (shape.BurialSpaceId is not { } spaceId) throw new UseCaseException("MAP_SHAPE_UNLINKED", "区画と結び付けた図形だけを照合できます。");
+            if (!checks.ContainsKey(spaceId)) throw new UseCaseException("MAP_SPACE_INVALID", "図形と結び付けた区画を確認してください。");
             var evidence = new MapVerificationRecord
             {
                 Id = Guid.NewGuid(), MapDocumentId = document.Id, SourceRevisionId = revision.Id, ShapeId = shape.ShapeId, BurialSpaceId = spaceId,
@@ -218,9 +218,9 @@ public sealed partial class MapService
         foreach (var shape in content.Shapes)
         {
             if (shape.Role != MapShapeRole.Slot) continue;
-            if (shape.BurialSpaceId is not { } spaceId) { issues.Add(new("UnlinkedShape", "紐付け先がない図形です。", shape.ShapeId)); continue; }
+            if (shape.BurialSpaceId is not { } spaceId) { issues.Add(new("UnlinkedShape", "この図形には区画が設定されていません。", shape.ShapeId)); continue; }
             linked.Add(spaceId);
-            if (!checks.TryGetValue(spaceId, out var status)) throw new UseCaseException("MAP_SPACE_INVALID", "紐付け先の区画を確認してください。");
+            if (!checks.TryGetValue(spaceId, out var status)) throw new UseCaseException("MAP_SPACE_INVALID", "図形と結び付けた区画を確認してください。");
             if (status != VerificationStatus.Confirmed) issues.Add(new("NeedsReview", "区画の現在確認が必要です。", shape.ShapeId, spaceId));
             if (shape.VerificationRecordId is not { } evidenceId || evidenceById.GetValueOrDefault(evidenceId) is not { Result: VerificationStatus.Confirmed } evidence ||
                 evidence.MapDocumentId != document.Id || evidence.ShapeId != shape.ShapeId || evidence.BurialSpaceId != spaceId ||

@@ -1,6 +1,6 @@
 # Reactor と Zendiator の統合仕様
 
-Danka.NET Alpha 2（v0.2.0-alpha.2）は .NET 11 と C# 15 を使います。WinUI 3 のアプリと実機テストは `net11.0-windows10.0.26100.0`、ほかのプロジェクトは `net11.0` が対象です。Windows 上で .NET 11 SDK（11.0.100 以降の 11.0 系）、NuGet の依存パッケージ、WinApp CLI を使います。[ビルド手順](../README.ja.md)と[試用時の手順](V0.3-OPERATION-CHECK.md)を分けて記載しています。
+Danka.NET Alpha 4（v0.2.0-alpha.4）は .NET 11 と C# 15 を使います。WinUI 3 のアプリと実機テストは `net11.0-windows10.0.26100.0`、ほかのプロジェクトは `net11.0` が対象です。Windows 上で .NET 11 SDK（11.0.100 以降の 11.0 系）、NuGet の依存パッケージ、WinApp CLI を使います。[ビルド手順](../README.ja.md)と[試用時の手順](V0.3-OPERATION-CHECK.md)を分けて記載しています。
 
 ## 構成と責務
 
@@ -27,8 +27,8 @@ WinUI の2プロジェクトでは、Reactor が参照する `System.Drawing.Com
 |---|---|---|
 | 名簿・家系図 | 「世帯一覧」「家系図」「全人物」を切り替えます。新規の世帯・代表者・家族は `RegisterHouseholdBundle` でまとめて保存します。管理者の [CSV 取込](CSV-IMPORT.md)でも、続柄を入力しただけでは親子や配偶者の関係を確定しません。 | `RosterDraftTests`、`HouseholdServiceTests`、`PeopleServiceTests`、`FamilyTreeTests`、`GenealogyTests` |
 | 過去帳・年忌 | 原記載と精度を保ち、不明な月日を補いません。和暦の換算候補には根拠と人による確認が必要です。本人を選ぶと氏名と所属世帯が表示されます。生前戒名・法名の履歴を引き継ぎ、逝去、代表者の交代、納骨をまとめて登録できます。 | `DateInputTests`、`MemorialServiceTests`、`MemorialCsvServiceTests` |
-| 表作成 | 入力担当と管理者が左のメニューまたは「過去帳・年忌」の「表出力」から表を選びます。「年忌候補」からは対象年を引き継いで年回表を開きます。人選や設定を変えると右の紙面が更新されます。 | `TableRosterTests`、`TableExportServiceTests`、`Test-Registration.ps1` |
-| 墓所・区画図 | 施設・階層・対象区画を台帳、図面、分割照合で共有します。位牌の配置を納骨と分けて保存します。名義承継・返還・分骨・改葬は元の記録を参照します。管理者の誤記訂正とは異なる操作です。 | `BurialFormTests`、`BurialServiceTests`、`MapGeometryTests`、`MapServiceTests` |
+| 表作成 | 入力担当と管理者が左のメニューまたは「過去帳・年忌」の「表作成」から表を選びます。「年忌対象者一覧」からは対象年を引き継いで年回表を開きます。人選や設定を変えると右の紙面が更新されます。 | `TableRosterTests`、`TableExportServiceTests`、`Test-Registration.ps1` |
+| 墓所・区画図 | 施設・階層・対象区画を台帳、図面、台帳と図面を並べるで共有します。位牌の配置を納骨と分けて保存します。名義承継・返還・分骨・改葬は元の記録を参照します。管理者の誤記訂正とは異なる操作です。 | `BurialFormTests`、`BurialServiceTests`、`MapGeometryTests`、`MapServiceTests` |
 | バックアップ | 暗号化バックアップ、移行用ファイルの作成、保存先と残す回数の設定、実行履歴とエラーを扱います。復旧は認証ハブから行います。 | `WorkspaceMaintenanceTests`、`WorkspaceBackupRetentionTests`、`WorkspaceRestoreTests` |
 | 設定 | 「基本設定」で台帳と端末の設定を区別します。「操作履歴」は期間、操作した人、対象で絞り込めます。利用者、寺院名、地区、区分もここで管理します。 | `OperationsTests`、`AdminSecurityServiceTests`、`DirectorySettingsTests` |
 
@@ -46,7 +46,7 @@ WinUI の2プロジェクトでは、Reactor が参照する `System.Drawing.Com
 
 世帯一覧は [RecordTable](../src/Danka.NET.UI.WinUI/RecordTable.cs) が列の表示順と非表示の設定を読み、最初の表示列に展開操作を付けます。維持費と仏数は金額や人数で並べます。列を隠しても台帳の値は変わりません。
 
-## 年忌と表出力
+## 年忌と表作成
 
 新規作成時と移行時に、設定のない台帳には標準の年忌と忌日の設定が入ります。入力担当と管理者が回忌数を選び、一周忌は没年の翌年、三回忌以降は `没年 + (回忌数 − 1)` で算定します。
 

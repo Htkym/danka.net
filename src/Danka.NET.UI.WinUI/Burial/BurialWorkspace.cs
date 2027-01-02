@@ -238,7 +238,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
             Empty("墓所を読み込めませんでした。", Btn("RetryBurial", "再試行", () => Run(LoadAsync)));
         var empty = catalog.Site is null;
         var toolbar = Toolbar(
-            empty ? null : Switcher("BurialSurface", ["台帳一覧", "図面", "分割照合"], (int)surface, SwitchSurface),
+            empty ? null : Switcher("BurialSurface", ["台帳一覧", "図面", "台帳と図面を並べる"], (int)surface, SwitchSurface),
             !empty && surface == Surface.Compare ? Btn("ComparisonLayout", Stacked ? "左右に分割" : "上下に分割", () =>
             {
                 stacked = !Stacked;

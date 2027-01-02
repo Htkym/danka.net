@@ -46,7 +46,7 @@ public sealed class MemorialCsvService(IWorkspaceTransactionFactory transactions
             var batch = sheet.Batch;
             var filter = request.Filter ?? new();
             var matching = sheet.Select(filter, request.Kind == MemorialCsvKind.MailMerge);
-            if (matching.Count == 0) throw new UseCaseException("NO_MATCHING_ROWS", "選択条件で出力できる年忌候補がありません。");
+            if (matching.Count == 0) throw new UseCaseException("NO_MATCHING_ROWS", "選んだ条件で出力できる年忌の対象者がいません。");
             var unresolved = matching.Count(r => r.Item is null);
             stream = new MemoryStream();
             SafeCsvWriter.Write(stream, matching.Select(row => Cells(row, batch.TargetYear, filter.DistrictId)).Prepend(Header), token);
@@ -96,7 +96,7 @@ public sealed class MemorialCsvService(IWorkspaceTransactionFactory transactions
         [
             year.ToString(CultureInfo.InvariantCulture), row.State switch
             {
-                MemorialReview.Unresolved => "算定不能", MemorialReview.Check => "要確認", _ => "確認済み"
+                MemorialReview.Unresolved => MemorialText.Unresolved, MemorialReview.Check => "要確認", _ => "確認済み"
             },
             string.Join("・", homes.Select(h => h.HouseholdName)), home?.RepresentativeName,
             string.IsNullOrWhiteSpace(home?.RepresentativeName) ? "" : "様", home?.PostalCode, home?.Address, home?.Phone,
@@ -112,8 +112,8 @@ public sealed class MemorialCsvService(IWorkspaceTransactionFactory transactions
         if (!Enum.IsDefined(request.Kind) || request.Filter is { } conditions && !Enum.IsDefined(conditions.Review) ||
             request.RuleSetId == Guid.Empty || request.TargetYear is < 1 or > 9999 || request.ExpectedContentSequence < 0 ||
             !string.Equals(Path.GetExtension(request.Destination), ".csv", StringComparison.OrdinalIgnoreCase))
-            throw new UseCaseException("MEMORIAL_EXPORT_INVALID", "年忌規則、対象年、表示中の内容、CSVの保存先を確認してください。");
+            throw new UseCaseException("MEMORIAL_EXPORT_INVALID", "年忌の設定、対象年、表示中の内容、CSVの保存先を確認してください。");
     }
 
-    private static UseCaseException Changed() => new("MEMORIAL_SOURCE_CHANGED", "年忌の入力または規則が変更されています。再計算して確認してください。");
+    private static UseCaseException Changed() => new("MEMORIAL_SOURCE_CHANGED", "過去帳か年忌の設定が変わりました。もう一度「対象者を表示」を押して確認してください。");
 }

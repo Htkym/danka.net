@@ -1,4 +1,3 @@
-using Danka.NET.Application.Ledger;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -7,16 +6,16 @@ namespace Danka.NET.UI.WinUI;
 
 public sealed partial class WorkspaceInteraction
 {
-    internal async ValueTask<(string[] Order, string[] Hidden)?> HouseholdColumnsAsync(
-        TableColumnDef<HouseholdListRow>[] definitions, TableLayout saved, CancellationToken ct)
+    internal async ValueTask<(string[] Order, string[] Hidden)?> ChooseColumnsAsync<T>(
+        string id, TableColumnDef<T>[] definitions, TableLayout saved, CancellationToken ct)
     {
         var order = TableLayoutResolver.Order(definitions, saved).ToList();
         var visible = TableLayoutResolver.Resolve(definitions, saved).Select(c => c.Key).ToHashSet();
         var dialog = Dialog("列の表示・並び順", "");
         var list = new StackPanel { Spacing = 4, MinWidth = 324 };
         var hint = new TextBlock { Text = "最低1つの列を表示してください。" };
-        var reset = new Button { Content = "既定の7列に戻す" };
-        AutomationProperties.SetAutomationId(reset, "HouseholdColumnsReset");
+        var reset = new Button { Content = $"既定の{definitions.Count(c => c.DefaultVisible)}列に戻す" };
+        AutomationProperties.SetAutomationId(reset, id + "ColumnsReset");
         reset.Click += (_, _) =>
         {
             order = definitions.ToList();
@@ -37,7 +36,7 @@ public sealed partial class WorkspaceInteraction
                 var index = choices.Count;
                 var check = new CheckBox { Content = column.Header, IsChecked = visible.Contains(column.Key) };
                 choices.Add(column.Key, check);
-                AutomationProperties.SetAutomationId(check, "HouseholdColumn_" + column.Key);
+                AutomationProperties.SetAutomationId(check, id + "Column_" + column.Key);
                 check.Click += (_, _) =>
                 {
                     if (check.IsChecked == true) visible.Add(column.Key);
@@ -49,11 +48,11 @@ public sealed partial class WorkspaceInteraction
                 row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
                 row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
                 row.Children.Add(check);
-                void MoveButton(int step, string id, string caption)
+                void MoveButton(int step, string direction, string caption)
                 {
                     var destination = index + step;
                     var move = new Button { Content = caption, IsEnabled = destination >= 0 && destination < order.Count };
-                    AutomationProperties.SetAutomationId(move, id + column.Key);
+                    AutomationProperties.SetAutomationId(move, id + direction + column.Key);
                     AutomationProperties.SetName(move, column.Header + "を" + caption);
                     move.Click += (_, _) =>
                     {
@@ -63,8 +62,8 @@ public sealed partial class WorkspaceInteraction
                     Microsoft.UI.Xaml.Controls.Grid.SetColumn(move, step < 0 ? 1 : 2);
                     row.Children.Add(move);
                 }
-                MoveButton(-1, "HouseholdColumnUp_", "↑ 上へ");
-                MoveButton(1, "HouseholdColumnDown_", "↓ 下へ");
+                MoveButton(-1, "ColumnUp_", "↑ 上へ");
+                MoveButton(1, "ColumnDown_", "↓ 下へ");
                 list.Children.Add(row);
             }
             UpdateEnabled();
@@ -74,7 +73,7 @@ public sealed partial class WorkspaceInteraction
         dialog.Content = new StackPanel
         {
             Spacing = 8,
-            Children = { new ScrollViewer { Content = list, MaxHeight = 380 }, hint, reset }
+            Children = { new ScrollViewer { Content = list, MaxHeight = Math.Clamp(dialog.XamlRoot.Size.Height - 260, 176, 480) }, hint, reset }
         };
         dialog.PrimaryButtonText = "適用";
         dialog.CloseButtonText = "キャンセル";

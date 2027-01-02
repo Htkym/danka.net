@@ -165,7 +165,7 @@ internal sealed class CsvInspection(CsvDocument document, CsvReferences referenc
         var identity = SearchText.Normalize(name);
         Unique((home, identity), "世帯と氏名");
         if (people.Contains((home, identity)) || people.Contains((null, identity)) || home.HasValue && deaths.Contains((home.Value, identity)))
-            Error("同名の人物または故人が登録済みです。世帯との紐付けを確認してください。");
+            Error("同名の人物または故人が登録済みです。所属する世帯を確認してください。");
         var input = new PersonInput(name, Optional("読み"), Optional("郵便番号"), Optional("住所"), Optional("電話番号"),
             CsvDate.Parse(Optional("生年月日"), Optional("日付精度")), Optional("備考"));
         PersonService.ValidateInput(input);
@@ -203,7 +203,7 @@ internal sealed class CsvInspection(CsvDocument document, CsvReferences referenc
             }
         }
         if (people[(home, identity)].Any(p => p.Id != existing?.Id) || people.Contains((null, identity)))
-            Error("同名の人物が登録済みです。既存人物に紐付ける場合は名簿氏名を入力してください。");
+            Error("同名の人物が登録済みです。名簿にいる方を選ぶときは「名簿氏名」を入力してください。");
         var date = CsvDate.Parse(Optional("没年月日"), Optional("日付精度"));
         if (date is null) return;
         var relationship = Optional("続柄");

@@ -20,12 +20,12 @@ internal sealed partial class MemorialWorkspace
     private Element Candidates()
     {
         if (rules.Count == 0)
-            return Empty("年忌設定が見つかりません。", Btn("OpenRuleSettings", "年忌・忌日設定を開く", () => SelectSection(Section.Rules)));
+            return Empty("年忌の設定が見つかりません。", Btn("OpenRuleSettings", "年忌・忌日の設定を開く", () => SelectSection(Section.Rules)));
         var conditions = Toolbar(
             RuleChoice(),
             Field("CandidateYear", "対象年", year, x => { year = x; ClearResults(); Changed(); }, !Dirty, japanese: false).Width(100),
-            Btn("CalculateCandidates", "候補を算定", () => Run(CalculateAsync), !Dirty && selectedRuleId != Guid.Empty, primary: true),
-            Allowed(Permission.ExportLedgerPdf) ? Btn("CandidateYearTable", "年回表を出力…",
+            Btn("CalculateCandidates", "対象者を表示", () => Run(CalculateAsync), !Dirty && selectedRuleId != Guid.Empty, primary: true),
+            Allowed(Permission.ExportLedgerPdf) ? Btn("CandidateYearTable", "年回表を作る…",
                 () => SelectSection(Section.Tables, Integer(year, "対象年")),
                 !Dirty && NumericInput.TryParse(year, out var target) && target is >= 1 and <= 9999) : null,
             Allowed(Permission.ExportMemorialCsv) ? Btn("ExportMemorialCsv", "確認一覧CSV…",
@@ -34,28 +34,28 @@ internal sealed partial class MemorialWorkspace
             Allowed(Permission.ExportMemorialCsv) ? Btn("ExportMailMergeCsv", "宛名差し込みCSV…",
                 () => Run(ct => ExportAsync(MemorialCsvKind.MailMerge, ct)),
                 !Dirty && batch is not null && MatchesBatch(batch) && visible.Any(row => row.CanMail))
-                .ToolTip("確認済みで宛先が一つに決まる候補のみ") : null,
+                .ToolTip("確認済みで宛先が一つに決まる方のみ") : null,
             CandidatePdfButton(false), CandidatePdfButton(true));
         if (batch is null)
-            return ListArea(conditions, Empty("対象年を指定して候補を算定してください。"));
+            return ListArea(conditions, Empty("対象年を入力し、「対象者を表示」を押してください。"));
 
-        var summary = $"候補 {batch.Candidates.Count}件　算定不能 {batch.UnresolvedRecords.Count}件";
+        var summary = $"対象者 {batch.Candidates.Count}件　{MemorialText.Unresolved} {batch.UnresolvedRecords.Count}件";
         var toolbar = VStack(8, conditions, Toolbar(
             Search("CandidateSearch", filter.Search, x => FilterCandidates(filter with { Search = x }), "俗名・戒名（法名）・世帯・年忌"),
-            Switcher("CandidateFilter", ["すべて", "要確認", "算定不能", "確認済み"], (int)filter.Review,
+            Switcher("CandidateFilter", ["すべて", "要確認", MemorialText.Unresolved, "確認済み"], (int)filter.Review,
                 i => FilterCandidates(filter with { Review = (MemorialReview)i })),
             Choice("CandidateDistrict", "地区", (Guid[])[Guid.Empty, ..candidateDistricts.Keys], filter.DistrictId ?? Guid.Empty,
                 id => id == Guid.Empty ? "すべての地区" : candidateDistricts[id],
                 id => FilterCandidates(filter with { DistrictId = id == Guid.Empty ? null : id })).Width(160),
             Label(summary, 12)));
-        if (visible.Count == 0) return ListArea(toolbar, Empty(sheet!.Rows.Count == 0 ? "指定年の候補はありません。" : "条件に合う行がありません。"));
+        if (visible.Count == 0) return ListArea(toolbar, Empty(sheet!.Rows.Count == 0 ? "この年の対象者はいません。" : "条件に合う記録がありません。"));
         return ListArea(toolbar, Table("MemorialCandidatesGrid", visible, row => row.Key, Inspect,
-            ("確認", 112, row => CandidateBadge(row)),
+            ("確認", 158, row => CandidateBadge(row)),
             ("俗名", 140, row => row.Name),
             ("戒名・法名", 144, row => row.Dharma),
             ("年忌", 112, row => row.Label),
-            ("理論日", 120, row => row.Due),
-            ("算定根拠", 176, row => row.Calculation),
+            (MemorialText.DueDateHeader, 148, row => row.Due),
+            ("該当理由", 176, row => row.Calculation),
             ("要確認事項", 280, row => row.Reasons),
             ("関連世帯", 196, row => row.Families)));
     }
@@ -70,7 +70,7 @@ internal sealed partial class MemorialWorkspace
 
     private static StatusCell CandidateBadge(MemorialRow row)
     {
-        var text = row.State switch { MemorialReview.Unresolved => "算定不能", MemorialReview.Check => "要確認", _ => "確認済み" };
+        var text = DisplayText.Of(row.State);
         return new(text, row.State != MemorialReview.Confirmed, "CandidateStatus" + row.Key, $"{text}　{NamePairText.Format(row.Name, row.Dharma)}の過去帳を開く",
             row.Reasons.Length > 0 ? row.Reasons : "過去帳を開く");
     }
@@ -95,10 +95,10 @@ internal sealed partial class MemorialWorkspace
     private async Task CalculateAsync(CancellationToken ct)
     {
         var rule = rules.FirstOrDefault(r => r.Id == selectedRuleId && r.Snapshot.Status == RuleSetStatus.Confirmed)
-            ?? throw new UseCaseException("RULE_REQUIRED", "年忌設定を選択してください。");
+            ?? throw new UseCaseException("RULE_REQUIRED", "年忌の設定を選んでください。");
         var target = Integer(year, "対象年");
         if (target < rule.Snapshot.EffectiveFromTargetYear || target > (rule.Snapshot.EffectiveToTargetYear ?? 9999))
-            throw new UseCaseException("YEAR_OUT_OF_RANGE", "選択中の年忌設定で算定できる対象年を入力してください。");
+            throw new UseCaseException("YEAR_OUT_OF_RANGE", "選んだ年忌の設定が有効な範囲で対象年を入力してください。");
 
         ClearResults();
         var request = new PrepareMemorialSheet(target, rule.Id);
@@ -133,6 +133,6 @@ internal sealed partial class MemorialWorkspace
         Status = $"{title}を{saved.CandidateRows + saved.UnresolvedRows}件保存しました。";
         await Runtime.Files.OfferOutputActionsAsync(path, ct);
 
-        static UseCaseException Recalculate() => new("MEMORIAL_CALCULATION_REQUIRED", "現在の条件でもう一度算定してください。");
+        static UseCaseException Recalculate() => new("MEMORIAL_CALCULATION_REQUIRED", "現在の条件でもう一度「対象者を表示」を押してください。");
     }
 }

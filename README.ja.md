@@ -1,46 +1,48 @@
 # Danka.NET
 
-[English](README.md) · [Alpha 2 をダウンロード（Windows x64）](https://github.com/Htkym/danka.net/releases/tag/v0.2.0-alpha.2) · [使い方ガイド](https://htkym.github.io/danka.net/) · [利用範囲と代替手順](docs/V0.3-SCOPE.md) · [架空データでの動作確認](docs/V0.3-OPERATION-CHECK.md)
+[English](README.md) · [Alpha 4 をダウンロード（Windows x64）](https://github.com/Htkym/danka.net/releases/tag/v0.2.0-alpha.4) · [使い方ガイド](https://htkym.github.io/danka.net/) · [利用範囲と代替手順](docs/V0.3-SCOPE.md) · [架空データでの動作確認](docs/V0.3-OPERATION-CHECK.md)
 
 Danka.NET は、寺務の記録と墓所を管理する Windows アプリです。世帯と家系図、過去帳、年忌、墓所、区画図、変更履歴を一つの台帳にまとめ、パソコンの中に暗号化して保存します。
 
-**Alpha 2（v0.2.0-alpha.2）は架空の記録でお試しください。** 寺院の実見本との照合、担当者による通し確認、配布先のパソコンでの受入は済んでいません。実際の記録の取込や本運用は、担当者が利用範囲を確認してから判断してください。
+**Alpha 4（v0.2.0-alpha.4）は架空の記録でお試しください。** 寺院の実見本との照合、担当者による通し確認、配布先のパソコンでの受入は済んでいません。実際の記録の取込や本運用は、担当者が利用範囲を確認してから判断してください。
 
-## Alpha 2 で試すこと
+## Alpha 4 で試すこと
 
 - **名簿・家系図** で[世帯と家族を登録](site/content/ふだんの操作/01-household.md)します。世帯番号は自動で入ります。「列の設定…」で世帯番号や維持費、墓の有無、仏数を一覧に加えられます。
 - `Ctrl+K` で氏名や戒名・法名、電話番号を探せます。登録済みの連絡先は、直すと[自動で保存](site/content/はじめに/04-basics.md)されます。新規登録や削除は、対象を確かめてからボタンを押します。
 - [家系図](site/content/ふだんの操作/10-family-tree.md)では、続柄の候補を原本と照合して親子や配偶者をつなぎます。PDF の「檀家お渡し用」では世帯番号と内部備考を省きます。両方を載せた「寺務控え」は寺院で保管します。
-- **過去帳・年忌** で故人を登録するときは、名簿の候補を押し、チェック印の付いた氏名と所属世帯を確認します。日本語 IME を使っているときは、氏名や住所の欄で日本語入力に、電話番号や西暦年の欄で直接入力に切り替わります。
-- 左の **表作成** から[縦書きの年回表](site/content/ふだんの操作/11-tables.md)を作ります。書体や載せる項目を選び、よく使う表をひな形として残せます。
+- **過去帳・年忌** で **故人を追加** を押し、[名簿の一覧](site/content/ふだんの操作/03-register.md)で世帯、生年月日、戒名・法名を見比べて本人を選びます。過去帳の「列の設定…」では、世帯一覧とは別に列を選んで並べ替えられます。日本語 IME を使っているときは、氏名や住所の欄で日本語入力に、電話番号や西暦年の欄で直接入力に切り替わります。
+- 左の **表作成** から[縦書きの年回表](site/content/ふだんの操作/11-tables.md)を作ります。一覧から人を選んだり書体を変えたりすると、右の印刷プレビューに反映されます。「表を選び直す」で別の表に切り替えられます。
 - **墓所・区画図** では[墓地や位牌堂の枠を描き](site/content/ふだんの操作/06-map.md)、中に墓所や位牌を並べます。来訪者に渡す案内図は、位置と掲載内容を確かめてから更新します。
 - 管理者は **設定** で利用者や操作履歴を確認できます。**バックアップ** で控えを取り、空のフォルダーに復旧して記録を照合します。
 
 ## Windows にインストールする
 
-[Alpha 2 の配布ページ](https://github.com/Htkym/danka.net/releases/tag/v0.2.0-alpha.2)から、Windows x64 用の ZIP、2ページのインストール手順書、画像入りのオフラインガイドを入手できます。ZIP の照合用の値も同じページで確認できます。.NET 11 と Windows App SDK は同梱しています。今使っている Windows ユーザーだけにインストールされます。
+[Alpha 4 の配布ページ](https://github.com/Htkym/danka.net/releases/tag/v0.2.0-alpha.4)から、Windows x64 用の ZIP、2ページのインストール手順書、画像入りのオフラインガイドを入手できます。ZIP の照合用の値も同じページで確認できます。.NET 11 と Windows App SDK は同梱しています。今使っている Windows ユーザーだけにインストールされます。
+
+**Alpha 2 から更新するとき**は、控えを作ってアプリを閉じ、前回と同じ場所にインストールします。台帳の形式は同じです。今までの台帳をそのまま開けます。年忌 CSV の状態を使って集計している方は「算定不能」を「計算できない記録」に読み替えてください。列名と順序は同じです。
 
 **Alpha 1 やベータ版から更新するとき**は、旧版でバックアップを取り、回復コードの控えを確かめてから[台帳の移行手順](site/content/はじめに/06-upgrade.md)に進みます。管理者が更新すると、台帳のコピーが第5版になります。新しい台帳に世帯の読みと操作履歴の理由欄は引き継ぎません。個人の読み、世帯番号、変更前後の記録は残ります。元の台帳とバックアップを別々に保管し、更新後の台帳を旧版で開かないでください。
 
 元の表を使って別の台帳を作り直すときは、[CSV 取込](docs/CSV-IMPORT.md)を使えます。図面や操作履歴は CSV から復元できません。
 
-1. `Danka.NET-0.2.0-alpha.2-win-x64.zip` を用意し、開く前に下の手順で ZIP の値を照合します。
+1. `Danka.NET-0.2.0-alpha.4-win-x64.zip` を用意し、開く前に下の手順で ZIP の値を照合します。
 2. ZIP を右クリックして **すべて展開** を選びます。展開先の `インストール手順.txt` を読み、同梱の `SHA256SUMS.txt` でセットアップを照合します。インストーラーの署名も確認します。
-3. **インストール.bat** をダブルクリックします。`Danka.NET-0.2.0-alpha.2-win-x64-setup.exe` が起動したら、**インストール**、**完了** の順に押します。
-4. 自動で開かないときは、スタートメニューかデスクトップの鯉のアイコンから **Danka.NET** を開きます。起動画面の **ガイド** の横に **v0.2.0-alpha.2** と表示されることを確かめます。
+3. **インストール.bat** をダブルクリックします。`Danka.NET-0.2.0-alpha.4-win-x64-setup.exe` が起動したら、**インストール**、**完了** の順に押します。
+4. 自動で開かないときは、スタートメニューかデスクトップの鯉のアイコンから **Danka.NET** を開きます。起動画面の **ガイド** の横に **v0.2.0-alpha.4** と表示されることを確かめます。
 
 ### 管理者がファイルを照合する
 
 ZIP を保存したフォルダーで PowerShell を開いて実行します。結果を、配布元か管理者から ZIP とは別に入手した SHA-256 と見比べます。
 
 ```powershell
-(Get-FileHash -LiteralPath './Danka.NET-0.2.0-alpha.2-win-x64.zip' -Algorithm SHA256).Hash
+(Get-FileHash -LiteralPath './Danka.NET-0.2.0-alpha.4-win-x64.zip' -Algorithm SHA256).Hash
 ```
 
 展開先のフォルダーで Windows PowerShell を開き、次のコマンドを実行します。最初にインストーラーの SHA-256、次に署名に使った証明書の SHA-256 が表示されます。
 
 ```powershell
-$file = './Danka.NET-0.2.0-alpha.2-win-x64-setup.exe'
+$file = './Danka.NET-0.2.0-alpha.4-win-x64-setup.exe'
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
 $cert = (Get-AuthenticodeSignature -LiteralPath $file).SignerCertificate
 $sha = [Security.Cryptography.SHA256]::Create()
@@ -80,7 +82,7 @@ winapp run src/Danka.NET.UI.WinUI/Danka.NET.UI.WinUI.csproj --arch x64 --detach
 
 ## タグからインストーラーを作る
 
-配布版は [Semantic Versioning](https://semver.org/lang/ja/) に従い、`v0.2.0-alpha.2` のような Git タグで管理します。変更が残っていない状態で対象タグをチェックアウトし、.NET SDK 11.0.101 以降、PowerShell 7.4 以降と [Inno Setup 7](https://jrsoftware.org/isdl.php) を用意します。
+配布版は [Semantic Versioning](https://semver.org/lang/ja/) に従い、`v0.2.0-alpha.4` のような Git タグで管理します。変更が残っていない状態で対象タグをチェックアウトし、.NET SDK 11.0.101 以降、PowerShell 7.4 以降と [Inno Setup 7](https://jrsoftware.org/isdl.php) を用意します。
 
 ```powershell
 ./scripts/Build-WindowsInstaller.ps1 -Compiler 'C:\path\to\ISCC.exe'

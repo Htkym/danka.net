@@ -59,6 +59,9 @@ public sealed class OperationsTests
         var imported = row with { Event = entry with { EntityType = "CsvImportBatch", Action = "ApproveCsvImport",
             ChangesJson = """{"formatVersion":1,"changes":{"Kind":2,"RowCount":6}}""" } };
         Assert.Equal([("種別", "過去帳"), ("行数", "6")], imported.RecordedValues());
+        var exported = row with { Event = entry with { EntityType = "DatasetMetadata", Action = "ExportMemorialCsv",
+            ChangesJson = """{"changes":{"result":{"CandidateRows":6,"UnresolvedRows":1}}}""" } };
+        Assert.Equal([("出力結果・年忌の対象件数", "6"), ("出力結果・計算できない記録の件数", "1")], exported.RecordedValues());
         var unknown = row with { Event = entry with { ChangesJson = """{"after":{"EntryKind":93,"Other":"原文"}}""" } };
         Assert.Equal([new("記録の種別", "—", "93"), new("Other", "—", "原文")], unknown.Differences());
         var user = row with { Event = entry with { EntityType = "AppUser", Action = "Update",

@@ -416,11 +416,46 @@ function Test-Roster {
     Invoke-DankaUI wait-for RosterSearch -p HasKeyboardFocus --value True -t 3000 | Out-Null
 }
 
+function Select-RegisterPerson([string]$Id, [string]$Name) {
+    Invoke-Control $Id
+    Wait-Enabled DeathPersonSearch
+    Set-Field DeathPersonSearch $Name
+    $rows = @(Get-UiControls | Where-Object {
+        $_.automationId -match '^DeathPerson-[0-9a-f]{32}$' -and $_.name.StartsWith("$Name　", [StringComparison]::Ordinal)
+    })
+    if ($rows.Count -ne 1) { throw "Expected one match for $Name in $Id, found $($rows.Count)" }
+    Invoke-Control $rows[0].automationId
+    Wait-Closed DeathPersonSearch
+}
+
+function Test-DeceasedColumns {
+    $standard = '俗名、戒名・法名、没年、没年月日・原記載、確認、年齢の原記載、読み、戒名・法名の読み、世帯数'
+    Invoke-Control DeceasedColumnsButton
+    Wait-Enabled DeceasedColumn_Households
+    Invoke-DankaUI invoke DeceasedColumn_Households --action toggle-on | Out-Null
+    Invoke-Control DeceasedColumnUp_Households
+    Invoke-DankaUI invoke DeceasedColumn_RecordedAge --action toggle-off | Out-Null
+    Test-UiPage 'register-columns' @('DeceasedColumn_Note','DeceasedColumn_BirthDate','DeceasedColumnsReset','PrimaryButton')
+    Invoke-Control PrimaryButton
+    Invoke-DankaUI wait-for DeceasedGrid -p Name --value '俗名、戒名・法名、没年、没年月日・原記載、確認、読み、戒名・法名の読み、世帯名、世帯数' -t 5000 | Out-Null
+    Invoke-Control DeceasedColumnsButton
+    Invoke-Control DeceasedColumnsReset
+    Invoke-Control PrimaryButton
+    Invoke-DankaUI wait-for DeceasedGrid -p Name --value $standard -t 5000 | Out-Null
+}
+
 function Test-Memorial {
     Invoke-Control NavMemorial
+    Invoke-DankaUI wait-for MemorialSections1 -p Name --value '年忌対象者一覧' -t 5000 | Out-Null
+    Invoke-DankaUI wait-for MemorialSections3 -p Name --value '年忌・忌日の設定' -t 5000 | Out-Null
     Invoke-Control NewDeceased
-    Wait-Control DeceasedSubject
-    Select-Relation DeceasedSubject '山田' -ExpectedName '架空山田太郎' -Click
+    Wait-Enabled DeathPersonSearch
+    $first = Find-Control '^DeathPerson-[0-9a-f]{32}$'
+    Test-UiPage 'person-picker' @('DeathPersonSearch','DeathPersonFilter0','DeathPersonFilter1','DeathPersonCreate',$first)
+    Set-Field DeathPersonSearch '架空山田太郎'
+    Invoke-DankaUI wait-for DeathPersonFilter0 -p Name --value '未登録 1人（選択中）' -t 5000 | Out-Null
+    Invoke-DankaUI focus DeathPersonSearch | Out-Null
+    Send-Keys 'down enter'
     Wait-Enabled SecularName
     if ((Get-Field SecularName) -cne '架空山田太郎') { throw 'Wrong person.' }
     Invoke-DankaUI wait-for DeceasedSubjectSelected -p Name --value '本人　架空山田太郎（選択中）' -t 3000 | Out-Null
@@ -435,6 +470,11 @@ function Test-Memorial {
     Set-Field DeathDate '2025年'
     Set-Field DharmaName '架空院釋明信'
     Set-Field DharmaReading 'かくういんしゃくみょうしん'
+    Invoke-Control ReselectDeceased
+    Wait-Enabled DeathPersonSearch
+    Invoke-Control CloseButton
+    Wait-Enabled ReselectDeceased
+    if ((Get-Field DeathDate) -cne '2025年' -or (Get-Field DharmaName) -cne '架空院釋明信') { throw 'Reselection lost the draft.' }
     $inherited = Find-Control '^DeceasedFamily[0-9a-f]{32}Relation$'
     if ((Get-Field $inherited) -cne '父') { throw 'Household membership was not inherited.' }
     $successor = Find-Control '^DeathSuccessor[0-9a-f]{32}$'
@@ -446,10 +486,10 @@ function Test-Memorial {
     if ((Get-Field DeathDateYear) -ne '2025' -or (Get-Field DeathDateMonth) -or (Get-Field DeathDateDay)) { throw 'Unexpected calendar components.' }
     Invoke-Control DeathDateDetails
     Wait-Closed DeathDateYear
-    Invoke-DankaUI focus TextBox --root DeceasedRelated | Out-Null
-    Invoke-DankaUI send-keys '架空山田花子' --via send-input --verbatim | Out-Null
-    Wait-Control DeceasedRelated-Create
-    Invoke-DankaUI click DeceasedRelated-Create | Out-Null
+    Invoke-Control DeceasedRelated
+    Wait-Enabled DeathPersonSearch
+    Set-Field DeathPersonSearch '架空山田花子'
+    Invoke-Control DeathPersonCreate
     Wait-Enabled InlineName
     if ((Get-Field InlineName) -cne '架空山田花子') { throw 'Wrong inline name.' }
     Test-UiPage 'inline-person' @('InlineReading','InlineRegister','InlineCancel')
@@ -460,7 +500,7 @@ function Test-Memorial {
     Set-Field $relation '娘'
     if ((Get-UiControls | Where-Object automationId -eq 'Save').isEnabled) { throw 'Representative replacement is required.' }
     Wait-Enabled $successor
-    Select-Relation $successor '架空山田花子'
+    Select-RegisterPerson $successor '架空山田花子'
     Wait-Control ($successor + 'Selected')
     Invoke-Control Save
     Invoke-Control PrimaryButton
@@ -468,6 +508,7 @@ function Test-Memorial {
     if ((Get-Field $relation) -cne '娘') { throw 'Inline relationship was lost.' }
     Invoke-DankaUI scroll-into-view SecularName | Out-Null
     Test-UiPage 'deceased' @('DeceasedFamilyTree','SecularName','DharmaName')
+    Test-DeceasedColumns
     Invoke-Control MemorialSections3
     Wait-Enabled JodoRuleItems
     Invoke-DankaUI wait-for Anniversary1 --value On -t 3000 | Out-Null
@@ -478,14 +519,16 @@ function Test-Memorial {
     Wait-AutoSave
     Invoke-Control MemorialSections1
     Wait-Enabled CalculateCandidates
+    Invoke-DankaUI wait-for CalculateCandidates -p Name --value '対象者を表示' -t 5000 | Out-Null
     Test-UiPage 'year' @('CandidateYear','CalculateCandidates','ExportMemorialCsv') @('CandidateRule')
     Set-Field CandidateYear 2026
     Invoke-Control CalculateCandidates
     Wait-Enabled ExportMemorialCsv
     $badge = Find-Control '^CandidateStatus'
-    Test-UiPage 'candidates' @('CandidateFilter1','ExportMemorialCsv',$badge)
+    Invoke-DankaUI wait-for CandidateFilter2 -p Name --value '計算できない記録' -t 5000 | Out-Null
+    Test-UiPage 'candidates' @('CandidateFilter1','ExportMemorialCsv','MemorialCandidatesGrid-Sort-年忌の該当日','MemorialCandidatesGrid-Sort-該当理由',$badge)
     Invoke-Control $badge
-    Wait-Control BackToCandidates
+    Invoke-DankaUI wait-for BackToCandidates -p Name --value '年忌対象者一覧に戻る' -t 5000 | Out-Null
     if ((Get-Field DeathDate) -cne '2025年') { throw 'Partial date changed.' }
     Invoke-Control BackToCandidates
     Invoke-Control ExportMemorialCsv

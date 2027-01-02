@@ -125,7 +125,7 @@ public sealed partial class MapService
     {
         var spaces = await transaction.Maps.SiteChecksAsync(siteId, token).ConfigureAwait(false);
         if (shapes.Any(shape => shape.BurialSpaceId is { } id && !spaces.ContainsKey(id)))
-            throw new UseCaseException("MAP_SPACE_INVALID", "紐付け先の区画と地図の施設を確認してください。");
+            throw new UseCaseException("MAP_SPACE_INVALID", "図形に設定した区画と、区画図の施設を確認してください。");
         if (shapes.Any(shape => shape.LocationNodeId.HasValue))
         {
             var locations = await transaction.Burials.LocationsAsync(siteId, token).ConfigureAwait(false);

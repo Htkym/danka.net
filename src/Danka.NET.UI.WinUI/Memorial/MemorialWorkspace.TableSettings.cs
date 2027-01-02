@@ -88,7 +88,7 @@ internal sealed partial class MemorialWorkspace
             }, value => EditSelection(selection with { RowSortOrder = value })),
             draft.BuiltInKey is { } key ? Btn("TableReset", "標準設定に戻す", () => Run(async ct =>
             {
-                if (!await Runtime.Interaction.ConfirmAsync("標準設定に戻す", "この表の対象・構図・項目・用紙の設定を初期状態に戻します。", ct)) return;
+                if (!await Runtime.Interaction.ConfirmAsync("標準設定に戻す", "この表の対象・配置・項目・用紙の設定を初期状態に戻します。", ct)) return;
                 EnsureActive(ct);
                 if (tableDraft?.Id != draft.Id || section != Section.Tables) throw TableChanged();
                 tableDraft = tableDraft with { Definition = TableTemplates.Default(key) };
@@ -151,7 +151,7 @@ internal sealed partial class MemorialWorkspace
                     Page = Definition.Page with { NumberStyle = i == 0 ? NumberStyle.Kanji : NumberStyle.Arabic }
                 }});
             }),
-            Label("構図", 14, true),
+            Label("配置", 14, true),
             Toolbar(Btn("TableBands", "上下2段", () =>
             {
                 TablePlacement[] positions = [TablePlacement.UpperBand, TablePlacement.LowerBandRight, TablePlacement.LowerBandLeft];
@@ -258,7 +258,7 @@ internal sealed partial class MemorialWorkspace
         return VStack(4,
             Toolbar(Choice("TableFont", "書体（フォント）", fonts, page.FontFamilyName, s => s ?? $"自動（{automatic ?? "標準書体"}）",
                     value => EditPage(Definition.Page with { FontFamilyName = value })).Width(220),
-                Btn("TableRefreshFonts", "PCのフォントを再読込", () => Run(async ct =>
+                Btn("TableRefreshFonts", "書体の一覧を更新", () => Run(async ct =>
                 {
                     var id = tableDraft!.Id;
                     var refreshed = await Task.Run(SystemFontCatalog.Refresh, ct);

@@ -20,7 +20,7 @@ internal sealed partial class BurialWorkspace
                     Btn("PublishedMap-" + t.DocumentId, t.InternalNameRaw + " を開く", () => OpenPublished(t))
                         .WithKey(t.DocumentId.ToString())).ToArray()),
                 PublishedMapTargetState.NoPublishedMap => Badge("この区画を含む公開版がありません"),
-                _ => Badge("この区画は図形に紐付いていません")
+                _ => Badge("この区画は図面上の図形と結び付いていません")
             },
             CanEdit && !usable ? Badge(DisplayText.Of(row.Input.UsageStatus) + "の区画です。使用状況を確認してください。", true) : null,
             Label("使用権", 16, true),

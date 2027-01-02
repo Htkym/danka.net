@@ -15,7 +15,7 @@ function Test-MapEditing {
     }
 
     function Wait-MapTestCount([string]$Id, [int]$Count) {
-        $label = if ($Id -eq 'MapUnlinked') { "◇ 未紐付け $Count" } else { "⚠ 未確認 $Count" }
+        $label = if ($Id -eq 'MapUnlinked') { "◇ 区画未設定 $Count" } else { "⚠ 未確認 $Count" }
         Invoke-DankaUI wait-for $Id -p Name --value $label -t 30000 | Out-Null
     }
 

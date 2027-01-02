@@ -15,7 +15,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
     private IReadOnlyList<MemorialRuleDetails> rules = [];
 
     protected override bool Dirty => section == Section.Tables ? TableDirty :
-        pending != Pending.Edit || current != original || initialPersonName is not null || HasNewPersonChanges;
+        pending != Pending.Edit || current is RegisterDraft { Revision: 0 } || current != original || initialPersonName is not null || HasNewPersonChanges;
     protected override bool CanSave => section == Section.Tables ? CanSaveTable :
         Dirty && initialPersonName is null && !HasNewPersonChanges && (pending switch
         {
@@ -65,11 +65,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
         var id = Runtime.TakeTarget(Area.Memorial, out var registerDeath);
         records = await ReadDeceasedAsync(search, trash, ct);
         if (id is null) return;
-        if (registerDeath)
-        {
-            StartDeceased();
-            await SelectSubjectAsync((RegisterDraft)current!, id.Value, ct);
-        }
+        if (registerDeath) await SelectSubjectAsync(id.Value, ct);
         else await OpenDeceasedAsync(id.Value, ct);
     }
 
@@ -84,7 +80,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
             _ => Rules()
         };
         return Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()],
-            Switcher("MemorialSections", ["過去帳", "年忌候補", "表出力", "年忌・忌日設定"], (int)section, i => SelectSection((Section)i))
+            Switcher("MemorialSections", ["過去帳", MemorialText.ListTitle, "表作成", "年忌・忌日の設定"], (int)section, i => SelectSection((Section)i))
                 .Margin(0, 0, 0, 12),
             main.WithKey(section.ToString()).Grid(row: 1));
     }
@@ -104,7 +100,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
             _ => "保存"
         };
         var header = pending != Pending.Edit ? Badge(saveLabel, true)
-            : section == Section.Candidates ? Btn("BackToCandidates", "年忌候補に戻る", Escape) : null;
+            : section == Section.Candidates ? Btn("BackToCandidates", MemorialText.ListTitle + "に戻る", Escape) : null;
         return Detail(title, RegisterEditor(draft).WithKey(draft.Id.ToString("N")), Escape, saveLabel, header);
     }
 
@@ -133,6 +129,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
         current = original = value;
         pending = Pending.Edit;
         initialPersonName = null;
+        lastRelated = null;
         CancelNewPerson();
     }
 
@@ -187,7 +184,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
             var apply = await CaptureRuleSave(rule)(Operation(rule, SameDraft), ct);
             CheckSelection();
             apply();
-            Status = "年忌・忌日設定を保存しました。";
+            Status = "年忌・忌日の設定を保存しました。";
             return;
         }
 

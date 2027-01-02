@@ -4,6 +4,7 @@ using Danka.NET.Application.Tables;
 using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Tables;
 using Danka.NET.Infrastructure.Pdf;
+using Microsoft.UI.Xaml;
 
 namespace Danka.NET.UI.WinUI;
 
@@ -15,14 +16,10 @@ internal sealed partial class MemorialWorkspace
     private TableTemplateDetails? tableDraft;
     private TableTemplateDetails? savedTable;
     private TableSelectionSpec tableSelection = null!;
-    private TablePdf? tableRows;
-    private readonly HashSet<Guid> omitted = [];
-    private CancellationTokenSource? readingTable;
-    private string tableReadError = "";
     private int tableYear = DateTime.Today.Year;
     private string tableYearInput = "";
-    private int tablePage, tableStep;
-    private bool editingTable;
+    private int tableStep;
+    private bool fullPreview;
 
     private bool TableDirty => tableDraft != savedTable;
     private bool CanSaveTable => TableDirty && Allowed(Permission.EditLedger) &&
@@ -40,65 +37,84 @@ internal sealed partial class MemorialWorkspace
         tableFonts = fonts;
         templates = items;
         tableYear = targetYear ?? tableYear;
-        var selected = targetYear is null ? items.FirstOrDefault(x => x.Id == tableDraft?.Id) : null;
-        OpenTable(selected ?? items.First(x => x.BuiltInKey == "nenkaibyou"));
+        if (targetYear.HasValue) OpenTable(items.First(x => x.BuiltInKey == "nenkaibyou"));
     }
 
-    private void OpenTable(TableTemplateDetails draft, bool edit = false)
+    private void OpenTable(TableTemplateDetails draft, int step = 0)
     {
         ResetAutoSave();
         savedTable = draft.Revision > 0 ? draft : null;
         tableDraft = draft;
-        editingTable = edit;
-        tableStep = 0;
+        tableStep = step;
+        fullPreview = false;
         tableYearInput = tableYear.ToString();
         tableSelection = draft.Definition.Selection;
+        tableSearch = "";
+        selectedOnly = false;
         RefreshTable();
     }
 
-    private void NewTable(TableTemplateDetails? from)
+    private void NewTable(TableTemplateDetails? source)
     {
-        Close(() =>
-        {
-            var source = templates.FirstOrDefault(x => x.Id == from?.Id);
-            var name = source is null ? "" : source.NameRaw + " のコピー";
-            var definition = source?.Definition ?? TableTemplates.Default("manual-vertical");
-            OpenTable(new(Guid.NewGuid(), 0, name, source?.DescriptionRaw, null,
-                templates.Max(x => x.SortOrder) + 1, definition), true);
-        });
+        var name = source is null ? "" : source.NameRaw + " のコピー";
+        var definition = source?.Definition ?? TableTemplates.Default("manual-vertical");
+        OpenTable(new(Guid.NewGuid(), 0, name, source?.DescriptionRaw, null,
+            templates.Max(x => x.SortOrder) + 1, definition), 1);
+        Changed();
     }
 
-    private void SelectTable(Guid id, bool edit)
+    private void ChooseAnotherTable() => Close(ClearTable);
+
+    private void ClearTable()
     {
-        if (tableDraft?.Id == id && edit)
-        {
-            editingTable = true;
-            Changed();
-            return;
-        }
-        Close(() => OpenTable(templates.First(t => t.Id == id), edit));
+        StopTableWork();
+        tableDraft = savedTable = null;
+        tableRoster = null;
+        fullPreview = false;
     }
 
     private void EscapeTable()
     {
-        if (editingTable) Close(() => editingTable = false);
+        if (fullPreview) { fullPreview = false; Changed(); }
+        else if (tableStep != 0) { tableStep = 0; Changed(); }
+        else if (tableDraft is not null) ChooseAnotherTable();
     }
 
-    private void DiscardTable() => OpenTable(savedTable ?? templates[0], editingTable && savedTable is not null);
-
-    private void EditTable(TableTemplateDetails next, bool textOnly = false)
+    private void DiscardTable()
     {
-        if (Busy || section != Section.Tables || tableDraft?.Id != next.Id || tableDraft == next) return;
-        var wasDirty = TableDirty;
-        var selectionChanged = tableDraft.Definition.Selection != next.Definition.Selection ||
-            tableDraft.Definition.DataSource != next.Definition.DataSource;
-        var groupingChanged = tableDraft.Definition.Layout.SkipEmptyGroups != next.Definition.Layout.SkipEmptyGroups;
+        if (savedTable is not null) OpenTable(savedTable, tableStep);
+        else ClearTable();
+    }
+
+    private void EditTable(TableTemplateDetails next, TableSelectionSpec? activeSelection = null)
+    {
+        if (Busy || section != Section.Tables || tableDraft?.Id != next.Id) return;
+        if (tableDraft == next)
+        {
+            if (activeSelection is not null) SetTargets(activeSelection);
+            return;
+        }
+        var previous = tableDraft.Definition;
+        var selectionChanged = previous.Selection != next.Definition.Selection || previous.DataSource != next.Definition.DataSource;
+        var reload = previous.Layout.SkipEmptyGroups != next.Definition.Layout.SkipEmptyGroups ||
+            previous.Page.NumberStyle != next.Definition.Page.NumberStyle;
         tableDraft = next with { Revision = tableDraft.Revision };
+        if (selectionChanged)
+        {
+            var target = activeSelection ?? next.Definition.Selection;
+            var reset = previous.DataSource != next.Definition.DataSource || target.Mode != tableSelection.Mode;
+            if (reset)
+            {
+                selectedOnly = false;
+                tableSearch = "";
+            }
+            tableSelection = target;
+            RefreshTable(reset);
+        }
+        else if (reload) RefreshTable(reset: false);
+        else if (previous != next.Definition) RefreshPreview();
         NotifyDraftChanged();
-        if (selectionChanged) tableSelection = next.Definition.Selection;
-        if (selectionChanged || groupingChanged) RefreshTable();
-        if (!textOnly) Changed();
-        else if (!wasDirty || !AutoSaveActive || !TableDirty) DetailChanged();
+        Changed();
     }
 
     private Func<Guid, CancellationToken, Task<Action>>? CaptureTableAutoSave()
@@ -114,6 +130,7 @@ internal sealed partial class MemorialWorkspace
                 tableDraft = tableDraft! with { Revision = saved.Revision };
                 templates = draft.Revision == 0 ? [.. templates, saved] :
                     templates.Select(t => t.Id == draft.Id ? saved : t).ToArray();
+                RefreshTable(reset: false);
             };
         };
     }
@@ -137,240 +154,95 @@ internal sealed partial class MemorialWorkspace
         if (section != Section.Tables || !templates.Contains(item)) throw TableChanged();
         var request = new DeleteTableTemplate(Operation(("DeleteTable", item)), id, item.Revision);
         await Send(Permission.EditLedger, (bus, token) => bus.SendAsync(request, token), ct);
+        EnsureActive(ct);
         templates = templates.Where(t => t.Id != id).ToArray();
-        if (tableDraft?.Id == id) OpenTable(templates[0]);
         Status = "テンプレートを削除しました。";
     });
-
-    private void RefreshTable()
-    {
-        readingTable?.Cancel();
-        omitted.Clear();
-        tablePage = 0;
-        tableRows = null;
-        tableReadError = "";
-        if (tableDraft is not { } draft) return;
-        var query = new GetTableRows(draft.Definition with { Selection = tableSelection }, tableYear);
-        _ = ReadRowsAsync(query);
-
-        async Task ReadRowsAsync(GetTableRows request)
-        {
-            using var pending = CancellationTokenSource.CreateLinkedTokenSource(SessionToken);
-            readingTable = pending;
-            try
-            {
-                var rows = await Send(Permission.ExportLedgerPdf, (bus, token) => bus.SendAsync(request, token), pending.Token);
-                EnsureActive(pending.Token);
-                if (readingTable == pending && tableDraft?.Id == draft.Id) tableRows = rows;
-            }
-            catch (Exception e) when (e is not OutOfMemoryException)
-            {
-                if (readingTable == pending && !pending.IsCancellationRequested) tableReadError = ErrorMessage(e);
-            }
-            finally
-            {
-                if (readingTable == pending)
-                {
-                    readingTable = null;
-                    if (!pending.IsCancellationRequested && section == Section.Tables) Changed();
-                }
-            }
-        }
-    }
 
     private Element Tables()
     {
         if (!Allowed(Permission.ExportLedgerPdf)) return Empty("表の作成と印刷には入力担当または管理者の権限が必要です。");
-        if (tableDraft is not { } draft) return Empty("テンプレートを読み込んでいます。");
-        var compact = Narrow || editingTable;
-        var main = Grid([GridSize.Px(compact ? 0 : 250), GridSize.Star()], [GridSize.Star()],
-            compact ? null : WithToolbar(NewTableButton(),
-                FormScroll(VStack(10, templates.Select(TemplateCard).ToArray()))).Margin(right: 12),
-            TableContents(draft, compact).Grid(column: 1));
-        return Split(main, editingTable ? TableEditor : null);
+        if (templates.Count == 0) return Empty("表を読み込んでいます。");
+        if (tableDraft is not { } draft) return TableGallery().WithKey("TableGallery");
+
+        var name = string.IsNullOrWhiteSpace(draft.NameRaw) ? "新しい表" : draft.NameRaw;
+        var header = Grid([GridSize.Auto, GridSize.Star(), GridSize.Auto], [GridSize.Auto],
+            Btn("TableBack", "‹  表を選び直す", ChooseAnotherTable).ToolTip("表の一覧に戻る"),
+            Label(name, 19, true).TextTrimming(TextTrimming.CharacterEllipsis).Set(t => t.MaxLines = 1)
+                .VAlign(VerticalAlignment.Center).ToolTip(name).Margin(14, 0).Grid(column: 1),
+            HStack(8,
+                Btn("TableSavePdf", "PDFを保存…", () => OutputTable(print: false), CanOutputTable),
+                Btn("TablePrint", "印刷…", () => OutputTable(print: true), CanOutputTable, true)).Grid(column: 2));
+        var sidebar = Math.Clamp((Runtime.Window.Content.XamlRoot?.Size.Width ?? 1200) * .33, 360, 472);
+        return WithToolbar(header, Grid([GridSize.Px(fullPreview ? 0 : sidebar), GridSize.Star()], [GridSize.Star()],
+            fullPreview ? null : TableEditor().Margin(right: 14),
+            TablePreviewPane().Grid(column: 1))).WithKey(draft.Id.ToString("N"));
     }
 
-    private Element NewTableButton() => Btn("TableNew", "＋ 新しいテンプレートを作る", () => NewTable(null));
-
-    private Element TemplateCard(TableTemplateDetails item)
+    private Element TableGallery()
     {
-        var id = item.BuiltInKey ?? item.Id.ToString("N");
-        var selected = tableDraft?.Id == item.Id;
-        return Border(VStack(6,
-            Btn("TableSelect-" + id, item.NameRaw, () => SelectTable(item.Id, false), primary: selected)
-                .HAlign(Microsoft.UI.Xaml.HorizontalAlignment.Stretch).ToolTip(item.NameRaw),
-            item.DescriptionRaw is { Length: > 0 } text ? Label(text, 12).Foreground(Theme.SecondaryText) : null,
-            TemplateActions(item))).Background(Theme.CardBackground).CornerRadius(8).Padding(8).WithKey(id);
-    }
-
-    private Element TemplateActions(TableTemplateDetails item)
-    {
-        var id = item.BuiltInKey ?? item.Id.ToString("N");
-        return Toolbar(Btn("TableEdit-" + id, "設定を編集", () => SelectTable(item.Id, true)),
-            Btn("TableDuplicate-" + id, "複製", () => NewTable(item)),
-            item.BuiltInKey is null ? Btn("TableDelete-" + id, "削除", () => DeleteTable(item.Id)) : null);
-    }
-
-    private Element TableContents(TableTemplateDetails draft, bool compact)
-    {
-        var annual = tableSelection.Mode == TableSelectionMode.MemorialYearRule;
-        var manual = tableSelection.Mode == TableSelectionMode.ManualSelection;
-        var count = tableRows?.Groups.Sum(g => g.Rows.Count(row => !omitted.Contains(row.Id))) ?? 0;
-        var emptyHeaders = draft.Definition.Layout is { SkipEmptyGroups: false, ShowGroupHeader: true } &&
-            tableRows?.Groups.Any(g => g.Title.Length != 0) == true;
-        var canOutput = (count > 0 || emptyHeaders) && (!annual || tableYearInput == tableYear.ToString());
-        var options = VStack(8,
-            compact && !editingTable ? Toolbar(
-                Choice("TableSelect", "テンプレート", templates, savedTable!, x => x.NameRaw, x => SelectTable(x.Id, false)).Width(248),
-                TemplateActions(draft), NewTableButton()) : Label(draft.NameRaw, 20, true),
-            annual ? TableYearBar() : null,
-            manual ? AddTablePerson(draft.Definition.DataSource) : TableFilters(),
-            TableFontBar("Table"),
-            !editingTable && (AutoSaveActive || TableDirty) ? AutoSaveActive ? AutoSaveBar() :
-                Toolbar(Btn("Save", "保存", Save, CanSaveTable, true), Btn("CancelEdit", "元に戻す", DiscardTable)) : null);
-        var actions = Toolbar(Label($"出力する記録　{count:N0}件", 14, true),
-            Btn("TablePreview", "印刷プレビュー…", () => OutputTable(TableOutput.Preview), canOutput, true),
-            Btn("TableSavePdf", "PDFを保存…", () => OutputTable(TableOutput.Save), canOutput),
-            Btn("TablePrint", "このまま印刷…", () => OutputTable(TableOutput.Print), canOutput));
-        return Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star(), GridSize.Auto],
-            options.Margin(bottom: 8), TableRecordList(manual).Grid(row: 1), actions.Grid(row: 2).Margin(top: 8));
-    }
-
-    private Element TableYearBar()
-    {
-        void SetYear(int target)
+        Element Row(TableTemplateDetails template)
         {
-            if (target is < 1 or > 9999) { Error = "対象年は1年から9999年までの西暦で入力してください。"; Changed(); return; }
-            Error = "";
-            tableYearInput = target.ToString();
-            tableYear = target;
-            RefreshTable();
-            Changed();
+            var id = template.BuiltInKey ?? template.Id.ToString("N");
+            var (source, selection, layout, page) = template.Definition;
+            var (origin, glyph) = selection.Mode switch
+            {
+                TableSelectionMode.MemorialYearRule => ("年忌候補", "\uE787"),
+                TableSelectionMode.ManualSelection => ("一覧から選択", "\uE716"),
+                _ => source switch
+                {
+                    TableDataSource.Deceased => ("過去帳", "\uE8A5"),
+                    TableDataSource.Person => ("名簿", "\uE716"),
+                    _ => ("世帯", "\uE80A")
+                }
+            };
+            var direction = layout.WritingDirection == WritingDirection.Vertical ? "縦書き" : "横書き";
+            var paper = $"{page.PaperSize} {(page.Orientation == TableOrientation.Portrait ? "縦" : "横")}";
+            var details = $"{origin}　・　{direction}　・　{paper}";
+            var content = Grid([GridSize.Auto, GridSize.Star(), GridSize.Auto], [GridSize.Auto],
+                Icon(FontIcon(glyph, fontSize: 24)).Foreground(Theme.AccentText).VAlign(VerticalAlignment.Center),
+                VStack(4, Label(template.NameRaw, 17, true),
+                    Label(details, 13).Foreground(Theme.SecondaryText),
+                    template.DescriptionRaw is { Length: > 0 } notes ? Label(notes, 13) : null)
+                    .Margin(16, 0).Grid(column: 1),
+                Icon(FontIcon("\uE76C", fontSize: 14)).VAlign(VerticalAlignment.Center).Grid(column: 2));
+            return Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto],
+                Button(content, () => { OpenTable(template); Changed(); })
+                    .AutomationId("TableSelect-" + id).AutomationName($"{template.NameRaw}　{details}")
+                    .HAlign(HorizontalAlignment.Stretch).HorizontalContentAlignment(HorizontalAlignment.Stretch)
+                    .Padding(16, 12),
+                HStack(6, Btn("TableDuplicate-" + id, "複製", () => NewTable(template))
+                        .AutomationName(template.NameRaw + "を複製"),
+                    template.BuiltInKey is null ? Btn("TableDelete-" + id, "削除", () => DeleteTable(template.Id))
+                        .AutomationName(template.NameRaw + "を削除") : null)
+                    .VAlign(VerticalAlignment.Center).Grid(column: 1).Margin(left: 12)).WithKey(id);
         }
 
-        return Toolbar(Field("TableYear", "対象年（西暦）", tableYearInput, x => { tableYearInput = x; Changed(); }, japanese: false).Width(120),
-            Btn("TableApplyYear", "表示", () => SetYear(NumericInput.TryParse(tableYearInput, out var n) ? n : 0)),
-            Label(JapaneseDateFormatter.FormatEraYear(tableYear), 16, true),
-            Btn("TablePreviousYear", "◀ 前年", () => SetYear(tableYear - 1), tableYear > 1),
-            Btn("TableThisYear", "今年", () => SetYear(DateTime.Today.Year)),
-            Btn("TableNextYear", "来年", () => SetYear(DateTime.Today.Year + 1)),
-            Btn("TableFollowingYear", "翌年 ▶", () => SetYear(tableYear + 1), tableYear < 9999));
+        return WithToolbar(Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto],
+                Label("表を選ぶ", 24, true).VAlign(VerticalAlignment.Center),
+                Btn("TableNew", "＋ 新しい表を作る", () => NewTable(null), primary: true).Grid(column: 1)),
+            FormScroll(VStack(10, templates.Select(Row).ToArray()).Margin(right: 12))).MaxWidth(960).Margin(12, 14);
     }
 
-    private Element TableFilters()
+    private Element TableEditor()
     {
-        Element Filter(string id, string label, LookupKind kind, Guid[]? active, Func<Guid[]?, TableSelectionSpec> set)
+        var draft = tableDraft!;
+        string[] labels = [Definition.DataSource == TableDataSource.Household ? "世帯" : "人選", "条件", "構図", "項目", "用紙"];
+        var tabs = Switcher("TableTab", labels, tableStep, index => { tableStep = index; Changed(); });
+        var body = tableStep switch
         {
-            var items = tableLookups.Where(t => t.Kind == kind && (t.IsActive || active?.Contains(t.Id) == true)).ToDictionary(x => x.Id);
-            var multiple = active is { Length: > 1 };
-            var selected = active is [var single] ? single : Guid.Empty;
-            return Choice<Guid>(id, label, (Guid[])[Guid.Empty, .. items.Keys], selected,
-                key => key == Guid.Empty ? multiple ? $"指定の{active!.Length}件" : "すべて" : items[key].LabelRaw,
-                key => SetTargets(set(key == Guid.Empty ? null : [key]))).Width(144);
-        }
-
-        return Toolbar(
-            Filter("TableDistrict", "地区", LookupKind.District, tableSelection.DistrictIds, ids => tableSelection with { DistrictIds = ids }),
-            Filter("TableCategory", "区分", LookupKind.HouseholdCategory, tableSelection.CategoryIds, ids => tableSelection with { CategoryIds = ids }),
-            tableSelection.Mode == TableSelectionMode.MemorialYearRule ? Check("TableIncludeUnconfirmed", "要確認の故人も含める",
-                tableSelection.IncludeUnconfirmedDates, value => SetTargets(tableSelection with { IncludeUnconfirmedDates = value })) : null,
-            Btn("TableAll", "絞り込みを解除", () => SetTargets(tableSelection with { DistrictIds = null, CategoryIds = null }),
-                tableSelection.DistrictIds is not null || tableSelection.CategoryIds is not null),
-            KeepTargets("この条件を保存"));
-    }
-
-    private Element KeepTargets(string label) => Btn("TableKeepTargets", label, () => EditSelection(tableSelection),
-        tableSelection != tableDraft!.Definition.Selection);
-
-    private void SetTargets(TableSelectionSpec selected)
-    {
-        tableSelection = selected;
-        RefreshTable();
-        Changed();
-    }
-
-    private Element AddTablePerson(TableDataSource source)
-    {
-        var (type, label) = source switch
-        {
-            TableDataSource.Deceased => (LookupKindTarget.Deceased, "故人"),
-            TableDataSource.Person => (LookupKindTarget.Person, "人物"),
-            _ => (LookupKindTarget.Household, "世帯")
+            0 => TableParticipants(),
+            1 => FormScroll(TableTargetSettings().Margin(right: 10)),
+            2 => FormScroll(TableLayoutSettings().Margin(right: 10)),
+            3 => FormScroll(TableSlotSettings().Margin(right: 10)),
+            _ => FormScroll(TablePageSettings().Margin(right: 10))
         };
-        var draftId = tableDraft!.Id;
-        return Toolbar(EntityLookupPicker("TableAdd", $"＋ {label}を追加", type, hit =>
-        {
-            var ids = tableSelection.SavedTargetIds ?? [];
-            if (Busy || section != Section.Tables || ids.Contains(hit.Id) || tableDraft?.Id != draftId ||
-                tableDraft.Definition.DataSource != source || tableSelection.Mode != TableSelectionMode.ManualSelection) return;
-            SetTargets(tableSelection with { SavedTargetIds = [..ids, hit.Id] });
-        }, includes: id => tableSelection.SavedTargetIds?.Contains(id) == true)
-            .Width(280).WithKey($"TableAdd-{draftId:N}"), KeepTargets("この人選を保存"));
-    }
-
-    private Element TableRecordList(bool manual)
-    {
-        if (tableReadError.Length != 0) return Empty(tableReadError, Btn("TableRetry", "再試行", () => { RefreshTable(); Changed(); }));
-        if (tableRows is null) return Empty("対象を読み込んでいます。");
-        var ids = tableSelection.SavedTargetIds ?? [];
-        if (tableRows.RowCount == 0 && (!manual || ids.Length == 0))
-            return Empty(manual ? "名前を検索して、表に載せる記録を追加してください。" : "対象の記録はありません。");
-        const int pageSize = 40;
-        var total = manual ? ids.Length : tableRows.RowCount;
-        var pages = (total + pageSize - 1) / pageSize;
-        var start = tablePage * pageSize;
-        var entries = new List<Element>();
-        if (manual)
-        {
-            var names = tableRows.Groups.SelectMany(g => g.Rows).DistinctBy(r => r.Id).ToDictionary(r => r.Id, r => r.Name);
-            for (var i = start; i < Math.Min(start + pageSize, total); i++)
-            {
-                var index = i;
-                var id = ids[i];
-                var name = names.GetValueOrDefault(id, "表示できない記録");
-                void Move(int direction)
-                {
-                    var next = ids.ToArray();
-                    (next[index], next[index + direction]) = (ids[index + direction], ids[index]);
-                    SetTargets(tableSelection with { SavedTargetIds = next, RowSortOrder = RowSortOrder.ManualOrder });
-                }
-                entries.Add(Toolbar(Label($"{i + 1}　{name}"),
-                    Btn($"TableUp-{id:N}", "↑ 上へ", () => Move(-1), i > 0),
-                    Btn($"TableDown-{id:N}", "↓ 下へ", () => Move(1), i + 1 < total),
-                    Btn($"TableRemove-{id:N}", "外す", () => SetTargets(tableSelection with { SavedTargetIds = ids.Where(x => x != id).ToArray() })))
-                    .WithKey(id.ToString("N")));
-            }
-        }
-        else
-        {
-            var offset = 0;
-            foreach (var group in tableRows.Groups)
-            {
-                var first = Math.Max(0, start - offset);
-                var end = Math.Min(group.Rows.Count, start + pageSize - offset);
-                if (first < end && group.Title.Length > 0)
-                {
-                    var subtitle = group.Subtitle.Length == 0 ? "" : $"（{group.Subtitle}没）";
-                    var unit = tableDraft!.Definition.DataSource == TableDataSource.Household ? "世帯" : "名";
-                    entries.Add(Label($"{group.Title}{subtitle}　{group.Rows.Count:N0}{unit}", 16, true).Margin(top: 6));
-                }
-                for (var i = first; i < end; i++)
-                {
-                    var row = group.Rows[i];
-                    entries.Add(Check($"TableInclude-{offset + i}", row.Name, !omitted.Contains(row.Id), include =>
-                    {
-                        if (include) omitted.Remove(row.Id); else omitted.Add(row.Id);
-                        Changed();
-                    }));
-                }
-                offset += group.Rows.Count;
-                if (offset >= start + pageSize) break;
-            }
-        }
-        var body = FormScroll(VStack(6, entries.ToArray())).WithKey($"Targets{tablePage}");
-        return pages <= 1 ? body : WithToolbar(Toolbar(
-            Btn("TableRowsPrevious", "◀ 前へ", () => { tablePage--; Changed(); }, tablePage > 0),
-            Label($"{tablePage + 1} / {pages}"),
-            Btn("TableRowsNext", "次へ ▶", () => { tablePage++; Changed(); }, tablePage + 1 < pages)), body);
+        var footer = !TableDirty && !AutoSaving ? null : AutoSaveActive ? AutoSaveBar() :
+            Toolbar(Btn("Save", draft.Revision == 0 ? "表を登録" : "設定を保存", Save, CanSaveTable, true).ToolTip("Ctrl+S"),
+                draft.Revision == 0 ? Btn("CancelEdit", "作成をやめる", ChooseAnotherTable) :
+                    Btn("CancelEdit", "元に戻す", () => { DiscardTable(); Changed(); }));
+        return Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star(), GridSize.Auto],
+            tabs.Margin(bottom: 12), body.WithKey("TableTabBody" + tableStep).Grid(row: 1),
+            footer?.Margin(top: 8).Grid(row: 2));
     }
 }

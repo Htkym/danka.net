@@ -56,6 +56,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
         if (WorkspaceArea == Area.Tables)
         {
             section = Section.Tables;
+            EditingComposition.Changed += OnTableComposition;
             var year = Runtime.TakeTableYear();
             await ReadRulesAsync(ct);
             await ReadTablesAsync(year, ct);

@@ -45,6 +45,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
     protected virtual Task SaveAsync(CancellationToken ct) => Task.CompletedTask;
     protected virtual void Discard() { }
     protected virtual void Escape() { }
+    protected virtual void OnVisibilityChanged(bool shown) { }
     protected virtual void OnUnmount() { }
 
     public sealed override Element Render()
@@ -82,6 +83,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
         UseEffect(() =>
         {
             if (visible) Runtime.Guard.Current = this;
+            OnVisibilityChanged(visible);
         }, visible);
         UseEffect(() =>
         {
@@ -110,7 +112,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
     protected void EnsureActive(CancellationToken ct) => guard.EnsureActive(ct);
     protected Guid Operation<T>(T snapshot, Func<T, T, bool>? matches = null) where T : notnull =>
         operation.For(snapshot, matches);
-    private bool Active => visible && !lifetime.IsCancellationRequested && !owner.CancellationToken.IsCancellationRequested;
+    protected bool Active => visible && !lifetime.IsCancellationRequested && !owner.CancellationToken.IsCancellationRequested;
     protected void Changed() { if (Active) changed(); }
     protected void DetailChanged() { if (Active) (detailChanged ?? changed)(); }
     protected void Run(Func<CancellationToken, Task> action) => _ = RunAsync(action);

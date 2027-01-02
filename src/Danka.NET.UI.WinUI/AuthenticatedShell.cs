@@ -75,18 +75,19 @@ internal sealed partial class AuthenticatedShell : Component<SessionLease>
         var backupStatus = admin && warning
             ? (Element)Button(backup, () => _ = SwitchAsync(Area.Protection)).SubtleButton().AutomationName($"{label}　バックアップを開く")
             : backup;
-        var title = TitleBar(temple.Length == 0 ? "Danka.NET" : $"Danka.NET　{temple}").AutoRefreshDragRegions()
-            .Content(HStack(8, runtime.Lifecycle.IsDemo ? Badge("試用台帳").ToolTip(path) : null,
+        var header = Grid([GridSize.Auto, GridSize.Star(), GridSize.Auto], [GridSize.Auto],
+            HStack(12, runtime.Lifecycle.IsDemo ? Badge("試用台帳").ToolTip(path) : null,
                 width >= 1200 ? Badge(runtime.Preferences.AutoSaveEnabled ? "自動保存オン" : "自動保存オフ")
-                    .AutomationId("AutoSaveBadge").ToolTip(path) : null,
-                EntityLookupPicker("GlobalSearch", "台帳を横断検索", LookupKindTarget.All,
-                    hit => _ = SwitchAsync(hit.Target, hit.Id)).Provide(WorkspaceRuntime.Lease, Props)
-                    .Width(Math.Clamp(width - 838, 160, 384)),
-                backupStatus.AutomationId("BackupStatus").ToolTip(status.LastSuccessfulAtUtc is { } at
-                    ? $"最終成功　{at.ToLocalTime():yyyy/MM/dd HH:mm}" : "バックアップ成功の記録がありません")))
-            .RightHeader(HStack(8, user, Btn("Lock", "ロック", () => _ = LockAsync()).SubtleButton()));
+                    .AutomationId("AutoSaveBadge").ToolTip(path) : null).VAlign(VerticalAlignment.Center),
+            EntityLookupPicker("GlobalSearch", "台帳を横断検索", LookupKindTarget.All,
+                hit => _ = SwitchAsync(hit.Target, hit.Id)).Provide(WorkspaceRuntime.Lease, Props)
+                .MaxWidth(480).Margin(16, 0).Grid(column: 1),
+            HStack(8, backupStatus.AutomationId("BackupStatus").ToolTip(status.LastSuccessfulAtUtc is { } at
+                    ? $"最終成功　{at.ToLocalTime():yyyy/MM/dd HH:mm}" : "バックアップ成功の記録がありません"),
+                user.MaxWidth(172), Btn("Lock", "ロック", () => _ = LockAsync()).SubtleButton()).Grid(column: 2))
+            .Padding(16, 6);
         return Grid([GridSize.Px(wide ? 220 : 108), GridSize.Star()], [GridSize.Auto, GridSize.Auto, GridSize.Star()],
-            title.Grid(columnSpan: 2), LockWarning().Grid(row: 1, columnSpan: 2), navigation.Grid(row: 2),
+            header.Grid(columnSpan: 2), LockWarning().Grid(row: 1, columnSpan: 2), navigation.Grid(row: 2),
             Border(Grid([GridSize.Star()], [GridSize.Star()], mounted.Select(item =>
                 Border(Workspace(item.Key).Provide(WorkspaceRuntime.Location, (item.Key, item.Key == area)))
                     .IsVisible(item.Key == area).WithKey($"{item.Key}-{item.Value}")).ToArray())
@@ -183,6 +184,7 @@ internal sealed partial class AuthenticatedShell : Component<SessionLease>
             if (generation != settingsRead || session.CancellationToken.IsCancellationRequested) return;
             temple = "寺院名を取得できません";
         }
+        runtime.Window.Title = temple.Length == 0 ? "Danka.NET" : $"Danka.NET　{temple}";
         refresh();
     }
 }

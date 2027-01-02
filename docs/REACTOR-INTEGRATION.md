@@ -21,13 +21,13 @@ WinUI の2プロジェクトでは、Reactor が参照する `System.Drawing.Com
 
 ## 画面と操作
 
-認証ハブで保存先の作成、再開、形式更新、復旧、回復コードの確認、ログインを扱います。ログイン後は寺院名、自動保存とバックアップの状態、利用者、ロック操作をタイトルバーに表示します。管理者だけが「バックアップ」と「設定」を開けます。
+認証ハブで保存先の作成、再開、形式更新、復旧、回復コードの確認、ログインを扱います。ログイン後は Windows 標準のタイトルバーに寺院名を表示します。その下のツールバーに横断検索、自動保存とバックアップの状態、利用者、ロック操作をまとめています。管理者だけが「バックアップ」と「設定」を開けます。
 
 | 領域 | 操作とデータの扱い | 主な検証先 |
 |---|---|---|
 | 名簿・家系図 | 「世帯一覧」「家系図」「全人物」を切り替えます。新規の世帯・代表者・家族は `RegisterHouseholdBundle` でまとめて保存します。管理者の [CSV 取込](CSV-IMPORT.md)でも、続柄を入力しただけでは親子や配偶者の関係を確定しません。 | `RosterDraftTests`、`HouseholdServiceTests`、`PeopleServiceTests`、`FamilyTreeTests`、`GenealogyTests` |
 | 過去帳・年忌 | 原記載と精度を保ち、不明な月日を補いません。和暦の換算候補には根拠と人による確認が必要です。本人を選ぶと氏名と所属世帯が表示されます。生前戒名・法名の履歴を引き継ぎ、逝去、代表者の交代、納骨をまとめて登録できます。 | `DateInputTests`、`MemorialServiceTests`、`MemorialCsvServiceTests` |
-| 表作成 | 入力担当と管理者が左のメニューまたは「過去帳・年忌」の「表出力」から開けます。「年忌候補」から年回表を開くと対象年を引き継ぎます。 | `TableExportServiceTests`、`Test-Registration.ps1` |
+| 表作成 | 入力担当と管理者が左のメニューまたは「過去帳・年忌」の「表出力」から表を選びます。「年忌候補」からは対象年を引き継いで年回表を開きます。人選や設定を変えると右の紙面が更新されます。 | `TableRosterTests`、`TableExportServiceTests`、`Test-Registration.ps1` |
 | 墓所・区画図 | 施設・階層・対象区画を台帳、図面、分割照合で共有します。位牌の配置を納骨と分けて保存します。名義承継・返還・分骨・改葬は元の記録を参照します。管理者の誤記訂正とは異なる操作です。 | `BurialFormTests`、`BurialServiceTests`、`MapGeometryTests`、`MapServiceTests` |
 | バックアップ | 暗号化バックアップ、移行用ファイルの作成、保存先と残す回数の設定、実行履歴とエラーを扱います。復旧は認証ハブから行います。 | `WorkspaceMaintenanceTests`、`WorkspaceBackupRetentionTests`、`WorkspaceRestoreTests` |
 | 設定 | 「基本設定」で台帳と端末の設定を区別します。「操作履歴」は期間、操作した人、対象で絞り込めます。利用者、寺院名、地区、区分もここで管理します。 | `OperationsTests`、`AdminSecurityServiceTests`、`DirectorySettingsTests` |

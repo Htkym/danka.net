@@ -64,7 +64,7 @@ internal static class Program
             MinWidth = Math.Min(960, area.Width), MinHeight = Math.Min(600, area.Height),
             Backdrop = BackdropChoice.Of(BackdropKind.Mica),
             Icon = WindowIcon.FromPath(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico")),
-            ExtendsContentIntoTitleBar = true
+            ExtendsContentIntoTitleBar = false
         }.WithPersistence("main", WindowStartPosition.CenterOnPrimary), host => host.Reconciler.Pool.Enabled = false);
     }
 }

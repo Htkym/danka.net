@@ -1,5 +1,4 @@
 using Danka.NET.Application.Tables;
-using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Memorial;
 using Danka.NET.Domain.Tables;
 using Danka.NET.Infrastructure.Pdf;
@@ -9,39 +8,21 @@ namespace Danka.NET.UI.WinUI;
 internal sealed partial class MemorialWorkspace
 {
     private TableTemplateDefinition Definition => tableDraft!.Definition;
-    private void EditSelection(TableSelectionSpec value) =>
-        EditTable(tableDraft! with { Definition = Definition with { Selection = value } });
-    private void EditLayout(TableLayoutSpec value, bool textOnly = false) =>
-        EditTable(tableDraft! with { Definition = Definition with { Layout = value } }, textOnly);
+    private void EditSelection(TableSelectionSpec value)
+    {
+        var saved = TableRoster.TemplateSelection(Definition.Selection, tableSelection, value);
+        EditTable(tableDraft! with { Definition = Definition with { Selection = saved } }, value);
+    }
+    private void EditLayout(TableLayoutSpec value) =>
+        EditTable(tableDraft! with { Definition = Definition with { Layout = value } });
     private void EditPage(TablePageSpec value) =>
         EditTable(tableDraft! with { Definition = Definition with { Page = value } });
-
-    private Element TableEditor()
-    {
-        var draft = tableDraft!;
-        string[] steps = ["対象", "構図", "項目", "用紙・書体"];
-        var tabs = Toolbar(steps.Select((text, i) => Btn($"TableStep{i}", $"{i + 1} {text}", () =>
-        {
-            tableStep = i;
-            DetailChanged();
-        }, primary: tableStep == i)).ToArray());
-        var body = tableStep switch
-        {
-            0 => TableTargetSettings(),
-            1 => TableLayoutSettings(),
-            2 => TableSlotSettings(),
-            _ => TablePageSettings()
-        };
-        return Detail(draft.Revision == 0 ? "新しいテンプレート" : "テンプレートの設定",
-            VStack(12, tabs, body.WithKey($"{draft.Id:N}-{tableStep}")), EscapeTable,
-            draft.Revision == 0 ? "登録する" : "保存");
-    }
 
     private Element TableTargetSettings()
     {
         var draft = tableDraft!;
         var source = Definition.DataSource;
-        var selection = Definition.Selection;
+        var selection = tableSelection;
         var annual = selection.Mode == TableSelectionMode.MemorialYearRule;
         var manual = selection.Mode == TableSelectionMode.ManualSelection;
         var deceased = source == TableDataSource.Deceased;
@@ -60,16 +41,16 @@ internal sealed partial class MemorialWorkspace
         }).ToArray();
         return VStack(10,
             Field("TableName", "テンプレート名（必須）", draft.NameRaw,
-                value => EditTable(tableDraft! with { NameRaw = value }, true)),
+                value => EditTable(tableDraft! with { NameRaw = value })),
             Field("TableNotes", "用途メモ", draft.DescriptionRaw,
-                value => EditTable(tableDraft! with { DescriptionRaw = OptionalText(value) }, true)),
+                value => EditTable(tableDraft! with { DescriptionRaw = OptionalText(value) })),
             Pair(Choice("TableSource", "対象", Enum.GetValues<TableDataSource>(), source,
                 s => s switch { TableDataSource.Deceased => "過去帳の故人", TableDataSource.Person => "名簿の人物", _ => "世帯" },
                 ChangeTableSource),
                 Choice("TableMode", "選び方", modes, selection.Mode, mode => mode switch
                 {
                     TableSelectionMode.MemorialYearRule => "年忌から選ぶ",
-                    TableSelectionMode.RuleFilter => "条件で絞る", _ => "一人ずつ選ぶ"
+                    TableSelectionMode.RuleFilter => "条件で絞る", _ => "一覧から選ぶ"
                 }, value => EditSelection(value switch
                 {
                     TableSelectionMode.MemorialYearRule => TableTemplates.Default("nenkaibyou").Selection,
@@ -182,7 +163,7 @@ internal sealed partial class MemorialWorkspace
             layout.Slots.Length > 3 ? Label("上下2段は項目を3つまでに絞ると選べます。", 12) : null,
             bands ? Choice("TableBandHeight", "上段の高さ", Enumerable.Range(40, 41).ToArray(),
                 (int)Math.Round(layout.UpperBandRatio * 100), n => $"{n}％", n => EditLayout(Definition.Layout with { UpperBandRatio = n / 100d })) : null,
-            Field("TableTitle", "表題", layout.TitleTemplate, s => EditLayout(Definition.Layout with { TitleTemplate = s }, true)),
+            Field("TableTitle", "表題", layout.TitleTemplate, s => EditLayout(Definition.Layout with { TitleTemplate = s })),
             Toolbar(new[] { "{和暦年}", "{西暦年}", "{寺院名}", "{出力日}" }.Select((token, i) => Btn("TableTitleToken" + i, "＋ " + token[1..^1],
                 () => EditLayout(Definition.Layout with { TitleTemplate = Definition.Layout.TitleTemplate + token }))).ToArray()),
             Check("TableShowTitle", "表題を載せる", layout.ShowTitleColumnOrHeader, v => EditLayout(Definition.Layout with { ShowTitleColumnOrHeader = v })),
@@ -202,17 +183,17 @@ internal sealed partial class MemorialWorkspace
         var slots = layout.Slots;
         var fields = TableTemplates.Fields(Definition.DataSource);
         var bands = layout.LayoutStyle == TableLayoutStyle.TwoBandVerticalColumns;
-        void ChangeSlots(TableSlotSpec[] values, bool textOnly = false) => EditLayout(Definition.Layout with { Slots = values }, textOnly);
+        void ChangeSlots(TableSlotSpec[] values) => EditLayout(Definition.Layout with { Slots = values });
 
         Element Slot(int index)
         {
             var slot = slots[index];
             var id = "TableSlot" + index;
-            void Edit(Func<TableSlotSpec, TableSlotSpec> change, bool textOnly = false)
+            void Edit(Func<TableSlotSpec, TableSlotSpec> change)
             {
                 var next = Definition.Layout.Slots.ToArray();
                 next[index] = change(next[index]);
-                ChangeSlots(next, textOnly);
+                ChangeSlots(next);
             }
             void Move(int delta)
             {
@@ -235,7 +216,7 @@ internal sealed partial class MemorialWorkspace
                     Btn(id + "Remove", "外す", () => ChangeSlots(slots.Where((_, i) => i != index).ToArray()),
                         slots.Length > 1 && slot.Placement != TablePlacement.UpperBand)),
                 !bands ? Field(id + "Header", "見出し", slot.CustomHeader,
-                    text => Edit(s => s with { CustomHeader = OptionalText(text) }, true)) : null,
+                    text => Edit(s => s with { CustomHeader = OptionalText(text) })) : null,
                 Toolbar(Choice(id + "Scale", "文字の大きさ", Enum.GetValues<FontScale>(), slot.FontScale,
                     s => s switch { FontScale.Large => "大", FontScale.Small => "小", _ => "中" },
                     scale => Edit(s => s with { FontScale = scale })).Width(108),
@@ -265,7 +246,7 @@ internal sealed partial class MemorialWorkspace
             VStack(8, Enumerable.Range(0, slots.Length).Select(Slot).ToArray()));
     }
 
-    private Element TableFontBar(string prefix)
+    private Element TableFontBar()
     {
         var page = Definition.Page;
         var fonts = new List<string?> { null };
@@ -273,18 +254,18 @@ internal sealed partial class MemorialWorkspace
         fonts.AddRange(tableFonts);
         var automatic = SystemFontCatalog.ResolveFamily(null, page.FallbackFontStyle);
         var actual = page.FontFamilyName is null ? automatic : SystemFontCatalog.ResolveFamily(page.FontFamilyName, page.FallbackFontStyle);
-        var year = tableSelection.Mode == TableSelectionMode.MemorialYearRule
-            ? JapaneseDateFormatter.FormatEraYear(tableYear, page.NumberStyle == NumberStyle.Kanji) + " 年回表　" : "";
-        var sample = Label($"書体見本　{year}香月妙容大姉　二月六日", 19).AutomationId(prefix + "Sample");
+        var sample = Label("書体見本　香月妙容大姉　二月六日", 17).AutomationId("TableSample");
         return VStack(4,
-            Toolbar(Choice(prefix + "Font", "書体（フォント）", fonts, page.FontFamilyName, s => s ?? $"自動（{automatic ?? "標準書体"}）",
+            Toolbar(Choice("TableFont", "書体（フォント）", fonts, page.FontFamilyName, s => s ?? $"自動（{automatic ?? "標準書体"}）",
                     value => EditPage(Definition.Page with { FontFamilyName = value })).Width(220),
-                Btn(prefix + "RefreshFonts", "PCのフォントを再読込", () => Run(async ct =>
+                Btn("TableRefreshFonts", "PCのフォントを再読込", () => Run(async ct =>
                 {
                     var id = tableDraft!.Id;
                     var refreshed = await Task.Run(SystemFontCatalog.Refresh, ct);
                     EnsureActive(ct);
-                    if (section == Section.Tables && tableDraft?.Id == id) tableFonts = refreshed;
+                    if (section != Section.Tables || tableDraft?.Id != id) return;
+                    tableFonts = refreshed;
+                    RefreshPreview();
                 }))),
             actual is null ? sample : sample.FontFamily(actual),
             page.FontFamilyName is { } missing && missing != actual
@@ -300,7 +281,7 @@ internal sealed partial class MemorialWorkspace
                     p => EditPage(page with { PaperSize = p })),
                 Choice("TableOrientation", "用紙の向き", Enum.GetValues<TableOrientation>(), page.Orientation,
                     v => v == TableOrientation.Landscape ? "横向き" : "縦向き", v => EditPage(page with { Orientation = v }))),
-            TableFontBar("TableEditor"),
+            TableFontBar(),
             Choice("TableFallback", "書体がないときの代替", Enum.GetValues<FallbackFontStyle>(), page.FallbackFontStyle,
                 s => s switch { FallbackFontStyle.Mincho => "明朝体", FallbackFontStyle.Brush => "行書体・楷書体・毛筆", _ => "ゴシック体" },
                 value => EditPage(page with { FallbackFontStyle = value })),

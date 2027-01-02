@@ -27,6 +27,7 @@ public sealed record GetTableRows(TableTemplateDefinition Definition, int Target
 
 public sealed record TableRow(Guid Id, string Name, IReadOnlyList<string> Cells)
 {
+    public string? Reading { get; init; }
     public override string ToString() => nameof(TableRow);
 }
 

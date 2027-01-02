@@ -57,7 +57,7 @@ internal sealed partial class RosterWorkspace
             Family family => FamilyForm(family, editable),
             Member person => PersonForm(person, editable),
             _ => null
-        }, draft.Revision > 0 && Allowed(Permission.DeleteOrRestore) && !Dirty ?
+        }, draft.Revision > 0 && Allowed(Permission.DeleteOrRestore) && !Dirty && !AutoSaving ?
             Btn("RosterDeleteRestore", action + "…", () => { deleting = true; Changed(); }) : null).WithKey(draft.Id.ToString());
         return Detail(Title(draft), body, Escape, deleting ? action : draft.Revision == 0 ? "登録する" : "保存",
             deleting ? Badge(action, true) : parent is { } id ? Btn("BackToHousehold", $"‹　{names[id]}", Escape).SubtleButton() : null);

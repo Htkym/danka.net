@@ -4,6 +4,7 @@ internal interface IWorkspaceGuard
 {
     bool Busy { get; }
     bool HasUnsavedInput => false;
+    Task<bool> FlushAutoSaveAsync() => Task.FromResult(true);
     Task<bool> CanLeaveAsync();
     void Save();
     void Escape();
@@ -27,7 +28,11 @@ internal sealed class UnsavedChangesCoordinator
         if (pending || owner?.Busy == true) return false;
         if (owner is null) return true;
         pending = true;
-        try { return await owner.CanLeaveAsync() && ReferenceEquals(Current, owner); }
+        try
+        {
+            if (!await owner.FlushAutoSaveAsync() || !ReferenceEquals(Current, owner) || owner.Busy) return false;
+            return await owner.CanLeaveAsync() && ReferenceEquals(Current, owner) && !owner.HasUnsavedInput;
+        }
         finally { pending = false; }
     }
 }

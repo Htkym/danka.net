@@ -187,6 +187,7 @@ internal sealed partial class RosterWorkspace
         if (current is Member latest && latest.Selection == draft.Selection && latest.Value.Input == input)
         {
             current = latest with { Value = latest.Value with { Input = updated } };
+            NotifyDraftChanged();
         }
     }
 

@@ -97,7 +97,7 @@ internal sealed partial class MemorialWorkspace
             DayRuleEditor(rule, Edit, editable));
         return Grid([GridSize.Star()], [GridSize.Star(), GridSize.Auto],
             FormScroll(body).Padding(8, 8),
-            (Toolbar(
+            (AutoSaveActive ? AutoSaveBar() : Toolbar(
                 Btn("Save", "保存", Save, CanSave, true),
                 Btn("CancelEdit", "元に戻す", () => { Discard(); Changed(); }, Dirty)).IsVisible(editable)).Grid(row: 1).Margin(8, 8));
     }

@@ -57,6 +57,20 @@ public sealed class SessionGuardTests
     }
 
     [Fact]
+    public async Task ClosingFlushesBeforeConfirmationAndNeverConfirmsAReplacementEditor()
+    {
+        var response = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var editor = new Editor { Flush = response.Task };
+        var coordinator = new UnsavedChangesCoordinator { Current = editor };
+        var close = coordinator.CanLeaveAsync();
+        Assert.False(editor.Prompted);
+        coordinator.Current = new Editor();
+        response.SetResult(true);
+        Assert.False(await close);
+        Assert.False(editor.Prompted);
+    }
+
+    [Fact]
     public async Task AManualLockConfirmsBusyDraftsAndDoesNotLockAReplacementEditor()
     {
         var editor = new Editor { Busy = true, HasUnsavedInput = true };
@@ -74,7 +88,10 @@ public sealed class SessionGuardTests
         public TaskCompletionSource<bool> Choice { get; } = new();
         public bool Busy { get; init; }
         public bool HasUnsavedInput { get; init; }
-        public Task<bool> CanLeaveAsync() => Choice.Task;
+        public Task<bool> Flush { get; init; } = Task.FromResult(true);
+        public bool Prompted { get; private set; }
+        public Task<bool> FlushAutoSaveAsync() => Flush;
+        public Task<bool> CanLeaveAsync() { Prompted = true; return Choice.Task; }
         public void Save() => throw new NotSupportedException();
         public void Escape() => throw new NotSupportedException();
     }

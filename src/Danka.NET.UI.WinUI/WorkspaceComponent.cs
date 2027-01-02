@@ -1,4 +1,5 @@
 using Danka.NET.Application.Ledger;
+using Danka.NET.Application.Storage;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Reactor.Animation;
@@ -56,6 +57,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
         owner = UseContext(WorkspaceRuntime.Lease);
         guard = UseProtectedQuery();
         operation = UseIdempotentMutation();
+        autoSave = UseAutoSave();
         UseUnsavedGuard();
         detailContent = null;
         var view = View().Margin(16);
@@ -87,6 +89,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
             {
                 if (Runtime.Guard.Current == this) Runtime.Guard.Current = null;
                 lifetime.Cancel();
+                autoSave.Dispose();
                 operation.Clear();
                 OnUnmount();
                 lifetime.Dispose();
@@ -96,8 +99,13 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
 
     protected bool Allowed(Permission permission) => !owner.CancellationToken.IsCancellationRequested &&
         RolePermissions.Allows(User.Role, permission);
-    protected Task<T> Send<T>(Permission permission, Func<IZendiator, CancellationToken, ValueTask<T>> request, CancellationToken ct) =>
-        guard.SendAsync(permission, token => request(Runtime.Bus, token), ct);
+    protected Task<T> Send<T>(Permission permission, Func<IZendiator, CancellationToken, ValueTask<T>> request, CancellationToken ct)
+    {
+        var session = guard;
+        var bus = Runtime.Bus;
+        Task<T> Dispatch() => session.SendAsync(permission, token => request(bus, token), ct);
+        return AutoSaveScope.IsActive ? Task.Run(Dispatch, ct) : Dispatch();
+    }
     protected void EnsureActive(CancellationToken ct) => guard.EnsureActive(ct);
     protected Guid Operation<T>(T snapshot, Func<T, T, bool>? matches = null) where T : notnull =>
         operation.For(snapshot, matches);
@@ -109,6 +117,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
     protected async Task RunAsync(Func<CancellationToken, Task> action)
     {
         if (!Active || Busy) return;
+        if (AutoSaving && (!await FlushAutoSaveAsync() || !Active || Busy)) return;
         Busy = true;
         Error = Status = "";
         Changed();
@@ -122,20 +131,23 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
         finally { Busy = false; Changed(); }
     }
 
-    protected void Navigate(Func<CancellationToken, Task> action) => Run(async ct =>
+    protected void Navigate(Func<CancellationToken, Task> action) => _ = NavigateAsync(action);
+
+    private async Task NavigateAsync(Func<CancellationToken, Task> action)
     {
-        if (!await ConfirmAsync(ct)) return;
-        EnsureActive(ct);
-        await action(ct);
-    });
+        if (!Active || Runtime.Guard.Current != this || !await Runtime.Guard.CanLeaveAsync()) return;
+        if (!Active || Runtime.Guard.Current != this || Busy || Dirty || HasNewPersonChanges || AutoSaving) return;
+        ResetAutoSave();
+        await RunAsync(action);
+    }
 
     protected void Close(Action action) => Navigate(_ => { action(); return Task.CompletedTask; });
 
-    bool IWorkspaceGuard.HasUnsavedInput => Dirty || HasNewPersonChanges;
+    bool IWorkspaceGuard.HasUnsavedInput => Dirty || HasNewPersonChanges || AutoSaving;
 
     async Task<bool> IWorkspaceGuard.CanLeaveAsync()
     {
-        if (Busy) return false;
+        if (!Active || Busy || AutoSaving) return false;
         if (!Dirty && !HasNewPersonChanges) return true;
         var accepted = false;
         await RunAsync(async ct => accepted = await ConfirmAsync(ct));
@@ -145,10 +157,11 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
     private async Task<bool> ConfirmAsync(CancellationToken ct)
     {
         if (!Dirty && !HasNewPersonChanges) return true;
-        var canSave = CanSave && !HasNewPersonChanges;
+        var autoSaveBlocked = AutoSaveActive && !HasNewPersonChanges;
+        var canSave = !autoSaveBlocked && CanSave && !HasNewPersonChanges;
         UnsavedDecision decision;
         awaitingDecision = true;
-        try { decision = await Runtime.Interaction.ConfirmUnsavedAsync(canSave, ct); }
+        try { decision = await Runtime.Interaction.ConfirmUnsavedAsync(canSave, ct, autoSaveBlocked); }
         finally { awaitingDecision = false; Changed(); }
         EnsureActive(ct);
         if (decision == UnsavedDecision.Discard) { Reset(); return true; }
@@ -162,6 +175,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
 
     private void Reset()
     {
+        ResetAutoSave();
         Discard();
         CancelNewPerson();
         operation.Clear();
@@ -173,6 +187,12 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
     void IWorkspaceGuard.Escape() { if (Active && !Busy) Escape(); }
     protected void Save()
     {
+        if (Busy || !Active || EditingComposition.IsComposing) return;
+        if (AutoSaveActive)
+        {
+            _ = FlushAutoSaveAsync();
+            return;
+        }
         if (CanSave && !HasNewPersonChanges) Run(async ct =>
         {
             await SaveAsync(ct);
@@ -244,9 +264,9 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
             Btn("ClosePane", "閉じる", close).SubtleButton().ToolTip("Esc").Grid(column: 1).Margin(8),
             FormScroll(body).Grid(row: 1, columnSpan: 2).Padding(16, 4),
             VStack(8, Feedback(), footer,
-                Toolbar(Badge("未保存", true),
+                AutoSaveActive ? AutoSaveBar() : Dirty ? Toolbar(Badge("未保存", true),
                     Btn("Save", saveLabel, Save, Dirty && CanSave && !HasNewPersonChanges, true).ToolTip("Ctrl+S"),
-                    Btn("CancelEdit", "取消", Reset)).IsVisible(Dirty))
+                    Btn("CancelEdit", "元に戻す", Reset)).WithKey("ManualSave") : null)
                 .Padding(16, 12).Grid(row: 2, columnSpan: 2));
         var pane = Grid([GridSize.Px(8), GridSize.Star()], [GridSize.Star()], Grip(), content.Grid(column: 1))
             .OnKeyDown((_, args) =>

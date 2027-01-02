@@ -34,7 +34,14 @@ internal sealed class AdminWorkspace : WorkspaceComponent
     protected override bool CanSave => Dirty && draft is { } form && Allowed(form.Access) &&
         (form is not Account { User.Revision: 0 } && pending?.HasPassword != true || password.Length > 0);
 
-    private Func<Guid, CancellationToken, Task<Action>>? CaptureAutoSave()
+    protected override object? AutoSaveTarget => draft switch
+    {
+        Temple => Page.Basic,
+        Lookup { Option.Revision: > 0 } lookup => lookup.Option.Id,
+        _ => null
+    };
+
+    protected override Func<Guid, CancellationToken, Task<Action>>? CaptureAutoSave()
     {
         if (draft is Temple temple && baseline is Temple original)
         {
@@ -164,10 +171,16 @@ internal sealed class AdminWorkspace : WorkspaceComponent
             PresetField("AutoLockPreset", "離席時の自動ロック", "AutoLockMinutes", "時間（1〜1,440分）",
                 SettingPreset.LockTimes, input.Idle, customIdle, value => customIdle = value,
                 text => Change(current => current with { Idle = text })),
-            Toolbar(
+            AutoSaveActive ? AutoSaveBar() : Toolbar(
                 Btn("Save", "保存", Save, CanSave, true).ToolTip("Ctrl+S"),
                 Btn("CancelEdit", "元に戻す", () => { Discard(); Changed(); }, Dirty)));
         var local = Card("このパソコンの設定",
+            SettingToggle("AutoSaveEnabled", "編集内容を自動で保存する（おすすめ）", preferences.AutoSaveEnabled,
+                value => Close(() =>
+                {
+                    if (!preferences.TrySetAutoSaveEnabled(value)) Error = "自動保存の設定を保存できませんでした。";
+                    else Runtime.RefreshSettings();
+                })),
             SettingToggle("SkipSignIn", "次回からパスワード入力を省略する", preferences.SkipSignIn,
                 value => Navigate(ct => SetSkipSignInAsync(value, ct))),
             Label("一人で使うパソコン専用です。ほかの人も管理者として開けるようになります。", 12),
@@ -416,6 +429,7 @@ internal sealed class AdminWorkspace : WorkspaceComponent
     private void Edit(AdminEdit value)
     {
         draft = value;
+        NotifyDraftChanged();
         DetailChanged();
     }
 

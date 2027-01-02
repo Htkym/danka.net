@@ -139,18 +139,18 @@ internal sealed partial class MemorialWorkspace
                     suggest => Input(i => i with { DharmaReadingRaw = suggest(i.DharmaReadingRaw) }), editable && !draft.RemoveName),
                 Field("DharmaReading", "戒名・法名の読み", input.DharmaReadingRaw, x => Input(i => i with { DharmaReadingRaw = OptionalText(x) }), editable && !draft.RemoveName))),
             draft.RecordNameHistory ? Badge("前の戒名・法名を履歴に残します。改訂後の名前を入力してください。")
-                : editable && !Dirty && draft.Revision > 0 && !string.IsNullOrWhiteSpace(input.DharmaNameRaw)
+                : editable && !Dirty && !AutoSaving && draft.Revision > 0 && !string.IsNullOrWhiteSpace(input.DharmaNameRaw)
                     ? Btn("ReviseDharmaName", "新しい戒名として改訂（履歴を残す）", () =>
                     {
-                        if (!Dirty) ChangeRegister(draft.Id, d => d with { RecordNameHistory = true });
+                        if (!Dirty && !AutoSaving) ChangeRegister(draft.Id, d => d with { RecordNameHistory = true });
                     }) : null,
             draft.RemoveName ? Badge("戒名・法名を取り消します。", true)
-                : editable && canRemove && !draft.RecordNameHistory &&
+                : editable && canRemove && !draft.RecordNameHistory && !AutoSaving &&
                     original is RegisterDraft { Revision: > 0, Details.Input.DharmaNameRaw.Length: > 0 } &&
                     (!Dirty || string.IsNullOrWhiteSpace(input.DharmaNameRaw))
                     ? Btn("RemoveDeceasedName", "戒名・法名を取り消す…", () =>
                     {
-                        ChangeRegister(draft.Id, d => d with
+                        if (!AutoSaving) ChangeRegister(draft.Id, d => d with
                         {
                             RemoveName = true,
                             Details = d.Details with { Input = d.Details.Input with { DharmaNameRaw = null, DharmaReadingRaw = null } }

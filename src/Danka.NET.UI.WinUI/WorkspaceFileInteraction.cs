@@ -45,7 +45,7 @@ public sealed partial class WorkspaceFileInteraction(Func<IntPtr> getWindowHandl
         {
             if (printing && extension == ".pdf")
             {
-                await PrintPdfAsync(path, cancellationToken);
+                await PrintPdfAsync(Path.GetFileName(path), (job, ct) => ReportPrinter.PrintAsync(job, path, ct), cancellationToken);
                 return;
             }
             var target = showFolder ? Path.GetDirectoryName(path)! : path;
@@ -61,18 +61,20 @@ public sealed partial class WorkspaceFileInteraction(Func<IntPtr> getWindowHandl
         }
     }
 
-    private async Task PrintPdfAsync(string path, CancellationToken token)
+    internal async Task PrintPdfAsync(string title, Func<PrintDocument, CancellationToken, Task> print,
+        CancellationToken token, Func<Task>? validatePreview = null)
     {
         var printers = await Task.Run(() => (Names: PrinterSettings.InstalledPrinters.Cast<string>().ToArray(),
             Default: new PrinterSettings().PrinterName), token);
         token.ThrowIfCancellationRequested();
-        if (printers.Names.Length == 0) throw new UseCaseException("NO_PRINTER", "PDFは保存済みです。印刷できるプリンターがありません。");
+        if (printers.Names.Length == 0) throw new UseCaseException("NO_PRINTER",
+            (validatePreview is null ? "PDFは保存済みです。" : "") + "印刷できるプリンターがありません。");
         var printer = new ComboBox { Header = "プリンター", ItemsSource = printers.Names, SelectedItem = printers.Default };
         AutomationProperties.SetAutomationId(printer, "OutputPrinter");
         var dialog = interaction.Dialog("PDFを全ページ印刷", string.Empty);
         dialog.Content = new StackPanel { Spacing = 12, Children =
         {
-            new TextBlock { Text = Path.GetFileName(path), TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap }, printer
+            new TextBlock { Text = title, TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap }, printer
         }};
         dialog.PrimaryButtonText = "印刷";
         dialog.CloseButtonText = "キャンセル";
@@ -80,11 +82,13 @@ public sealed partial class WorkspaceFileInteraction(Func<IntPtr> getWindowHandl
         printer.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = printer.SelectedIndex >= 0;
         if (!await WorkspaceInteraction.ShowAsync(dialog, result => result == ContentDialogResult.Primary, token)
             || printer.SelectedItem is not string name) return;
+        if (validatePreview is not null) await validatePreview();
+        token.ThrowIfCancellationRequested();
         await Task.Run(async () =>
         {
             using var job = new PrintDocument { DocumentName = "Danka.NET" };
             job.PrinterSettings.PrinterName = name;
-            await ReportPrinter.PrintAsync(job, path, token);
+            await print(job, token);
         }, token);
     }
 
@@ -140,12 +144,7 @@ public sealed partial class WorkspaceFileInteraction(Func<IntPtr> getWindowHandl
         await writer.WriteAsync(pdf, cancellationToken); await writer.FlushAsync(cancellationToken); input.Seek(0);
         var document = await PdfDocument.LoadFromStreamAsync(input).AsTask(cancellationToken);
         if (document.PageCount != 1) throw new UseCaseException("GUIDE_PREVIEW_INVALID", "案内PDFを確認できません。");
-        using var page = document.GetPage(0);
-        using var imageStream = new InMemoryRandomAccessStream();
-        await page.RenderToStreamAsync(imageStream, new PdfPageRenderOptions { DestinationWidth = 1200 }).AsTask(cancellationToken);
-        imageStream.Seek(0);
-        var bitmap = new BitmapImage();
-        await bitmap.SetSourceAsync(imageStream).AsTask(cancellationToken);
+        var bitmap = await RenderPageAsync(document, 0, 1200, cancellationToken);
         var dialog = interaction.Dialog("案内PDFを確認してください", string.Empty);
         dialog.Resources["ContentDialogMaxWidth"] = 1040d;
         dialog.Content = new StackPanel
@@ -161,6 +160,17 @@ public sealed partial class WorkspaceFileInteraction(Func<IntPtr> getWindowHandl
         dialog.PrimaryButtonText = "確認して保存先を選択";
         dialog.CloseButtonText = "キャンセル";
         return await WorkspaceInteraction.ShowAsync(dialog, result => result == ContentDialogResult.Primary, cancellationToken);
+    }
+
+    private static async Task<BitmapImage> RenderPageAsync(PdfDocument document, uint index, uint width, CancellationToken cancellationToken)
+    {
+        using var page = document.GetPage(index);
+        using var imageStream = new InMemoryRandomAccessStream();
+        await page.RenderToStreamAsync(imageStream, new PdfPageRenderOptions { DestinationWidth = width }).AsTask(cancellationToken);
+        imageStream.Seek(0);
+        var bitmap = new BitmapImage();
+        await bitmap.SetSourceAsync(imageStream).AsTask(cancellationToken);
+        return bitmap;
     }
 
     public async ValueTask<(string Name, byte[] Bytes)?> ChooseCsvAsync(CancellationToken cancellationToken)

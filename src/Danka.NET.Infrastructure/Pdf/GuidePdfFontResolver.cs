@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using PdfSharp.Drawing;
 using PdfSharp.Fonts;
@@ -13,9 +14,17 @@ internal sealed class GuidePdfFontResolver : IFontResolver
     private const string ResourceSha256 = "05D71B179EF97B82CF1BB91CEF290C600A510F77F39B4964359E3EF88378C79D";
     private static readonly object Sync = new();
     private static readonly Lazy<byte[]> FontBytes = new(LoadFontBytes, LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly ConcurrentDictionary<string, byte[]> SystemFonts = new(StringComparer.OrdinalIgnoreCase);
 
-    internal static XFont Font(double size) => new(FamilyName, size, XFontStyleEx.Regular,
+    internal static XFont Font(double size, string family = FamilyName, bool bold = false) => new(family, size, bold ? XFontStyleEx.Bold : XFontStyleEx.Regular,
         new XPdfFontOptions(PdfFontEncoding.Unicode, PdfFontEmbedding.TryComputeSubset));
+
+    internal static string RegisterSystemFont(byte[] bytes)
+    {
+        var key = "Danka-" + Convert.ToHexString(SHA256.HashData(bytes));
+        SystemFonts.TryAdd(key, bytes);
+        return key;
+    }
 
     internal static void EnsureInstalled()
     {
@@ -29,11 +38,18 @@ internal sealed class GuidePdfFontResolver : IFontResolver
         }
     }
 
-    public FontResolverInfo? ResolveTypeface(string familyName, bool isBold, bool isItalic) =>
-        string.Equals(familyName, FamilyName, StringComparison.Ordinal) ? new FontResolverInfo(FaceName) : null;
+    public FontResolverInfo? ResolveTypeface(string familyName, bool isBold, bool isItalic)
+    {
+        if (string.Equals(familyName, FamilyName, StringComparison.OrdinalIgnoreCase))
+            return new FontResolverInfo(FaceName, isBold, isItalic);
+        return SystemFonts.ContainsKey(familyName) ? new FontResolverInfo(familyName, isBold, isItalic) : null;
+    }
 
-    public byte[] GetFont(string faceName) =>
-        string.Equals(faceName, FaceName, StringComparison.Ordinal) ? FontBytes.Value : throw new ArgumentException("Unknown PDF font face.", nameof(faceName));
+    public byte[] GetFont(string faceName)
+    {
+        if (string.Equals(faceName, FaceName, StringComparison.Ordinal)) return FontBytes.Value;
+        return SystemFonts.TryGetValue(faceName, out var bytes) ? bytes : throw new ArgumentException("Unknown PDF font face.", nameof(faceName));
+    }
 
     private static byte[] LoadFontBytes()
     {

@@ -3,9 +3,11 @@ using System.Text;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Export;
 using Danka.NET.Application.Memorial;
+using Danka.NET.Application.Tables;
 using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Maps;
 using Danka.NET.Domain.Records;
+using Danka.NET.Domain.Tables;
 using PdfSharp;
 using PdfSharp.Drawing;
 using PdfSharp.Fonts;
@@ -25,12 +27,17 @@ public sealed partial class ReportPdfRenderer : IReportPdfRenderer
     {
         ArgumentNullException.ThrowIfNull(report);
         cancellationToken.ThrowIfCancellationRequested();
-        if (report.RowCount == 0) throw new UseCaseException("REPORT_EMPTY", "出力する記録がありません。");
+        if (report.RowCount == 0 && (report is not TablePdf empty || !empty.Groups.Any(group => HasHeading(empty.Definition.Layout, group))))
+            throw new UseCaseException("REPORT_EMPTY", "出力する記録がありません。");
         EnsureInstalled();
         using var document = new PdfDocument();
         document.Info.Creator = "Danka.NET";
         switch (report)
         {
+            case TablePdf table:
+                document.Info.Title = "表出力";
+                ExportTable(document, table, cancellationToken);
+                break;
             case FamilyTreePdf family:
                 document.Info.Title = "家系図";
                 FamilyTree(document, family, cancellationToken);
@@ -78,6 +85,20 @@ public sealed partial class ReportPdfRenderer : IReportPdfRenderer
         var page = document.AddPage();
         switch (GuideTemplateSettings.Profiles[report.TemplateId])
         {
+            case "dynamic" when report is TablePdf table:
+                var settings = table.Definition.Page;
+                var (shortEdge, longEdge) = settings.PaperSize switch
+                {
+                    TablePaperSize.A4 => (210, 297),
+                    TablePaperSize.B4 => (257, 364),
+                    TablePaperSize.A3 => (297, 420),
+                    TablePaperSize.B5 => (182, 257),
+                    _ => throw new InvalidDataException("Unknown paper size.")
+                };
+                var landscape = settings.Orientation == TableOrientation.Landscape;
+                page.Width = XUnit.FromMillimeter(landscape ? longEdge : shortEdge);
+                page.Height = XUnit.FromMillimeter(landscape ? shortEdge : longEdge);
+                break;
             case "postcard-portrait":
                 page.Width = XUnit.FromMillimeter(100);
                 page.Height = XUnit.FromMillimeter(148);
@@ -171,6 +192,7 @@ public sealed partial class ReportPdfRenderer : IReportPdfRenderer
     private static void VerticalRegister(PdfDocument document, DeathRegisterPdf register, CancellationToken token)
     {
         string[] headers = ["没年月日", "戒名・法名", "俗名", "年齢"];
+        var painter = new VerticalTextPainter(null, FallbackFontStyle.Mincho, []);
         foreach (var entries in register.Entries.Chunk(5))
         {
             token.ThrowIfCancellationRequested();
@@ -187,34 +209,12 @@ public sealed partial class ReportPdfRenderer : IReportPdfRenderer
                 graphics.DrawRectangle(Rule, left, 78, width / 5, 722);
                 for (var j = 0; j < fields.Length; j++)
                 {
-                    var center = x - width / 20 * (j + 0.5);
-                    Vertical(graphics, headers[j], center, 84, 62, 12);
-                    Vertical(graphics, fields[j], center, 162, 628, 16);
+                    var cellLeft = x - width / 20 * (j + 1);
+                    painter.Draw(graphics, headers[j], new(cellLeft, 84, width / 20, 62), 12, Ink);
+                    painter.Draw(graphics, fields[j], new(cellLeft, 162, width / 20, 628), 16, Ink);
                 }
                 x = left;
             }
-        }
-    }
-
-    private static void Vertical(XGraphics graphics, string value, double x, double top, double height, double size)
-    {
-        var text = Printable(value).Replace('\n', '　');
-        var runes = text.EnumerateRunes().ToArray();
-        if (runes.Length == 0) return;
-        var step = Math.Min(height / runes.Length, size * 1.25);
-        if (step < 9) throw TooLong();
-        var font = Font(Math.Min(size, step * 0.9));
-        foreach (var rune in runes)
-        {
-            var glyph = rune.ToString();
-            var state = graphics.Save();
-            var center = new XPoint(x, top + step / 2);
-            if ("ー‐－―〜…（）「」『』【】〔〕〈〉《》［］()[]{}-".Contains(glyph, StringComparison.Ordinal))
-                graphics.RotateAtTransform(90, center);
-            if (glyph is "、" or "。") graphics.TranslateTransform(font.Size * 0.55, -font.Size * 0.55);
-            graphics.DrawString(glyph, font, Ink, new XRect(x - step / 2, top, step, step), XStringFormats.Center);
-            graphics.Restore(state);
-            top += step;
         }
     }
 

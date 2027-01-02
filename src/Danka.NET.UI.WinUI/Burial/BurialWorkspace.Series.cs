@@ -13,7 +13,7 @@ internal sealed partial class BurialWorkspace
     {
         if (catalog.Site is not { } site) return;
         Master(new Series(Guid.NewGuid(), site.Id, catalog.Scope ?? site.RootNodeId,
-            site.Input.Kind == BurialSiteKind.Columbarium ? BurialSpaceKind.ColumbariumSlot : BurialSpaceKind.GravePlot));
+            DefaultSpaceKind(site.Input.Kind)));
     }
 
     private Element SeriesForm(Series series, bool enabled) => VStack(12,

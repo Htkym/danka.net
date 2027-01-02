@@ -85,6 +85,8 @@ internal static partial class DankaUI
     {
         var space = await bus.SendAsync(new GetBurialSpace(id), token)
             ?? throw new UseCaseException("BURIAL_NOT_FOUND", "納骨先の区画が見つかりません。");
+        if (space.Input.Kind == BurialSpaceKind.MemorialTabletSlot)
+            throw new UseCaseException("REFERENCE_INVALID", "位牌位置は納骨先に指定できません。");
         var site = (await bus.SendAsync(new GetBurialSites(), token)).Single(s => s.Id == space.Input.BurialSiteId);
         var tree = new BurialTree(await bus.SendAsync(new GetLocations(site.Id), token));
         var path = tree.Path(space.Input.NumberingScopeNodeId);
@@ -92,7 +94,7 @@ internal static partial class DankaUI
     }
 
     public static Element DestinationPicker(string id, BurialTarget? target, bool enabled, Action<Guid?> select) =>
-        target is null ? enabled ? EntityLookupPicker(id, "納骨先の区画", LookupKindTarget.Space, hit => select(hit.Id)) : Label("納骨先　未指定")
+        target is null ? enabled ? EntityLookupPicker(id, "納骨先の区画", LookupKindTarget.Interment, hit => select(hit.Id)) : Label("納骨先　未指定")
             : VStack(4, Label("納骨先　" + target.Name), Toolbar(
                 Badge(DisplayText.Of(target.Usage), target.Usage == UsageStatus.UnderMaintenance),
                 Badge(DisplayText.Of(target.Restriction), target.Restriction == RestrictionStatus.Restricted),

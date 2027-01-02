@@ -50,10 +50,11 @@ internal sealed partial class BurialWorkspace
     }
 
     private Element SiteButton() => Btn("BurialNewSite", "施設を追加", () =>
-        Master(new Site(Guid.NewGuid(), 0, new("", BurialSiteKind.Cemetery))), true, catalog.Site is null);
+        Master(new Site(Guid.NewGuid(), 0, new("", BurialSiteKind.Cemetery), catalog.Site is null)), true, catalog.Site is null);
 
     private void Master(BurialForm form) => Close(() =>
     {
+        if (InMap) UnmountMap();
         surface = Surface.Table;
         CloseForm();
         BeginForm(form);
@@ -63,7 +64,7 @@ internal sealed partial class BurialWorkspace
     {
         if (catalog.Site is not { } site) return;
         var input = new BurialSpaceInput(site.Id, catalog.Scope ?? site.RootNodeId, "",
-            site.Input.Kind == BurialSiteKind.Columbarium ? BurialSpaceKind.ColumbariumSlot : BurialSpaceKind.GravePlot);
+            DefaultSpaceKind(site.Input.Kind));
         Master(new Space(Guid.NewGuid(), 0, input));
     }
 
@@ -86,7 +87,7 @@ internal sealed partial class BurialWorkspace
                 ("種別", 116, row => DisplayText.Of(row.Input.Kind)),
                 ("使用状況", 108, row => new StatusCell(DisplayText.Of(row.Input.UsageStatus), row.Input.UsageStatus == UsageStatus.Unknown)),
                 ("確認状況", 120, row => new StatusCell(DisplayText.Of(row.Input.CheckStatus), row.Input.CheckStatus != VerificationStatus.Confirmed)),
-                ("現在の使用者", 208, row => row.CurrentHolders),
+                ("使用者・位牌", 208, row => row.CurrentHolders),
                 ("利用制限", 108, row => DisplayText.Of(row.Input.RestrictionStatus)));
         return !selectedOutside ? rows : Grid([Star()], [Auto, Star()],
             Badge($"絞り込み外の選択　{space?.Input.CodeRaw ?? MapCode(SelectedSpaceId)}", true).Margin(8),
@@ -139,6 +140,7 @@ internal sealed partial class BurialWorkspace
                 Field("BurialLocationOrder", "表示順", node.Order, s => Edit(node, item => item with { Order = s }), enabled)),
             Space record => SpaceForm(record, enabled && space?.IsDeleted != true),
             Series series => SeriesForm(series, enabled),
+            Tablet tablet => TabletForm(tablet),
             Right right => RightForm(right),
             Relinquish release => ReturnForm(release),
             Transfer move => TransferForm(move),
@@ -157,7 +159,7 @@ internal sealed partial class BurialWorkspace
         return VStack(12,
             space?.IsDeleted == true ? Badge("削除済み", true) : null,
             Choice("BurialScope", "番号を管理する階層", catalog.Tree.Nodes.Select(n => n.Id).ToArray(), input.NumberingScopeNodeId,
-                catalog.Tree.Path, id => Change(i => i with { NumberingScopeNodeId = id }), enabled && record.Revision == 0),
+                catalog.Tree.Path, id => Change(i => i with { NumberingScopeNodeId = id }), enabled),
             Field("BurialCode", "区画番号（必須）", input.CodeRaw, s => Change(i => i with { CodeRaw = s }), enabled),
             Choice("BurialKind", "区画の種別", Enum.GetValues<BurialSpaceKind>(), input.Kind, v => DisplayText.Of(v),
                 v => Change(i => i with { Kind = v }), enabled),
@@ -173,7 +175,8 @@ internal sealed partial class BurialWorkspace
             Field("BurialRestrictionNote", "制限の備考", input.RestrictionNoteRaw,
                 s => Change(i => i with { RestrictionNoteRaw = OptionalText(s) }), enabled),
             Field("BurialNote", "区画の備考", input.NoteRaw, s => Change(i => i with { NoteRaw = OptionalText(s) }), enabled),
-            space is { IsDeleted: false } current ? Relations(current) : null,
+            space is { IsDeleted: false } current ? current.Input.Kind == BurialSpaceKind.MemorialTabletSlot
+                ? TabletActions(current) : Relations(current) : null,
             CanCorrect && space is { } row ? Btn("BurialDeletion", row.IsDeleted ? "区画を復元…" : "区画を削除…",
                 () => Close(() => BeginForm(new DeleteSpace(row.Id, row.Revision, !row.IsDeleted))), !Dirty) : null);
     }

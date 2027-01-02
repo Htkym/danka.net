@@ -29,7 +29,7 @@ internal sealed partial class BurialWorkspace
         };
         private readonly AccessibilitySettings accessibility = new();
         private readonly UISettings settings = new();
-        private readonly Dictionary<(string Mark, string? Code), CanvasTextLayout> labels = [];
+        private readonly Dictionary<(string Label, int Width, int Height), CanvasTextLayout> labels = [];
         private readonly Dictionary<Guid, CanvasGeometry> contours = [];
         private MapShapeIndex? contourIndex;
         private (ElementTheme Theme, string? Contrast, bool HighContrast)? paletteKey;
@@ -51,19 +51,25 @@ internal sealed partial class BurialWorkspace
 
         public void DrawLabel(CanvasDrawingSession session, string mark, string? code, Rect rect, Color text)
         {
-            if (!labels.TryGetValue((mark, code), out var layout))
+            var width = Math.Max(1, (int)rect.Width - 2);
+            var height = Math.Max(1, (int)rect.Height);
+            var label = string.IsNullOrEmpty(code) ? mark : mark.Length > 0 && width >= 54 ? $"{mark}  {code}" : code;
+            if (height < 24 && label.IndexOf('\n') is var line and >= 0) label = label[..line];
+            if (!labels.TryGetValue((label, width, height), out var layout))
             {
-                var label = code is null ? mark : $"{mark}  {code}";
-                layout = labels[(mark, code)] = new CanvasTextLayout(session, label, Text, 1024, 24);
+                if (labels.Count >= 2048)
+                {
+                    foreach (var previous in labels.Values) previous.Dispose();
+                    labels.Clear();
+                }
+                var length = label.IndexOf('\n');
+                var longest = length == -1 ? label.Length : Math.Max(length, label.Length - length - 1);
+                Text.FontSize = Math.Clamp(Math.Min(width / Math.Max(longest, 1), height / (length == -1 ? 1.4f : 2.8f)), 8, 14);
+                Text.TrimmingGranularity = CanvasTextTrimmingGranularity.Character;
+                Text.TrimmingSign = CanvasTrimmingSign.Ellipsis;
+                layout = labels[(label, width, height)] = new CanvasTextLayout(session, label, Text, width, height);
             }
-            var x = (float)(rect.X + rect.Width / 2) - 512;
-            var y = (float)(rect.Y + rect.Height / 2) - 12;
-            if (code is not null && layout.LayoutBounds.Width > rect.Width)
-            {
-                using var clip = session.CreateLayer(1, rect);
-                session.DrawTextLayout(layout, x, y, text);
-            }
-            else session.DrawTextLayout(layout, x, y, text);
+            session.DrawTextLayout(layout, (float)rect.X + 1, (float)rect.Y, text);
         }
 
         public CanvasGeometry Contour(CanvasDrawingSession session, MapShapeIndex index, MapShapeDraft shape)
@@ -97,7 +103,8 @@ internal sealed partial class BurialWorkspace
         MapCamera Camera, Vector2 Size, MapSnapshot Source, Catalog Catalog, MapDraftInput Content,
         MapShapeIndex Shapes, MapShapeDraft? Selected, MapPlacement? Preview, bool Editable, MapGuide? Guide,
         IReadOnlySet<Guid> Selection, MapDrag? Drag, bool EditingVertices, int Vertex, Guid? MarkerId,
-        MapBackgroundInput? Layer, CanvasBitmap? Bitmap, MapBrushes Brushes, MapPalette Colors, CancellationToken Session);
+        MapBackgroundInput? Layer, CanvasBitmap? Bitmap, MapBrushes Brushes, MapPalette Colors, CancellationToken Session,
+        MapShapeDraft? Swap, MapPoint[] Corners, Vector2? Pointer);
 
     private readonly Lock mapDrawGate = new();
     private MapBrushes? mapBrushes;
@@ -109,9 +116,13 @@ internal sealed partial class BurialWorkspace
         var editable = MapEditable;
         var preview = mapDrag is { Tool: MapTool.Select, Shape: not null } drag && editable ? MapPlacementFor(drag) : (MapPlacement?)null;
         var bitmap = MapLayer is { } layer ? mapBitmaps.GetValueOrDefault(layer.AssetId) : null;
-        mapFrame = new(mapCamera, mapSize, mapSource, catalog, CurrentMap, ShapeIndex, MapShape, preview, editable,
+        var selected = MapShape;
+        if (mapDrag is { Handle: MapHandle.Rotate, Shape: not null } turn && selected is not null)
+            selected = selected with { RotationDegrees = RotationFor(turn) };
+        mapFrame = new(mapCamera, mapSize, mapSource, catalog, CurrentMap, ShapeIndex, selected, preview, editable,
             mapTab == 3 ? PreviewGuide() : null, mapSelected, mapDrag, EditingVertices, mapVertex, mapMarkerId,
-            MapLayer, bitmap, brushes, brushes.Colors(canvas, ContrastScheme), SessionToken);
+            MapLayer, bitmap, brushes, brushes.Colors(canvas, ContrastScheme), SessionToken,
+            mapDrag is { } dragging ? SwapTarget(dragging) : null, mapCorners, mapPointer);
         canvas.Invalidate();
     }
 
@@ -156,8 +167,10 @@ internal sealed partial class BurialWorkspace
         session.DrawRectangle(sheet, MapAlpha(text, 112));
         var preview = frame.Preview;
         var selectedBounds = preview?.Bounds ?? frame.Selected?.Bounds;
-        foreach (var shape in frame.Shapes.InView(mapCamera, mapSize, preview.HasValue ? frame.Selection : null))
+        foreach (var original in frame.Shapes.InView(mapCamera, mapSize, preview.HasValue ? frame.Selection : null))
         {
+            var shape = frame.Selected?.ShapeId == original.ShapeId ? frame.Selected : original;
+            var rotating = original.RotationDegrees != shape.RotationDegrees;
             var selected = frame.Selection.Count == 1 ? shape.ShapeId == frame.Selected?.ShapeId : frame.Selection.Contains(shape.ShapeId);
             var box = shape.Bounds;
             if (selected && preview is { } moving && frame.Selected is { } active)
@@ -167,41 +180,53 @@ internal sealed partial class BurialWorkspace
                     Y = box.Y + moving.Bounds.Y - active.Bounds.Y
                 };
             var simple = shape.RotationDegrees == 0 && shape.Polygon is null;
-            var visible = simple ? box : frame.Shapes.VisibleBounds(shape, box);
+            var visible = simple ? box : rotating ? shape.VisualBounds() : frame.Shapes.VisibleBounds(shape, box);
             var p = mapCamera.Screen(visible.X, visible.Y);
             var w = (float)(visible.Width * zoom);
             var h = (float)(visible.Height * zoom);
             if (p.X + w < 0 || p.Y + h < 0 || p.X > mapSize.X || p.Y > mapSize.Y) continue;
             var rect = new Rect(p.X, p.Y, w, h);
-            var confirmed = box == shape.Bounds && MapConfirmed(frame.Source, mapContent, shape);
-            var color = shape.BurialSpaceId is null ? unlinked : confirmed ? verified : review;
-            var background = MapAlpha(surface, highContrast ? (byte)255 : (byte)212);
-            var fill = MapAlpha(selected ? focus : color, selected ? (byte)48 : (byte)16);
+            var slot = shape.Role == MapShapeRole.Slot;
+            var confirmed = !slot || !rotating && box == shape.Bounds && MapConfirmed(frame.Source, mapContent, shape);
+            var color = shape.StylePreset switch
+            {
+                MapShapeStyle.Highlight or MapShapeStyle.ShelfFrame or MapShapeStyle.Water => focus,
+                MapShapeStyle.AreaZone or MapShapeStyle.Entrance => verified,
+                MapShapeStyle.Subtle or MapShapeStyle.Pathway => unlinked,
+                _ => !slot ? text : shape.BurialSpaceId is null ? unlinked : confirmed ? verified : review
+            };
+            var background = MapAlpha(surface, !slot ? (byte)0 : highContrast ? (byte)255 : (byte)212);
+            var fill = MapAlpha(selected ? focus : color, selected || shape.StylePreset == MapShapeStyle.Pathway ? (byte)48 : (byte)16);
             var stroke = selected ? focus : color;
             var style = shape.BurialSpaceId.HasValue ? brushes.Dashed : brushes.Dotted;
             if (simple)
             {
                 session.FillRectangle(rect, background);
                 session.FillRectangle(rect, fill);
-                if (confirmed) session.DrawRectangle(rect, stroke, 2);
-                else session.DrawRectangle(rect, stroke, 2, style);
+                if (!confirmed) session.DrawRectangle(rect, stroke, 2, style);
+                else if (shape.Role != MapShapeRole.Annotation || selected) session.DrawRectangle(rect, stroke, 2);
             }
             else
             {
                 DrawContour(session, frame, shape, box, background, fill, stroke, confirmed ? null : style, selected);
                 if (shape.Polygon is not null)
                 {
-                    var label = frame.Shapes.VisibleBounds(shape, box, label: true);
+                    var label = rotating ? box.LabelBounds(shape.RotationDegrees, shape.Polygon) : frame.Shapes.VisibleBounds(shape, box, label: true);
                     p = mapCamera.Screen(label.X, label.Y);
                     w = (float)(label.Width * zoom);
                     h = (float)(label.Height * zoom);
                     rect = new Rect(p.X, p.Y, w, h);
                 }
             }
-            if (w < 16 || h < 16) continue;
-            var mark = shape.BurialSpaceId is null ? "◇" : confirmed ? "✓" : "!";
-            var code = w >= 52 && h >= 20 ? MapCode(frame.Source, frame.Catalog, shape.BurialSpaceId) : null;
-            brushes.DrawLabel(session, mark, code, rect, text);
+            if (w < 14 || h < 14) continue;
+            var mark = !slot ? "" : shape.BurialSpaceId is null ? "◇" : confirmed ? "✓" : "!";
+            var code = w >= 24 ? MapLabel(frame.Source, frame.Catalog, shape) : null;
+            if (shape.Role == MapShapeRole.Structure && code is not null)
+            {
+                rect.Height = Math.Min(h, 24);
+                session.FillRectangle(rect, MapAlpha(color, 42));
+            }
+            if (code is not null || mark.Length != 0) brushes.DrawLabel(session, mark, code, rect, text);
         }
         if (preview?.GuideX is { } gx)
         {
@@ -228,10 +253,17 @@ internal sealed partial class BurialWorkspace
                     session.DrawCircle(point, 5, focus, 2);
                 }
             }
-            else if (frame.Editable)
+            else if (frame.Editable && !chosen.IsLocked)
                 foreach (var handle in MapGeometry.Handles)
                 {
                     var point = MapGeometry.HandlePoint(mapCamera, selection, handle, chosen.RotationDegrees);
+                    if (handle == MapHandle.Rotate)
+                    {
+                        session.DrawLine(MapGeometry.HandlePoint(mapCamera, selection, MapHandle.Top, chosen.RotationDegrees), point, focus, 2);
+                        session.FillCircle(point, 5, surface);
+                        session.DrawCircle(point, 5, focus, 2);
+                        continue;
+                    }
                     var rect = new Rect(point.X - 4, point.Y - 4, 8, 8);
                     session.FillRectangle(rect, surface);
                     session.DrawRectangle(rect, focus, 2);
@@ -241,14 +273,36 @@ internal sealed partial class BurialWorkspace
             foreach (var marker in markers)
             {
                 if (marker.Kind == FacilityKind.Entrance && frame.Guide?.Entrance is not null) continue;
-                var point = mapCamera.Screen(marker.Position.X, marker.Position.Y);
+                var point = marker.Id == frame.MarkerId && frame.Drag is { Tool: MapTool.Marker } move ? move.Point :
+                    mapCamera.Screen(marker.Position.X, marker.Position.Y);
                 var label = new Rect(point.X - 34, point.Y + 11, 68, 22);
                 session.FillCircle(point, 7, marker.Id == frame.MarkerId ? focus : surface);
                 session.DrawCircle(point, 7, focus, 3);
                 session.FillRectangle(label, surface);
-                brushes.DrawLabel(session, FacilityMarker.Label(marker.Kind), null, label, focus);
+                brushes.DrawLabel(session, marker.LabelRaw ?? FacilityMarker.Label(marker.Kind), null, label, focus);
             }
-        if (frame.Drag is { Tool: MapTool.Range } range)
+        if (frame.Swap is { } other)
+        {
+            var box = other.VisualBounds();
+            var a = mapCamera.Screen(box.X, box.Y);
+            session.DrawRectangle(new Rect(a.X, a.Y, box.Width * zoom, box.Height * zoom), focus, 4);
+            var prompt = new Rect(a.X + box.Width * zoom / 2 - 100, a.Y - 30, 200, 26);
+            session.FillRectangle(prompt, surface);
+            brushes.DrawLabel(session, "位置を入れ替えますか？", null, prompt, focus);
+        }
+        if (frame.Corners.Length != 0)
+        {
+            var previous = mapCamera.Screen(frame.Corners[0].X, frame.Corners[0].Y);
+            foreach (var corner in frame.Corners)
+            {
+                var at = mapCamera.Screen(corner.X, corner.Y);
+                session.DrawLine(previous, at, focus, 2);
+                session.FillCircle(at, 4, focus);
+                previous = at;
+            }
+            if (frame.Pointer is { } pointer) session.DrawLine(previous, pointer, focus, 2, brushes.Dashed);
+        }
+        if (frame.Drag is { Tool: MapTool.Range or MapTool.Draw or MapTool.Grid } range)
         {
             var p = Vector2.Min(range.Start, range.Point);
             var size = Vector2.Abs(range.Point - range.Start);
@@ -273,7 +327,7 @@ internal sealed partial class BurialWorkspace
     private static void DrawContour(CanvasDrawingSession session, MapFrame frame, MapShapeDraft shape, MapRectangle box,
         Color background, Color fill, Color stroke, CanvasStrokeStyle? style, bool selected)
     {
-        var resize = box.Width != shape.Bounds.Width || box.Height != shape.Bounds.Height || selected && frame.Drag?.Tool == MapTool.Vertex;
+        var resize = box.Width != shape.Bounds.Width || box.Height != shape.Bounds.Height || selected && (frame.Drag?.Tool == MapTool.Vertex || frame.Drag?.Handle == MapHandle.Rotate);
         using var transient = resize ? CanvasGeometry.CreatePolygon(session, VertexPoints(frame, shape, box)
             .Select(point => new Vector2((float)point.X, (float)point.Y)).ToArray()) : null;
         var contour = transient ?? frame.Brushes.Contour(session, frame.Shapes, shape);
@@ -312,7 +366,7 @@ internal sealed partial class BurialWorkspace
             session.DrawCircle(p, 8, focus, 3);
             var label = new Rect(p.X - 20, p.Y + 12, 40, 24);
             session.FillRectangle(label, surface);
-            session.DrawText("入口", label, focus, brushes.Text);
+            brushes.DrawLabel(session, "入口", null, label, focus);
         }
         if (guide.Start is not { } from || guide.End is not { } to) return;
         var a = mapCamera.Screen(from.X, from.Y);

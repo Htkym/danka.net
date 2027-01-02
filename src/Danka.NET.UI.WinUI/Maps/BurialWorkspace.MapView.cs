@@ -11,10 +11,11 @@ internal sealed partial class BurialWorkspace
 {
     private bool mapInternalBackground;
     private bool mapInternalZoom;
+    private bool mapNumbers;
 
     private Element MapWin2DWorkspace(Element? leftTable)
     {
-        Element NewDocument() => Btn("MapNewDocument", "新しい区画図", () => Close(() => CreateMap(false)),
+        Element NewDocument() => Btn("MapNewDocument", "新しい区画図", () => Close(CreateMap),
             Allowed(Permission.EditDraftMap) && SiteId.HasValue, true);
         if (mapSource is not { } source || source.Document.BurialSiteId != SiteId)
         {
@@ -28,9 +29,20 @@ internal sealed partial class BurialWorkspace
             ? doc.Versions.Prepend(new(version.Id, 0, version.Version, MapRevisionStatus.Draft)).ToArray() : doc.Versions;
         var current = versions.Single(v => v.Id == version.Id);
         var unverified = mapHistory.Current.Where(s => s.BurialSpaceId.HasValue && !MapConfirmed(s)).Select(s => s.ShapeId).ToArray();
-        var unlinked = mapHistory.Current.Where(s => !s.BurialSpaceId.HasValue).Select(s => s.ShapeId).ToArray();
-        var buttons = new List<Element>
+        var unlinked = mapHistory.Current.Where(s => s.Role == MapShapeRole.Slot && !s.BurialSpaceId.HasValue).Select(s => s.ShapeId).ToArray();
+        var buttons = new List<Element>();
+        if (MapEditable)
         {
+            buttons.Add(Switcher("MapMode", ["区画・位牌を編集", "墓地・施設の枠を編集"], mapStructures ? 1 : 0,
+                i => SetMapMode(i == 1)));
+            buttons.Add(Btn("MapPaletteToggle", ShowMapPalette ? "パレットを隠す" : "配置パレット", () =>
+            {
+                mapPaletteVisible = !ShowMapPalette;
+                if (mapPaletteVisible && Narrow) mapInspector = false;
+                Changed();
+            }));
+        }
+        buttons.AddRange((Element[])[
             Choice("MapDocument", "区画図", docs, doc, d => d.InternalNameRaw,
                 d => { if (d.Id != doc.Id) Navigate(ct => ReadMapAsync(d.Id, null, ct)); }).Header("").Width(164).ToolTip("区画図"),
             Choice("MapVersion", "版", versions, current, MapVersionName,
@@ -42,28 +54,30 @@ internal sealed partial class BurialWorkspace
                 if (mapInspector) HideMapInspector();
                 else { mapInspector = true; Changed(); }
             })
-        };
+        ]);
         if (MapEditable)
         {
-            buttons.Add(Btn("MapAddShape", "＋ 図形", AddMapShape, mapHistory.Current.Count < 1000));
+            buttons.Add(Btn("MapAddShape", mapStructures ? "＋ 外枠" : "＋ 図形", AddMapShape, mapHistory.Current.Count < 1000));
             buttons.Add(Btn("MapUndo", "↶", () => MoveMapHistory(false), mapHistory.CanUndo).AutomationName("元に戻す").ToolTip("元に戻す"));
             buttons.Add(Btn("MapRedo", "↷", () => MoveMapHistory(true), mapHistory.CanRedo).AutomationName("やり直す").ToolTip("やり直す"));
         }
+        if (MapPublished) buttons.Add(Label("公開済み", 12, true).AutomationId("MapPublishedState").AutomationName("公開済み"));
         if (version.Status == MapRevisionStatus.Draft && Allowed(Permission.EditDraftMap))
         {
-            buttons.Add(Btn("MapSave", mapPending ? "再試行" : mapAction == MapAction.Draft ? "保存" : MapActionLabel, () =>
+            if (AutoSaveActive)
             {
-                if (CanSaveMap) Save();
-                else { mapInspector = true; Changed(); }
-            }, MapDirty, MapDirty));
+                if (!mapInspector) buttons.Add(AutoSaveBar());
+            }
+            else buttons.Add(Btn("MapSave", mapPending ? "再試行" : MapActionLabel, Save, CanSaveMap, MapDirty));
             if (Allowed(Permission.PublishMap))
-                buttons.Add(Btn("MapPublish", "公開…", () => RequestMapAction(MapAction.Publish),
-                    !MapDirty && !diagnostics.Any(d => d.Code == "MissingOrCorruptAsset")));
+                buttons.Add(Btn("MapPublish", "来訪者用案内図を更新", () => RequestMapAction(MapAction.Publish),
+                    !mapPending && (!MapDirty || AutoSaveActive && CanSaveMap) && !diagnostics.Any(d => d.Code == "MissingOrCorruptAsset")));
         }
-        else if (Allowed(Permission.EditDraftMap))
-            buttons.Add(Btn("MapCopyDraft", "この版から下書き", () => Close(() => CreateMap(true)),
-                !versions.Any(v => v.Status == MapRevisionStatus.Draft)));
-        var main = WithTree(MapComparison(leftTable, MapSurface()));
+        else if (Allowed(Permission.EditDraftMap) && versions.Any(v => v.Status == MapRevisionStatus.Draft))
+            buttons.Add(Btn("MapContinueDraft", "編集中の図面を開く", () => Navigate(ct => ReadMapAsync(doc.Id, null, ct))));
+        buttons.Add(Btn("MapHelp", "キー操作", ShowMapHelp).ToolTip(MapKeys));
+        var main = WithTree(MapComparison(leftTable, Grid([Px(ShowMapPalette ? 220 : 0), Star()], [Star()],
+            ShowMapPalette ? PlacementPalette() : null, MapSurface().Grid(column: 1))));
         return WithToolbar(Toolbar([.. buttons]), Split(main, mapInspector ? () => Inspector(current) : null));
     }
 
@@ -80,8 +94,7 @@ internal sealed partial class BurialWorkspace
                 4 => MapLayoutPanel(),
                 _ => MapShapePanel()
             });
-        return Detail(MapVersionName(current), inspector,
-            HideMapInspector, MapActionLabel);
+        return Detail(MapVersionName(current), inspector, HideMapInspector, MapActionLabel);
     }
 
     private Element MapSectionTabs()
@@ -113,7 +126,7 @@ internal sealed partial class BurialWorkspace
 
     private void SelectMapTab(int tab)
     {
-        mapTool = MapTool.Select;
+        CancelMapTool();
         mapTab = tab;
         if (tab == 3) mapLayer = mapGuide.Background ? 2 : 0;
         Changed();
@@ -123,6 +136,7 @@ internal sealed partial class BurialWorkspace
     {
         if (ids.Length == 0 || mapPending || mapAction != MapAction.Draft) return;
         var index = mapSelection is { } selected ? Array.IndexOf(ids, selected) : -1;
+        mapStructures = false;
         SelectMapShape(ids[(index + 1) % ids.Length], true);
         mapTab = 0;
         mapInspector = true;
@@ -133,12 +147,12 @@ internal sealed partial class BurialWorkspace
     {
         var issues = source.Diagnostics.Where(d => d.ShapeId is null).ToArray();
         return VStack(12,
-            Field("MapName", "区画図の名称", mapName, value => { mapName = value; Changed(); }, MapEditable),
-            HStack(8,
+            Field("MapName", "図面の名前", mapName, value => { if (MapEditable && !Busy) { mapName = value; MapEdited(); } }, MapEditable),
+            MapNumbers(HStack(8,
                 MapNumber("MapWidth", "図面の幅", mapContent.CanvasWidth, width => ResizeMap(width, mapContent.CanvasHeight)),
-                MapNumber("MapHeight", "図面の高さ", mapContent.CanvasHeight, height => ResizeMap(mapContent.CanvasWidth, height))),
-            Allowed(Permission.EditDraftMap) ? Btn("MapNewDocument", "新しい区画図", () => Close(() => CreateMap(false))) : null,
-            MapEditable ? Btn("MapLayoutOpen", "格子・施設を配置", () => SelectMapTab(4)) : null,
+                MapNumber("MapHeight", "図面の高さ", mapContent.CanvasHeight, height => ResizeMap(mapContent.CanvasWidth, height)))),
+            Allowed(Permission.EditDraftMap) ? Btn("MapNewDocument", "新しい区画図", () => Close(CreateMap)) : null,
+            MapEditable ? Btn("MapLayoutOpen", "マス目をまとめて作る", () => OpenGrid()) : null,
             Allowed(Permission.ExportInternalMap) ? InternalMapOptions(source) : null,
             Label("保存済みの版の診断", 16, true),
             source.Version.Revision == 0 ? Label("保存後に区画と素材を診断します。") :
@@ -156,6 +170,13 @@ internal sealed partial class BurialWorkspace
                         : Badge(issue.Message, true);
                 }, itemHeight: 40).Height(160));
     }
+
+    private Element MapNumbers(params Element?[] fields) =>
+        VStack(6, Btn("MapNumbers", mapNumbers ? "数値で微調整 ▾" : "数値で微調整 ▸", () =>
+        {
+            mapNumbers = !mapNumbers;
+            DetailChanged();
+        }).SubtleButton(), mapNumbers ? VStack(8, fields) : null);
 
     private Element InternalMapOptions(MapSnapshot source)
     {
@@ -186,7 +207,7 @@ internal sealed partial class BurialWorkspace
         return VStack(12,
             Label($"図形　{rows.Count:N0} 件", 16, true),
             MapEditable ? Toolbar(
-                Btn("MapGridOpen", "格子を配置", () => { layoutTab = 0; SelectMapTab(4); }),
+                Btn("MapGridOpen", "マス目をまとめて作る", () => OpenGrid(active)),
                 Btn("MapRangeSelect", "範囲選択", () => StartMapTool(MapTool.Range), rows.Count > 0),
                 Btn("MapSelectAll", "すべて選択", SelectAllShapes, rows.Count > 0)) : null,
             mapSelected.Count > 1 ? SelectionPanel() : null,
@@ -194,11 +215,15 @@ internal sealed partial class BurialWorkspace
                 VirtualList(rows.Count, i =>
                 {
                     var shape = rows[i];
-                    var label = $"{MapMark(shape)}　{MapCode(shape.BurialSpaceId) ?? $"図形 {i + 1}"}　{MapStatus(shape)}";
+                    var label = $"{MapMark(shape)}　{MapLabel(mapSource!, catalog, shape) ?? $"図形 {i + 1}"}　{MapStatus(shape)}";
                     return Btn($"MapShape_{shape.ShapeId:N}", label, () =>
                     {
                         if (MapEditable && MapKeyHeld(Windows.System.VirtualKey.Control)) ToggleShape(shape.ShapeId);
-                        else SelectMapShape(shape.ShapeId, true);
+                        else
+                        {
+                            if (shape.Role != MapShapeRole.Annotation) mapStructures = shape.Role == MapShapeRole.Structure;
+                            SelectMapShape(shape.ShapeId, true);
+                        }
                         Changed();
                     }, mapAction == MapAction.Draft && !mapPending, mapSelected.Contains(shape.ShapeId))
                         .AutomationName(label)
@@ -218,35 +243,44 @@ internal sealed partial class BurialWorkspace
         }
 
         var selected = SelectedSpaceId;
-        var editable = MapEditable;
+        var editable = MapEditable && IsMapTarget(shape);
+        var slot = editable && shape.Role == MapShapeRole.Slot;
         return VStack(12,
-            Badge($"{MapCode(shape.BurialSpaceId) ?? "図形"}　{MapStatus(shape)}", !MapConfirmed(shape)),
+            Badge($"{MapLabel(mapSource!, catalog, shape) ?? "図形"}　{MapStatus(shape)}", shape.Role == MapShapeRole.Slot && !MapConfirmed(shape)),
+            editable ? Btn("MapEditLabel", "ラベルを編集 (F2)", EditMapLabel) : null,
+            shape.Role == MapShapeRole.Structure && MapEditable ? Toolbar(
+                Btn("MapLock", shape.IsLocked ? "固定を解除" : "枠を固定する", () => ToggleLock(shape)),
+                Btn("MapFillFrame", "この枠にマス目を作る", () => OpenGrid(shape))) : null,
+            editable && shape.Role == MapShapeRole.Structure ?
+                Choice("MapLocation", "区域・棚", catalog.Tree.Nodes.Select(n => (Guid?)n.Id).Prepend(null).ToArray(), shape.LocationNodeId,
+                    location => location is { } key ? catalog.Tree.Path(key) : "指定なし",
+                    location => { if (MapShape == shape) ChangeMapShape(shape with { LocationNodeId = location }); }) : null,
             !MapDirty && mapSource is { } source
                 ? VStack(4, source.Diagnostics.Where(d => d.ShapeId == id).Select(d => Label(d.Message, 12).WithKey(d.Code)).ToArray())
                 : null,
-            editable && shape.BurialSpaceId is null && selected is { } spaceId
+            slot && shape.BurialSpaceId is null && selected is { } spaceId
                 ? Btn("MapLinkSelected", $"選択区画 {MapCode(spaceId)} に紐付け", () => LinkMapSpace(id, spaceId))
                 : null,
-            editable ? EntityLookupPicker("MapSpace", "区画を紐付ける", LookupKindTarget.Space, hit => LinkMapSpace(id, hit.Id)).WithKey(id.ToString("N")) : null,
-            editable && shape.BurialSpaceId.HasValue ? Btn("MapUnlink", "紐付けを解除", () =>
+            slot ? EntityLookupPicker("MapSpace", "区画を紐付ける", LookupKindTarget.Space, hit => LinkMapSpace(id, hit.Id)).WithKey(id.ToString("N")) : null,
+            slot && shape.BurialSpaceId.HasValue ? Btn("MapUnlink", "紐付けを解除", () =>
             {
                 if (MapShape is { } current && current.ShapeId == id) ChangeMapShape(current with { BurialSpaceId = null });
             }) : null,
-            editable && shape.BurialSpaceId.HasValue && !MapDirty ? Toolbar(
+            slot && shape.BurialSpaceId.HasValue && mapSource!.Version.Status == MapRevisionStatus.Draft && !MapDirty ? Toolbar(
                 Btn("MapVerify", "照合済みにする…", () => RequestMapAction(MapAction.ConfirmShape)),
                 Btn("MapFlag", "要確認に戻す…", () => RequestMapAction(MapAction.FlagShape))) : null,
-            Label("位置と大きさ", 16, true),
+            editable || !MapEditable ? MapNumbers(
             HStack(8,
                 MapNumber("MapShapeX", "左", box.X, x => UpdateBounds(current => current with { X = x })),
                 MapNumber("MapShapeY", "上", box.Y, y => UpdateBounds(current => current with { Y = y }))),
             HStack(8,
                 MapNumber("MapShapeWidth", "幅", box.Width, w => UpdateBounds(current => current with { Width = w })),
                 MapNumber("MapShapeHeight", "高さ", box.Height, h => UpdateBounds(current => current with { Height = h }))),
-            ContourPanel(shape),
+            ContourPanel(shape)) : null,
             editable ? Toolbar(
                 Btn("MapDuplicate", "複製", DuplicateSelection, mapHistory.Current.Count < 1000).ToolTip("複製 (Ctrl+D)"),
                 Btn("MapDelete", "図形を削除", RemoveSelection).ToolTip("削除 (Delete)")) : null,
-            editable ? Label("矢印キーで移動、Shift＋矢印で大きさを変更", 12) : null);
+            editable ? Label("矢印キーで移動、Ctrl＋Shift＋矢印で大きさを変更", 12) : null);
     }
 
     private Element MapNumber(string id, string label, double value, Action<double> change, bool? enabled = null) =>
@@ -260,7 +294,18 @@ internal sealed partial class BurialWorkspace
     private string? MapCode(Guid? id) => MapCode(mapSource, catalog, id);
 
     private static string? MapCode(MapSnapshot? source, Catalog catalog, Guid? id) => id is not { } space ? null :
-        source?.Codes.GetValueOrDefault(space) ?? catalog.Spaces.FirstOrDefault(s => s.Id == space)?.Input.CodeRaw ?? "区画を要確認";
+        source?.Spaces.GetValueOrDefault(space)?.Input.CodeRaw ?? catalog.Spaces.FirstOrDefault(s => s.Id == space)?.Input.CodeRaw ?? "区画を要確認";
+
+    private static string? MapLabel(MapSnapshot source, Catalog catalog, MapShapeDraft shape)
+    {
+        if (!string.IsNullOrWhiteSpace(shape.LabelRaw)) return shape.LabelRaw;
+        if (shape.Role == MapShapeRole.Structure) return catalog.Tree.Find(shape.LocationNodeId)?.NameRaw;
+        if (shape.BurialSpaceId is not { } id) return null;
+        if (!source.Spaces.TryGetValue(id, out var space)) return MapCode(source, catalog, id);
+        if (string.IsNullOrWhiteSpace(space.CurrentHolders)) return space.Input.CodeRaw;
+        return space.Input.Kind == BurialSpaceKind.MemorialTabletSlot ? space.CurrentHolders :
+            $"{space.Input.CodeRaw}\n{space.CurrentHolders}";
+    }
 
     private bool MapConfirmed(MapShapeDraft shape) => mapSource is { } source && MapConfirmed(source, mapContent, shape);
 
@@ -270,8 +315,9 @@ internal sealed partial class BurialWorkspace
         source.Version.Content.InternalBackground == content.InternalBackground &&
         !source.Unverified.Contains(shape.ShapeId);
 
-    private string MapStatus(MapShapeDraft shape) => shape.BurialSpaceId is null ? "未紐付け" : MapConfirmed(shape) ? "確認済み" : "要確認";
-    private string MapMark(MapShapeDraft shape) => shape.BurialSpaceId is null ? "◇" : MapConfirmed(shape) ? "✓" : "!";
+    private string MapStatus(MapShapeDraft shape) => shape.Role == MapShapeRole.Structure ? shape.IsLocked ? "固定済みの枠" : "外枠" :
+        shape.Role == MapShapeRole.Annotation ? "文字ラベル" : shape.BurialSpaceId is null ? "未紐付け" : MapConfirmed(shape) ? "確認済み" : "要確認";
+    private string MapMark(MapShapeDraft shape) => shape.Role != MapShapeRole.Slot ? "" : shape.BurialSpaceId is null ? "◇" : MapConfirmed(shape) ? "✓" : "!";
 
     private void SelectMapSpace()
     {
@@ -286,6 +332,7 @@ internal sealed partial class BurialWorkspace
             mapEditVertices = false;
             mapVertex = 0;
         }
+        mapMarkerId = null;
         mapSelection = id;
         if (MapShape is not { } selected) { mapSelection = null; mapSelected = []; return; }
         mapSelected = [selected.ShapeId];
@@ -297,7 +344,8 @@ internal sealed partial class BurialWorkspace
 
     private void LinkMapSpace(Guid shapeId, Guid spaceId) => Run(async ct =>
     {
-        if (!MapEditable || MapShape is not { } shape || shape.ShapeId != shapeId) return;
+        if (!MapEditable || MapShape is not { Role: MapShapeRole.Slot } shape || shape.ShapeId != shapeId) return;
+        if (!await FlushMapBeforeCommandAsync(ct)) return;
         var source = mapSource ?? throw MapChanged();
         var space = await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetBurialSpace(spaceId), token), ct);
         if (shape != MapShape || mapSource != source || !MapEditable) throw MapChanged();
@@ -305,32 +353,25 @@ internal sealed partial class BurialWorkspace
             throw new UseCaseException("MAP_SPACE_INVALID", "現在の施設で有効な区画を選択してください。");
         if (mapHistory.Current.Any(s => s.BurialSpaceId == spaceId && s.ShapeId != shapeId))
             throw new UseCaseException("MAP_SPACE_LINKED", "この区画は別の図形に紐付いています。");
-        var codes = new Dictionary<Guid, string>(source.Codes) { [spaceId] = space.Input.CodeRaw };
-        mapSource = source with { Codes = codes };
+        if (!source.Spaces.ContainsKey(spaceId))
+            mapSource = source with { Spaces = new Dictionary<Guid, BurialSpaceListRow>(source.Spaces)
+                { [spaceId] = new(spaceId, false, space.Input, "") } };
         ChangeMapShape(shape with { BurialSpaceId = spaceId });
     });
 
     private void AddMapShape()
     {
         if (!MapEditable || mapHistory.Current.Count >= 1000) return;
-        var w = Math.Min(80, mapContent.CanvasWidth);
-        var h = Math.Min(48, mapContent.CanvasHeight);
-        var center = mapCamera.World(mapSize / 2);
-        var x = Math.Clamp(Math.Round(center.X - w / 2, 3), 0, mapContent.CanvasWidth - w);
-        var y = Math.Clamp(Math.Round(center.Y - h / 2, 3), 0, mapContent.CanvasHeight - h);
-        var shape = new MapShapeDraft(Guid.NewGuid(), new(x, y, w, h), null, null, mapHistory.Current.Count);
-        mapHistory.Apply(mapHistory.Current.Append(shape));
-        SelectMapShape(shape.ShapeId);
         mapTab = 0;
         mapInspector = true;
-        Changed();
+        PlaceMapShape(mapStructures ? Preset.Frame : Preset.Empty, MapWorld(mapSize / 2));
     }
 
     private void MoveMapHistory(bool redo)
     {
         if (!MapEditable || !(redo ? mapHistory.Redo() : mapHistory.Undo())) return;
         SelectMapShapes(mapSelected);
-        Changed();
+        MapEdited();
     }
 
     private void ChangeMapBounds(Guid id, MapRectangle box)
@@ -341,19 +382,17 @@ internal sealed partial class BurialWorkspace
 
     private void ChangeMapShape(MapShapeDraft shape)
     {
-        if (!MapEditable || shape.ShapeId != mapSelection) return;
+        if (!MapEditable || shape.ShapeId != mapSelection || MapShape is not { } current || !IsMapTarget(current)) return;
         if (!shape.Bounds.Fits(mapContent.CanvasWidth, mapContent.CanvasHeight, shape.RotationDegrees, shape.Polygon))
         {
             Error = "図形が図面の内側に収まる位置・大きさ・角度を入力してください。";
             Changed();
             return;
         }
-        var firstEdit = !MapDirty;
         mapHistory.Apply(mapHistory.Current.Select(s => s.ShapeId == shape.ShapeId ? shape : s));
-        if (firstEdit && MapDirty) mapInspector = true;
         SelectMapShape(shape.ShapeId);
         Error = "";
-        Changed();
+        MapEdited();
     }
 
     private void ResizeMap(double width, double height)
@@ -371,5 +410,6 @@ internal sealed partial class BurialWorkspace
         mapGuide = new();
         FitMap();
         Error = "";
+        MapEdited();
     }
 }

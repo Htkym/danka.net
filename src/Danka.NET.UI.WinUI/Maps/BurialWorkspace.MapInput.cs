@@ -1,4 +1,5 @@
 using System.Numerics;
+using Danka.NET.Domain.Common;
 using Danka.NET.Domain.Maps;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Input;
@@ -14,7 +15,7 @@ namespace Danka.NET.UI.WinUI;
 
 internal sealed partial class BurialWorkspace
 {
-    private enum MapTool { Select, Entrance, Arrow, Pan, Range, Facility, Vertex }
+    private enum MapTool { Select, Entrance, Arrow, Pan, Range, Facility, Vertex, Marker, Draw, Polygon, Grid }
 
     private sealed record MapDrag(uint PointerId, MapTool Tool, Vector2 Start, Vector2 Point,
         MapCamera Camera, MapShapeDraft? Shape, MapHandle Handle, int Vertex);
@@ -31,14 +32,14 @@ internal sealed partial class BurialWorkspace
     {
         var animation = Win2DAnimatedCanvas(static (_, _) => { }, DrawMap) with { OnCreateResources = CreateMapResourcesAsync };
         var canvas = animation.TargetFps(60)
-            .WithKey($"map-{mapSource?.Version.Id:N}-{mapContent.InternalBackground?.AssetId:N}-{mapContent.VisitorBackground?.AssetId:N}")
+            .WithKey($"map-{mapSource?.Document.Id:N}-{mapContent.InternalBackground?.AssetId:N}-{mapContent.VisitorBackground?.AssetId:N}")
             .Set(control =>
             {
                 _ = LoadMapLayerAsync(control);
                 InvalidateMap();
             })
             .AutomationId("BurialMapWin2DCanvas")
-            .AutomationName("区画図。F で全体表示。矢印キーで移動、Shift と矢印キーで大きさを変更。Ctrl+A ですべて選択、Ctrl+D で複製、Delete で削除")
+            .AutomationName("図面。" + MapKeys)
             .IsTabStop()
             .OnMount(control => MountMap((CanvasAnimatedControl)control))
             .OnUnmount(control => { if (control == mapCanvas) UnmountMap(); })
@@ -76,11 +77,16 @@ internal sealed partial class BurialWorkspace
             .Background(Theme.SolidBackground).CornerRadius(8).Padding(4).Margin(12)
             .HAlign(HorizontalAlignment.Left).VAlign(VerticalAlignment.Bottom);
         return Grid([Star()], [Star()], canvas, controls,
+            mapSwapSource.HasValue ? Badge("入れ替える先の位牌位置をクリック　Esc で中止").Background(Theme.SolidBackground)
+                .Padding(8).Margin(8).VAlign(VerticalAlignment.Top).HAlign(HorizontalAlignment.Center).IsHitTestVisible(false) :
             mapTool is not MapTool.Select ? Badge(mapTool switch
             {
                 MapTool.Entrance => "入口をクリック　Esc で中止",
                 MapTool.Facility => "施設の位置をクリック　Esc で中止",
                 MapTool.Range => "選ぶ図形をドラッグで囲む　Esc で中止",
+                MapTool.Grid => "マス目を作る範囲をドラッグ　Esc で中止",
+                MapTool.Draw => "図面をクリック、またはドラッグして配置　Esc で中止",
+                MapTool.Polygon => "角を順にクリック　始点をクリックまたは Enter で閉じる　Esc で中止",
                 _ => "矢印の始点から終点へドラッグ　Esc で中止"
             })
                 .Background(Theme.SolidBackground).Padding(8).Margin(8)
@@ -121,23 +127,55 @@ internal sealed partial class BurialWorkspace
 
     private void MapKeyDown(KeyRoutedEventArgs args, Guid? focusedShape = null)
     {
-        if (Busy || mapDrag is not null || mapPending || mapAction != MapAction.Draft) return;
+        if (Busy || mapPending || mapAction != MapAction.Draft) return;
         var control = MapKeyHeld(VirtualKey.Control);
-        if (args.Key == VirtualKey.F && !control) FitMap();
-        else if (MapEditable && !focusedShape.HasValue && args.Key == VirtualKey.Delete) RemoveSelection();
-        else if (MapEditable && !focusedShape.HasValue && control && args.Key == VirtualKey.D) DuplicateSelection();
-        else if (MapEditable && !focusedShape.HasValue && control && args.Key == VirtualKey.A) SelectAllShapes();
-        else if (args.Key is VirtualKey.Z or VirtualKey.Y && control)
-            MoveMapHistory(args.Key == VirtualKey.Y || MapKeyHeld(VirtualKey.Shift));
-        else if (args.Key == VirtualKey.Enter)
+        var shift = MapKeyHeld(VirtualKey.Shift);
+        var key = args.Key;
+        if (key == VirtualKey.Escape) EscapeMap();
+        else if (mapDrag is not null) return;
+        else if (key == VirtualKey.F && !control) FitMap();
+        else if (key is VirtualKey.Add or (VirtualKey)187) ZoomMap(mapSize / 2, 1.2f);
+        else if (key is VirtualKey.Subtract or (VirtualKey)189) ZoomMap(mapSize / 2, 1 / 1.2f);
+        else if (key == VirtualKey.Tab && !control && !focusedShape.HasValue)
         {
-            SelectMapShape(focusedShape ?? mapSelection ?? mapHistory.Current.FirstOrDefault()?.ShapeId, true);
+            var order = mapHistory.Current.Where(IsMapTarget).Select(s => s.ShapeId).ToArray();
+            if (order.Length == 0) return;
+            var i = Array.IndexOf(order, mapSelection ?? Guid.Empty);
+            var next = i < 0 ? shift ? order.Length - 1 : 0 : (i + (shift ? -1 : 1) + order.Length) % order.Length;
+            SelectMapShape(order[next]);
+            if (MapShape is { } target)
+            {
+                var box = target.VisualBounds();
+                var center = mapCamera.Screen(box.X + box.Width / 2, box.Y + box.Height / 2);
+                if (center.X < 0 || center.X > mapSize.X || center.Y < 0 || center.Y > mapSize.Y)
+                {
+                    mapFit = false;
+                    mapCamera = mapCamera with { Pan = mapCamera.Pan + mapSize / 2 - center };
+                }
+            }
+        }
+        else if (MapEditable && key == VirtualKey.F2)
+        {
+            if (focusedShape.HasValue) SelectMapShape(focusedShape);
+            EditMapLabel();
+        }
+        else if (MapEditable && key is VirtualKey.Delete or VirtualKey.Back) RemoveSelection();
+        else if (MapEditable && control && key == VirtualKey.D) DuplicateSelection();
+        else if (MapEditable && control && key == VirtualKey.C) mapClipboard = SelectionCopies();
+        else if (MapEditable && control && key == VirtualKey.V)
+            PasteShapes(mapClipboard, mapPointer is { } at ? MapWorld(at) : null);
+        else if (MapEditable && control && key == VirtualKey.A) SelectAllShapes();
+        else if (key is VirtualKey.Z or VirtualKey.Y && control) MoveMapHistory(key == VirtualKey.Y || shift);
+        else if (mapTool == MapTool.Polygon && key == VirtualKey.Enter) ClosePolygon();
+        else if (key == VirtualKey.Enter)
+        {
+            SelectMapShape(focusedShape ?? mapSelection ?? mapHistory.Current.FirstOrDefault(IsMapTarget)?.ShapeId, true);
             mapTab = 0;
             mapInspector = true;
         }
         else
         {
-            var delta = args.Key switch
+            var delta = key switch
             {
                 VirtualKey.Left => -Vector2.UnitX,
                 VirtualKey.Right => Vector2.UnitX,
@@ -146,18 +184,21 @@ internal sealed partial class BurialWorkspace
                 _ => Vector2.Zero
             };
             if (delta == Vector2.Zero) return;
-            if (control)
+            if (shift && !control) delta *= 10;
+            if (control && !shift)
             {
                 mapFit = false;
                 mapCamera = mapCamera with { Pan = mapCamera.Pan - delta * 24 };
             }
             else if (focusedShape.HasValue && focusedShape != mapSelection)
                 SelectMapShape(focusedShape, true);
-            else if (MapEditable && mapSelected.Count > 1)
+            else if (MapEditable && MapMarker is { } marker)
+                MoveFacility(marker.Id, p => new(p.X + delta.X, p.Y + delta.Y));
+            else if (MapEditable && mapSelected.Count > 1 && !control)
                 MoveSelection(delta.X, delta.Y);
-            else if (MapEditable && MapShape is { } shape)
+            else if (MapEditable && MapShape is { } shape && mapSelected.Count == 1 && IsMapTarget(shape))
             {
-                var mode = MapKeyHeld(VirtualKey.Shift) ? MapHandle.Right | MapHandle.Bottom : MapHandle.Move;
+                var mode = control && shift ? MapHandle.Right | MapHandle.Bottom : MapHandle.Move;
                 ChangeMapBounds(shape.ShapeId, MapGeometry.Drag(shape, mode, delta,
                     mapContent.CanvasWidth, mapContent.CanvasHeight).Bounds);
             }
@@ -171,6 +212,7 @@ internal sealed partial class BurialWorkspace
         }
         args.Handled = true;
         Changed();
+        InvalidateMap();
     }
 
     private static Vector2 MapPosition(PointerPoint point) => new((float)point.Position.X, (float)point.Position.Y);
@@ -180,22 +222,48 @@ internal sealed partial class BurialWorkspace
         if (Busy || mapDrag is not null || mapPending || mapAction != MapAction.Draft) return;
         var canvas = (CanvasAnimatedControl)sender;
         var pointer = args.GetCurrentPoint(canvas);
+        mapPointer = MapPosition(pointer);
         if (!pointer.Properties.IsLeftButtonPressed) return;
         canvas.Focus(FocusState.Pointer);
         var point = MapPosition(pointer);
         var tool = MapKeyHeld(VirtualKey.Space) ? MapTool.Pan : mapTool;
-        if (tool == MapTool.Select && MapEditable && MapKeyHeld(VirtualKey.Shift)) tool = MapTool.Range;
+        if (tool == MapTool.Select && MapEditable && MapKeyHeld(VirtualKey.Shift) &&
+            (MapShape is not { } active || MapGeometry.HitHandle(mapCamera, active.Bounds, point, active.RotationDegrees) != MapHandle.Rotate))
+            tool = MapTool.Range;
+        if (tool == MapTool.Polygon)
+        {
+            AddCorner(point);
+            args.Handled = true;
+            return;
+        }
+        if (mapSwapSource is { } previous && MapEditable)
+        {
+            var target = ShapeIndex.Hit(mapCamera, point, IsMapTarget);
+            if (target?.BurialSpaceId is { } other && previous != other && TabletSlot(target))
+            {
+                CancelMapTool();
+                SwapMapTablets(previous, other);
+            }
+            args.Handled = true;
+            return;
+        }
+        if (tool == MapTool.Select && MapEditable && mapStructures &&
+            MapGeometry.HitMarker(mapCamera, point, mapHistory.Markers) is { } marker)
+        {
+            SelectMarker(marker);
+            tool = MapTool.Marker;
+        }
         MapShapeDraft? shape = null;
         var handle = MapHandle.Move;
         var vertex = -1;
         if (tool == MapTool.Select)
         {
-            if (MapEditable && mapSelected.Count == 1 && MapShape is { } selected)
+            if (MapEditable && mapSelected.Count == 1 && MapShape is { } selected && IsMapTarget(selected))
             {
                 if (EditingVertices) vertex = MapGeometry.HitVertex(mapCamera, selected, point);
                 else handle = MapGeometry.HitHandle(mapCamera, selected.Bounds, point, selected.RotationDegrees);
             }
-            shape = handle != MapHandle.Move || vertex >= 0 ? MapShape : ShapeIndex.Hit(mapCamera, point);
+            shape = handle != MapHandle.Move || vertex >= 0 ? MapShape : ShapeIndex.Hit(mapCamera, point, InMapLayer);
             if (shape is null) tool = MapTool.Pan;
             else if (MapEditable && MapKeyHeld(VirtualKey.Control))
             {
@@ -221,9 +289,11 @@ internal sealed partial class BurialWorkspace
     {
         var canvas = (CanvasAnimatedControl)sender;
         var point = MapPosition(args.GetCurrentPoint(canvas));
+        mapPointer = point;
         if (mapDrag is not { } drag)
         {
             UpdateMapCursor(canvas, point);
+            if (mapTool == MapTool.Polygon) InvalidateMap();
             return;
         }
         if (drag.PointerId != args.Pointer.PointerId || Busy) return;
@@ -248,10 +318,26 @@ internal sealed partial class BurialWorkspace
         if (Busy) return;
         if (MapEditable && drag.Tool == MapTool.Range)
         {
-            SelectMapShapes(ShapeIndex.Enclosed(drag.Camera, drag.Start, drag.Point));
+            SelectMapShapes(ShapeIndex.Enclosed(drag.Camera, drag.Start, drag.Point, IsMapTarget));
             mapTool = MapTool.Select;
             mapTab = 0;
             mapInspector = true;
+        }
+        else if (MapEditable && drag.Tool == MapTool.Draw && mapDrop is { } drop)
+        {
+            CancelMapTool();
+            PlaceMapShape(drop.Preset, MapGuidePoint(drag, drag.Point), drop.Space, drop.Marker, DrawnBox(drag));
+        }
+        else if (MapEditable && drag.Tool == MapTool.Grid)
+        {
+            var area = DrawnBox(drag);
+            if (area.HasValue) OpenGrid(area: area);
+            else Error = "マス目を作る範囲をドラッグしてください。";
+        }
+        else if (MapEditable && drag.Tool == MapTool.Marker && MapMarker is { } marker)
+        {
+            if (Vector2.DistanceSquared(drag.Point, drag.Start) > 4)
+                ChangeMarker(marker with { Position = MapGuidePoint(drag, drag.Point) });
         }
         else if (MapEditable && drag.Tool == MapTool.Facility)
             PlaceFacility(MapGuidePoint(drag, drag.Point));
@@ -264,16 +350,24 @@ internal sealed partial class BurialWorkspace
         {
             if (MapEditable && Vector2.DistanceSquared(drag.Point, drag.Start) > 4)
             {
-                var next = MapPlacementFor(drag).Bounds;
-                if (mapSelected.Count > 1) MoveSelection(next.X - shape.Bounds.X, next.Y - shape.Bounds.Y);
-                else ChangeMapBounds(shape.ShapeId, next);
+                if (drag.Handle == MapHandle.Rotate)
+                    ChangeMapShape(shape with { RotationDegrees = RotationFor(drag) });
+                else if (SwapTarget(drag) is { } other)
+                {
+                    try { mapHistory.Swap(shape.ShapeId, other.ShapeId); MapEdited(); }
+                    catch (DomainValidationException) { Error = "図面に収まる位置に移動してください。"; }
+                }
+                else
+                {
+                    var next = MapPlacementFor(drag).Bounds;
+                    if (mapSelected.Count > 1) MoveSelection(next.X - shape.Bounds.X, next.Y - shape.Bounds.Y);
+                    else ChangeMapBounds(shape.ShapeId, next);
+                }
             }
-            else if (mapTab != 3)
-            {
-                mapTab = 0;
-                mapInspector = true;
-            }
+            else if (mapTab != 3) mapTab = 0;
         }
+        else if (drag.Tool == MapTool.Pan && Vector2.DistanceSquared(drag.Point, drag.Start) < 4)
+            SelectMapShape(null);
         else if (drag.Tool is MapTool.Arrow or MapTool.Entrance)
         {
             var start = MapGuidePoint(drag, drag.Start);
@@ -306,7 +400,33 @@ internal sealed partial class BurialWorkspace
 
     private MapPlacement MapPlacementFor(MapDrag drag) => MapGeometry.Drag(drag.Shape!, drag.Handle,
         (drag.Point - drag.Start) / drag.Camera.Zoom, mapContent.CanvasWidth, mapContent.CanvasHeight,
-        drag.Camera.GridStep, MapKeyHeld(VirtualKey.Menu) ? 0 : 4 / drag.Camera.Zoom);
+        drag.Camera.GridStep, MapKeyHeld(VirtualKey.Menu) ? 0 : 6 / drag.Camera.Zoom, mapHistory.Current, mapSelected);
+
+    private static double RotationFor(MapDrag drag) =>
+        MapGeometry.Rotation(drag.Camera, drag.Shape!.Bounds, drag.Point, MapKeyHeld(VirtualKey.Shift));
+
+    private MapShapeDraft? SwapTarget(MapDrag drag)
+    {
+        if (drag is not { Tool: MapTool.Select, Shape.Role: MapShapeRole.Slot, Handle: MapHandle.Move } ||
+            mapSelected.Count != 1 || MapKeyHeld(VirtualKey.Menu)) return null;
+        var other = ShapeIndex.Hit(drag.Camera, drag.Point,
+            s => s.ShapeId != drag.Shape.ShapeId && s.Role == MapShapeRole.Slot);
+        if (other is null) return null;
+        var box = other.Bounds;
+        var center = drag.Camera.Screen(box.X + box.Width / 2, box.Y + box.Height / 2);
+        var radius = Math.Clamp(Math.Min(box.Width, box.Height) * drag.Camera.Zoom / 3, 5, 32);
+        return Vector2.DistanceSquared(center, drag.Point) <= radius * radius ? other : null;
+    }
+
+    private MapRectangle? DrawnBox(MapDrag drag)
+    {
+        var from = MapGuidePoint(drag, drag.Start);
+        var to = MapGuidePoint(drag, drag.Point);
+        var width = Math.Abs(from.X - to.X);
+        var height = Math.Abs(from.Y - to.Y);
+        if (width * drag.Camera.Zoom < 4 || height * drag.Camera.Zoom < 4) return null;
+        return new(Math.Min(from.X, to.X), Math.Min(from.Y, to.Y), width, height);
+    }
 
     private MapPoint MapGuidePoint(MapDrag drag, Vector2 point)
     {

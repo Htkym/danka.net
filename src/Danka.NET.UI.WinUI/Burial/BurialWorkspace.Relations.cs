@@ -83,7 +83,7 @@ internal sealed partial class BurialWorkspace
         var current = state == CurrentRecordStatus.Current;
         var label = entry == EntryKind.Baseline ? DisplayText.Of(state) : $"{DisplayText.Of(state)}・{DisplayText.Of(entry)}";
         return Grid([Star(), Auto], [Auto],
-            VStack(4, Badge(label, state == CurrentRecordStatus.Voided), data, correction is null ? null : Label("訂正理由　" + correction, 12)),
+            VStack(4, Badge(label, state == CurrentRecordStatus.Voided), data, correction is null ? null : Label("訂正メモ　" + correction, 12)),
             current && CanCorrect ? DropDownButton("…", ContentFlyout(VStack(4,
                 Btn($"Correct{type}-{id}", "記載誤りを訂正…", () => Close(() => BeginForm(correct()))),
                 Btn($"Void{type}-{id}", "記録を無効にする…", () => Close(() => BeginForm(invalidate))))))
@@ -98,6 +98,8 @@ internal sealed partial class BurialWorkspace
             Edit(form, item => item with { Input = update(item.Input) });
         return VStack(12,
             form.Correction ? Badge("使用権の記載誤りを訂正します。承継には使えません。", true) : null,
+            form.Correction ? Field("BurialCorrectionNote", "メモ（任意）", form.Note,
+                s => Edit(form, item => item with { Note = OptionalText(s) }), !pending) : null,
             form.Succession ? Label("現在の名義　" + Holder(space!.Rights.Single(r => r.Id == form.PriorId).Input)) : null,
             Label(form.Succession ? "承継先の世帯または使用者を指定してください。" : "世帯または使用者を指定してください。", 12),
             Reference("RightHousehold", "世帯", LookupKindTarget.Household, input.HouseholdId,
@@ -113,6 +115,8 @@ internal sealed partial class BurialWorkspace
 
     private Element IntermentForm(Interment form) =>
         VStack(12, form.Correction ? Badge("納骨記録の記載誤りを訂正します。移動・分骨には使えません。", true) : null,
+            form.Correction ? Field("BurialCorrectionNote", "メモ（任意）", form.Note,
+                s => Edit(form, item => item with { Note = OptionalText(s) }), !pending) : null,
             Reference("IntermentDeceased", "故人（必須）", LookupKindTarget.Deceased,
                 form.Input.DeceasedRecordId == Guid.Empty ? null : form.Input.DeceasedRecordId,
                 id => Edit(form, item => item with { Input = item.Input with { DeceasedRecordId = id ?? Guid.Empty } })),
@@ -142,6 +146,8 @@ internal sealed partial class BurialWorkspace
         DeleteSpace deletion => $"区画「{space!.Input.CodeRaw}」を{(deletion.Delete ? "削除" : "復元")}します。",
         VoidRight right => $"「{Holder(space!.Rights.Single(r => r.Id == right.Id).Input)}」の使用権を無効にします。承継には使えません。",
         CancelInterment item => $"「{Name(space!.Interments.Single(i => i.Id == item.Id).Input.DeceasedRecordId)}」の納骨記録を無効にします。移動には使えません。",
+        Right { Correction: true } => "訂正前の使用権を無効にし、入力内容を新しい記録として保存します。",
+        Interment { Correction: true } => "訂正前の納骨記録を無効にし、入力内容を新しい記録として保存します。",
         Right { Succession: true } right => $"「{Holder(space!.Rights.Single(r => r.Id == right.PriorId).Input)}」から「{Holder(right.Input)}」に名義を変更します。前の使用権は履歴に残ります。",
         Relinquish release => $"「{space!.Input.CodeRaw}」の使用権を返還し、区画を「{DisplayText.Of(release.After)}」にします。",
         Transfer { Target: { } target } move => $"「{Name(move.DeceasedId)}」を「{space!.Input.CodeRaw}」から「{target.Name}」へ{DisplayText.Of(move.Kind)}します。" +

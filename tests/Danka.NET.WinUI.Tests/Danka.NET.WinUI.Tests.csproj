@@ -43,6 +43,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Danka.NET.Application/Danka.NET.Application.csproj" />
+    <Compile Include="../../src/Danka.NET.UI.WinUI/Logic/ImeCompositionTracker.cs" Link="UI/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Danka.NET.UI.WinUI/Logic/AutoSaveCoordinator.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/MapImageCodec.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/Maps/MapPdfPage.cs" Link="UI/%(Filename)%(Extension)" />
     <PackageReference Include="PDFsharp" Version="6.2.4" />
@@ -50,6 +52,7 @@
     <Compile Include="../../src/Danka.NET.UI.WinUI/DankaUI.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/DisplayText.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/RecordTable.cs" Link="UI/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Danka.NET.UI.WinUI/Logic/TableLayoutResolver.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/Logic/ImeReading.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/Logic/LocalAppPreferences.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/Logic/NumericInput.cs" Link="UI/%(Filename)%(Extension)" />

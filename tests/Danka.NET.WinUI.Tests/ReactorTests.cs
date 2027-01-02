@@ -73,6 +73,77 @@ public sealed class ReactorTests
     });
 
     [TestMethod]
+    public Task AutoSaveWaitsForCompositionAndPreservesFocusCaretAndNewInput() => RunAsync(async window =>
+    {
+        var ime = DankaUI.EditingComposition;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requests = new List<string>();
+        var draft = "";
+        var baseline = "";
+        var version = 0;
+        Action<int>? refresh = null;
+        using var save = new AutoSaveCoordinator(() => 1, () => draft != baseline, () =>
+        {
+            var snapshot = draft;
+            return async (_, ct) =>
+            {
+                requests.Add(snapshot);
+                await release.Task.WaitAsync(ct);
+                return () => baseline = snapshot;
+            };
+        }, () => refresh?.Invoke(++version), ime, default, _ => false);
+        window.Mount(ctx =>
+        {
+            var (_, update) = ctx.UseState(0);
+            refresh = update;
+            return VStack(8, DankaUI.Field("AutoName", "氏名", draft, text =>
+            {
+                draft = text;
+                save.NotifyDraftChanged();
+            }), DankaUI.Field("AutoNext", "住所", "", _ => { }),
+                TextBlock(save.State.ToString()).AutomationId("AutoState"));
+        });
+        var box = await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "AutoName", control => control.IsLoaded);
+        Assert.IsTrue(box.Focus(FocusState.Programmatic));
+        ime.Start(box);
+        try
+        {
+            box.Text = "やまだ";
+            Assert.IsFalse(await save.FlushAsync());
+            Assert.IsEmpty(requests);
+            box.Text = "山田";
+        }
+        finally { ime.End(box); }
+
+        var saving = save.FlushAsync();
+        await FindAsync<Microsoft.UI.Xaml.Controls.TextBlock>(window, "AutoState", text => text.Text == "Saving");
+        Assert.IsTrue(box.IsEnabled);
+        Assert.AreNotEqual(FocusState.Unfocused, box.FocusState);
+        box.Text = "山田 花子";
+        box.Select(2, 0);
+        release.SetResult();
+        Assert.IsTrue(await saving.WaitAsync(TimeSpan.FromSeconds(6)));
+        await FindAsync<Microsoft.UI.Xaml.Controls.TextBlock>(window, "AutoState", text => text.Text == "Clean");
+        Assert.AreSame(box, Find(window.NativeWindow.Content, "AutoName"));
+        Assert.AreNotEqual(FocusState.Unfocused, box.FocusState);
+        Assert.AreEqual(2, box.SelectionStart);
+        Assert.AreEqual("山田 花子", box.Text);
+        CollectionAssert.AreEqual(new[] { "山田", "山田 花子" }, requests);
+
+        var next = await FindAsync<Microsoft.UI.Xaml.Controls.TextBox>(window, "AutoNext");
+        ime.Start(box);
+        try
+        {
+            box.Text = "山田 太郎";
+            Assert.IsTrue(next.Focus(FocusState.Programmatic));
+            await FindAsync<Microsoft.UI.Xaml.Controls.TextBlock>(window, "AutoState",
+                text => text.Text == "Clean" && baseline == "山田 太郎");
+            Assert.IsFalse(ime.IsComposing);
+        }
+        finally { ime.End(box); }
+    });
+
+    [TestMethod]
     public Task ChangingTabsTransfersTheAccentWithoutReplacingTheButton() => RunAsync(async window =>
     {
         window.Mount(ctx =>
@@ -203,7 +274,7 @@ public sealed class ReactorTests
     });
 
     [TestMethod]
-    public Task GridRestoresSavedColumnWidthAndSortOrderAcrossMounts() => RunAsync(async window =>
+    public Task GridRestoresColumnOrderVisibilityWidthAndSortAcrossMounts() => RunAsync(async window =>
     {
         var folder = Directory.CreateTempSubdirectory("danka-native-layout-");
         try
@@ -212,9 +283,20 @@ public sealed class ReactorTests
             var preferences = new LocalAppPreferences(path);
             Assert.IsTrue(preferences.RememberColumn("Reopened", "区画", 224));
             var rows = Enumerable.Range(1, 500).ToArray();
-            void Mount(LocalAppPreferences state) => window.Mount(_ => DankaUI.Table("Reopened", rows,
-                n => n.ToString(), _ => { }, ("区画", 100, n => n), ("状態", 120, n => new DankaUI.StatusCell(n.ToString())))
-                .Width(300).Provide(DankaUI.TablePreferences, state));
+            TableColumnDef<int>[] columns =
+            [
+                new("Number", "区画", 100, n => n),
+                new("Note", "備考", 96, n => n.ToString()),
+                new("State", "状態", 120, n => new DankaUI.StatusCell(n.ToString()))
+            ];
+            Action<TableLayout>? changeLayout = null;
+            void Mount(LocalAppPreferences state) => window.Mount(ctx =>
+            {
+                var (layout, update) = ctx.UseState(state.Table("Reopened"));
+                changeLayout = update;
+                return DankaUI.RecordTable("Reopened", rows, n => n.ToString(), _ => { }, null,
+                    TableLayoutResolver.Resolve(columns, layout)).Width(480).Provide(DankaUI.TablePreferences, state);
+            });
 
             Mount(preferences);
             var header = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-Sort-区画", b => b.ActualWidth > 180);
@@ -224,11 +306,21 @@ public sealed class ReactorTests
             ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(ascending).GetPattern(PatternInterface.Invoke)).Invoke();
             await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-Sort-区画", b => AutomationProperties.GetName(b).EndsWith('↓'));
             await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-500");
+            await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-Sort-備考");
+            Assert.IsTrue(preferences.RememberColumnLayout("Reopened", ["State", "Number", "Note"], ["Note"]));
+            changeLayout!(preferences.Table("Reopened"));
+            await FindAsync<Microsoft.UI.Xaml.Controls.ScrollViewer>(window, "Reopened",
+                view => AutomationProperties.GetName(view) == "状態、区画");
+            Assert.IsNull(Find(window.NativeWindow.Content, "Reopened-Sort-備考"));
             window.Mount(_ => TextBlock("別の画面").AutomationId("OtherView"));
             await FindAsync<Microsoft.UI.Xaml.Controls.TextBlock>(window, "OtherView");
             Mount(new LocalAppPreferences(path));
             await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-500");
-            var restored = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-Sort-区画");
+            var restored = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-Sort-区画", b => b.ActualWidth > 0);
+            var first = await FindAsync<Microsoft.UI.Xaml.Controls.Button>(window, "Reopened-Sort-状態", b => b.ActualWidth > 0);
+            Assert.IsTrue(first.TransformToVisual(restored).TransformPoint(default).X < 0);
+            Assert.IsNull(Find(window.NativeWindow.Content, "Reopened-Sort-備考"));
+            Assert.IsNull(Find(window.NativeWindow.Content, "Reopened-1"));
             Assert.IsTrue(AutomationProperties.GetName(restored).EndsWith('↓'));
             Assert.IsGreaterThan(180d, restored.ActualWidth);
         }

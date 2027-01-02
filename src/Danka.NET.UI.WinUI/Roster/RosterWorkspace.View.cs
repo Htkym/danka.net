@@ -22,7 +22,7 @@ internal sealed partial class RosterWorkspace
         var member = filter.People;
         var toolbar = Toolbar(
             RosterTabs(),
-            Search("RosterSearch", filter.Text, text => FilterBy(filter with { Text = text }), member ? "氏名・戒名（法名）・読み・別名" : "世帯名・読み・世帯番号"),
+            Search("RosterSearch", filter.Text, text => FilterBy(filter with { Text = text }), member ? "氏名・戒名（法名）・読み・別名" : "世帯名・代表者・よみ・住所・電話番号"),
             !member ? Lookup("DistrictFilter", "地区", LookupKind.District, filter.District,
                 id => FilterBy(filter with { District = id }), true).Width(132) : null,
             !member ? Lookup("CategoryFilter", "区分", LookupKind.HouseholdCategory, filter.Category,
@@ -33,12 +33,15 @@ internal sealed partial class RosterWorkspace
             !member ? Choice("GroupBy", "グループ", new[] { 0, 1, 2 }, grouping,
                 i => i switch { 1 => "地区ごと", 2 => "区分ごと", _ => "グループなし" },
                 i => { grouping = i; Changed(); }).Header("").Width(136) : null,
+            !member ? Btn("HouseholdColumnsButton", "列の設定…", () => Run(ConfigureHouseholdColumnsAsync)) : null,
+            !member && Allowed(Permission.ManageSettings) ? Btn("ManageDirectory", "地区・区分を管理…",
+                () => Close(() => Runtime.Open(Area.Admin, Guid.Empty))) : null,
             Allowed(Permission.PortableExportOrImport) ? Btn("OpenCsvImport", "CSV取込…", () => Close(OpenImport)) : null,
             Allowed(Permission.EditLedger) && !filter.Trash ? Btn(member ? "NewPerson" : "NewHousehold", member ? "人物を追加" : "世帯を追加",
                 () => Close(() =>
                 {
                     if (member) CreatePerson();
-                    else Select(new Family(new(Guid.NewGuid(), 0, new(""), false, null)));
+                    else Select(Family.Create());
                 }), primary: true) : null);
         var count = member ? people.Count : families.Count;
         var main = count == 0 ? NoRecords() : member ? People() : Families();
@@ -97,16 +100,48 @@ internal sealed partial class RosterWorkspace
     private Element HouseholdTable(string id, IReadOnlyList<HouseholdListRow> rows) =>
         RecordTable(id, rows, h => h.Id.ToString("N"), h =>
         {
-            if (h.Id != current?.Id) Navigate(ct => FamilyByIdAsync(h.Id, ct, h.IsDeleted));
+            if (h.Id != current?.Id) Navigate(async ct =>
+            {
+                await RefreshListAsync(ct);
+                await FamilyByIdAsync(h.Id, ct, h.IsDeleted);
+            });
         }, filter.Trash ? null : h => Component<RelatedRows, RelatedProps>(new(this, h.Id, generation)).WithKey(h.Id.ToString()),
-        ("世帯名", 156, h => h.DisplayNameRaw), ("世帯番号", 120, h => h.HouseholdCode), ("代表者よみ", 148, h => h.RepresentativeReading),
-        ("地区", 112, h => LookupName(h.DistrictId)), ("区分", 108, h => LookupName(h.CategoryId)),
-        ("代表者", 148, h => h.RepresentativeName ?? "未指定"), ("電話番号", 144, h => h.PhoneRaw), ("住所", 256, h => h.AddressRaw));
+        TableLayoutResolver.Resolve(HouseholdColumns(), Runtime.Preferences.Table("HouseholdsGrid")));
+
+    private TableColumnDef<HouseholdListRow>[] HouseholdColumns() =>
+    [
+        new("DisplayName", "世帯名", 180, h => h.DisplayNameRaw),
+        new("RepresentativeName", "代表者", 148, h => h.RepresentativeName ?? "—"),
+        new("RepresentativeReading", "代表者よみ", 148, h => h.RepresentativeReading ?? "—"),
+        new("Address", "住所", 240, h => h.AddressRaw ?? "—"),
+        new("Phone", "電話番号", 132, h => h.PhoneRaw ?? "—"),
+        new("District", "地区", 108, h => LookupName(h.DistrictId)),
+        new("Category", "区分", 108, h => LookupName(h.CategoryId)),
+        new("MaintenanceFee", "維持費", 108, h => h.MaintenanceFeeYen is { } fee ? $"{fee:N0}円" : "—", false, h => h.MaintenanceFeeYen),
+        new("GraveStatus", "墓の有無", 96, h => DisplayText.Of(h.GraveStatus), false),
+        new("BuddhaCount", "仏数", 84, h => h.EffectiveBuddhaCount.ToString(), false, h => h.EffectiveBuddhaCount),
+        new("HouseholdCode", "世帯番号", 120, h => h.HouseholdCode, false),
+        new("PostalCode", "郵便番号", 104, h => h.PostalCodeRaw, false),
+        new("Note", "備考", 200, h => h.NoteRaw?.ReplaceLineEndings(" "), false)
+    ];
+
+    private async Task ConfigureHouseholdColumnsAsync(CancellationToken ct)
+    {
+        const string table = "HouseholdsGrid";
+        var result = await Runtime.Interaction.HouseholdColumnsAsync(HouseholdColumns(), Runtime.Preferences.Table(table), ct);
+        EnsureActive(ct);
+        if (result is { } layout && !Runtime.Preferences.RememberColumnLayout(table, layout.Order, layout.Hidden))
+            Error = "列の設定を保存できませんでした。";
+    }
 
     private Element People() => Table("PeopleGrid", people, p => p.Id.ToString("N"), p =>
     {
         if (p.Id == current?.Id) return;
-        Navigate(ct => OpenPersonAsync(p.Id, null, ct, deleted: p.IsDeleted));
+        Navigate(async ct =>
+        {
+            await RefreshListAsync(ct);
+            await OpenPersonAsync(p.Id, null, ct, deleted: p.IsDeleted);
+        });
     }, ("氏名", 156, p => p.NameRaw), ("戒名・法名", 184, p => p.DharmaNameRaw),
        ("読み", 148, p => p.ReadingRaw), ("戒名・法名の読み", 160, p => p.DharmaReadingRaw),
        ("区分", 96, p => p.IsDeceased ? "過去帳" : "存命"), ("所属世帯", 156, p => p.Households),

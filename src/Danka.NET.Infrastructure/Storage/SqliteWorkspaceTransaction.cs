@@ -33,6 +33,7 @@ internal sealed class SqliteWorkspaceTransaction(DankaDbContext db, SqliteTransa
     public Danka.NET.Application.Memorial.IMemorialRepository Memorials { get; } = new SqliteMemorialRepository(db);
     public Danka.NET.Application.Burial.IBurialRepository Burials { get; } = new SqliteBurialRepository(db);
     public Danka.NET.Application.Maps.IMapRepository Maps { get; } = new SqliteMapRepository(db);
+    public Danka.NET.Application.Tables.ITableRepository Tables { get; } = new SqliteTableRepository(db);
     public IProtectionRepository Protection { get; } = new SqliteProtectionRepository(db);
     public IAdminRepository Admin { get; } = new SqliteAdminRepository(db);
     public Danka.NET.Application.Settings.IDirectoryRepository Directory { get; } = new SqliteDirectoryRepository(db, metadata);

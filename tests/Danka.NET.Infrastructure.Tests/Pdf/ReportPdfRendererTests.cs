@@ -2,10 +2,12 @@ using Danka.NET.Application.Common;
 using Danka.NET.Application.Export;
 using Danka.NET.Application.Genealogy;
 using Danka.NET.Application.Memorial;
+using Danka.NET.Application.Tables;
 using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Genealogy;
 using Danka.NET.Domain.Maps;
 using Danka.NET.Domain.Records;
+using Danka.NET.Domain.Tables;
 using Danka.NET.Infrastructure.Pdf;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Geometry;
@@ -16,6 +18,94 @@ public sealed class ReportPdfRendererTests
 {
     private static readonly RegisterEntry Original = new(Guid.NewGuid(), 1, "髙﨑（ケーイ）久美", "清蓮院釋妙光",
         new() { RawText = "慶応三年霜月吉日" }, "行年", "八十歳");
+
+    [Fact]
+    public void WallScrollKeepsRightToLeftBandsAndContinuesWithoutRepeatingTheTitle()
+    {
+        var definition = TableTemplates.Default("nenkaibyou");
+        var longName = "清蓮院釋妙光大姉慈雲院普照清信大姉";
+        var table = new TablePdf("令和九年　年回表", definition, [],
+        [
+            new("百回忌", "昭和三年",
+            [
+                Entry("白雲清心大姉", "二月六日", "佐藤花子"),
+                Entry("瑞雲院和光居士", "八月十三日", "山田一郎"),
+                Entry("緑風院光明大姉", "九月二十一日", "鈴木春子"),
+                Entry("惠雲院圓心居士", "十月十日", "加藤太郎"),
+                Entry("千樹院和順大姉", "十一月十八日", "山田ミヨ"),
+                Entry("長壽院道心居士", "十二月二十九日", "伊藤進"),
+                Entry("春風院慈光大姉", "十二月三十日", "山下洋子")
+            ]),
+            new("五十回忌", "昭和五十三年", [Entry(longName, "一月四日", "山田千代")]),
+            new("三十七回忌", "平成三年", [Entry("春光院妙心大姉", "三月一日", "鈴木千代")]),
+            new("三十三回忌", "平成七年", [Entry("梅香院善光居士", "五月七日", "小林春夫")])
+        ]);
+        using var document = Render(table, "nenkaibyou");
+        Assert.Equal(2, document.NumberOfPages);
+        var first = document.GetPage(1);
+        var next = document.GetPage(2);
+        Assert.StartsWith("令和九年年回表百回忌昭和三年白雲清心大姉二月六日佐藤花子", first.Text);
+        Assert.EndsWith("十二月三十日山下洋子", first.Text);
+        Assert.StartsWith("五十回忌昭和五十三年" + longName, next.Text);
+        Assert.Contains("三十七回忌平成三年", next.Text);
+        Assert.Contains("三十三回忌平成七年", next.Text);
+        Assert.DoesNotContain("年回表", next.Text);
+        var label = first.Letters.Single(g => g.Value == "百").BoundingBox;
+        var upper = first.Letters.Single(g => g.Value == "白").BoundingBox;
+        var date = first.Letters.First(g => g.Value == "月").BoundingBox;
+        var name = first.Letters.Single(g => g.Value == "佐").BoundingBox;
+        Assert.True(label.Left > upper.Right && upper.Bottom > date.Top && date.Left > name.Right);
+        var wrapped = next.Letters.Skip(next.Text.IndexOf(longName, StringComparison.Ordinal)).Take(longName.Length).ToArray();
+        Assert.True(wrapped.First().BoundingBox.Left > wrapped.Last().BoundingBox.Right);
+        Assert.All(wrapped, glyph => Assert.True(glyph.BoundingBox.Bottom > next.Height * 0.33));
+
+        static TableRow Entry(string dharma, string date, string name) => new(Guid.NewGuid(), name, [dharma, date, name]);
+    }
+
+    [Theory]
+    [InlineData(TablePaperSize.A4, 210, 297, WritingDirection.Vertical)]
+    [InlineData(TablePaperSize.B4, 257, 364, WritingDirection.Horizontal)]
+    [InlineData(TablePaperSize.A3, 297, 420, WritingDirection.Vertical)]
+    [InlineData(TablePaperSize.B5, 182, 257, WritingDirection.Horizontal)]
+    public void ManualGridMaintainsSelectionOrderAcrossPaperSizes(TablePaperSize paper, int shortEdge, int longEdge, WritingDirection direction)
+    {
+        var vertical = direction == WritingDirection.Vertical;
+        var definition = TableTemplates.Default("manual-vertical");
+        definition = definition with
+        {
+            Layout = definition.Layout with { WritingDirection = direction },
+            Page = definition.Page with
+            {
+                PaperSize = paper, ColumnsPerPage = 4,
+                Orientation = vertical ? TableOrientation.Landscape : TableOrientation.Portrait
+            }
+        };
+        var entries = new[] { "山田春夫", "佐藤夏子", "小林秋子", "安藤冬子" };
+        var table = new TablePdf("読み上げ表", definition, ["氏名", "読み", "世帯名"],
+            [new("", "", entries.Select(name => new TableRow(Guid.NewGuid(), name, [name, "", "架空世帯"])).ToArray())]);
+        using var document = Render(table, $"manual-{paper}");
+        Assert.Equal(vertical ? 2 : 1, document.NumberOfPages);
+        var text = "";
+        foreach (var page in document.GetPages())
+        {
+            Assert.Equal((vertical ? longEdge : shortEdge) * 72 / 25.4, page.Width, 2);
+            Assert.Equal((vertical ? shortEdge : longEdge) * 72 / 25.4, page.Height, 2);
+            Assert.StartsWith("読み上げ表氏名読み世帯名", page.Text);
+            text += page.Text;
+        }
+        Assert.Equal(entries, entries.OrderBy(name => text.IndexOf(name, StringComparison.Ordinal)));
+        Assert.All(entries, name => Assert.Contains(name, text));
+    }
+
+    [Fact]
+    public void TableDoesNotSilentlyDropAnUnprintableName()
+    {
+        var table = new TablePdf("年回表", TableTemplates.Default("nenkaibyou"), [],
+            [new("", "", [new(Guid.NewGuid(), "", ["架空名\uFFFD", "", ""])])]);
+        var error = Assert.Throws<UseCaseException>(() => new ReportPdfRenderer().Render(table));
+        Assert.Equal("PDF_MISSING_GLYPH", error.Code);
+        Assert.DoesNotContain("架空名", error.Message);
+    }
 
     [Theory]
     [InlineData(false)]
@@ -197,10 +287,10 @@ public sealed class ReportPdfRendererTests
         Assert.DoesNotContain("架空名", error.Message);
     }
 
-    private static PdfDocument Render(ReportPdf report)
+    private static PdfDocument Render(ReportPdf report, string? sample = null)
     {
         var bytes = new ReportPdfRenderer().Render(report);
-        File.WriteAllBytes(Path.Combine(GuidePdfRendererTests.CreateArtifactDirectory(), report.TemplateId + ".pdf"), bytes);
+        File.WriteAllBytes(Path.Combine(GuidePdfRendererTests.CreateArtifactDirectory(), (sample ?? report.TemplateId) + ".pdf"), bytes);
         var document = PdfDocument.Open(bytes);
         Assert.False(document.Advanced.TryGetEmbeddedFiles(out _));
         Assert.All(document.GetPages(), page =>

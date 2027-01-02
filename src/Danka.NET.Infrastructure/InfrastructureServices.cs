@@ -31,6 +31,7 @@ public static class InfrastructureServices
         services.AddTransient<Danka.NET.Application.Burial.BurialService>();
         services.AddTransient<Danka.NET.Application.Memorial.MemorialService>();
         services.AddTransient<Danka.NET.Application.Export.MemorialCsvService>();
+        services.AddTransient<Danka.NET.Application.Tables.TableExportService>();
         services.AddTransient<Danka.NET.Application.Export.ReportPdfService>();
         services.AddSingleton<Danka.NET.Application.Export.IReportPdfRenderer, Danka.NET.Infrastructure.Pdf.ReportPdfRenderer>();
         services.AddTransient<Danka.NET.Application.Maps.MapService>();

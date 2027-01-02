@@ -12,6 +12,7 @@ public interface IReadOnlyWorkspaceTransaction : IAsyncDisposable
     IHouseholdRepository Households { get; }
     Danka.NET.Application.Genealogy.IGenealogyRepository Genealogy { get; }
     IPeopleRepository People { get; }
+    Danka.NET.Application.Tables.ITableRepository Tables { get; }
     Danka.NET.Application.Memorial.IMemorialRepository Memorials { get; }
     Danka.NET.Application.Burial.IBurialRepository Burials { get; }
     Danka.NET.Application.Maps.IMapRepository Maps { get; }

@@ -6,7 +6,7 @@ namespace Danka.NET.UI.WinUI;
 
 internal sealed partial class MemorialWorkspace : WorkspaceComponent
 {
-    private enum Section { Register, Candidates, Rules }
+    private enum Section { Register, Candidates, Tables, Rules }
     private enum Pending { Edit, Delete, Restore }
     private abstract record Draft(Guid Id, long Revision);
     private Section section;
@@ -14,9 +14,9 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
     private Pending pending;
     private IReadOnlyList<MemorialRuleDetails> rules = [];
 
-    protected override bool Dirty =>
+    protected override bool Dirty => section == Section.Tables ? TableDirty :
         pending != Pending.Edit || current != original || initialPersonName is not null || HasNewPersonChanges;
-    protected override bool CanSave =>
+    protected override bool CanSave => section == Section.Tables ? CanSaveTable :
         Dirty && initialPersonName is null && !HasNewPersonChanges && (pending switch
         {
             Pending.Delete or Pending.Restore => Allowed(Permission.DeleteOrRestore),
@@ -28,7 +28,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
             }
         });
 
-    protected override object? AutoSaveTarget =>
+    protected override object? AutoSaveTarget => section == Section.Tables ? TableAutoSaveTarget :
         pending == Pending.Edit && Allowed(Permission.EditLedger) && current is { Revision: > 0 } draft &&
         (draft is not RegisterDraft entry || !entry.Details.IsDeleted && (AutoSaving || !entry.ManualNameChange && !RemovesRelation(entry)))
             ? (draft.GetType(), draft.Id) : null;
@@ -39,6 +39,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
 
     protected override Func<Guid, CancellationToken, Task<Action>>? CaptureAutoSave()
     {
+        if (section == Section.Tables) return CaptureTableAutoSave();
         if (current is RuleDraft rule) return CaptureRuleSave(rule);
         if (current is not RegisterDraft register || register.ManualNameChange || RemovesRelation(register)) return null;
         var request = DeceasedCommand(register, Guid.Empty);
@@ -69,10 +70,11 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
         {
             Section.Register => Split(Register(), current is null ? null : Editor),
             Section.Candidates => Split(Candidates(), current is null ? null : Editor),
+            Section.Tables => Tables(),
             _ => Rules()
         };
         return Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()],
-            Switcher("MemorialSections", ["過去帳", "年忌候補", "年忌・忌日設定"], (int)section, i => SelectSection((Section)i))
+            Switcher("MemorialSections", ["過去帳", "年忌候補", "表出力", "年忌・忌日設定"], (int)section, i => SelectSection((Section)i))
                 .Margin(0, 0, 0, 12),
             main.WithKey(section.ToString()).Grid(row: 1));
     }
@@ -95,7 +97,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
         return Detail(title, RegisterEditor(draft).WithKey(draft.Id.ToString("N")), Escape, saveLabel, header);
     }
 
-    private void SelectSection(Section next)
+    private void SelectSection(Section next, int? tableYear = null)
     {
         if (section == next) return;
         Navigate(async ct =>
@@ -103,6 +105,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
             if (next == Section.Register) records = await ReadDeceasedAsync(search, trash, ct);
             else await ReadRulesAsync(ct);
             if (next == Section.Rules) await ReadDayRuleAsync(ct);
+            if (next == Section.Tables) await ReadTablesAsync(tableYear, ct);
             EnsureActive(ct);
             SetDraft(next == Section.Rules ? SelectedRule() : null);
             section = next;
@@ -143,17 +146,24 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
 
     protected override void Escape()
     {
-        if (section == Section.Rules) SelectSection(Section.Candidates);
+        if (section == Section.Tables) EscapeTable();
+        else if (section == Section.Rules) SelectSection(Section.Candidates);
         else if (current is not null) Close(() => SetDraft(null));
     }
 
     protected override void Discard()
     {
-        SetDraft(original is { Revision: > 0 } ? original : null);
+        if (section == Section.Tables) DiscardTable();
+        else SetDraft(original is { Revision: > 0 } ? original : null);
     }
 
     protected override async Task SaveAsync(CancellationToken ct)
     {
+        if (section == Section.Tables)
+        {
+            await SaveTableAsync(ct);
+            return;
+        }
         var draft = current;
         var action = pending;
         if (draft is null || !CanSave) throw new UseCaseException("INPUT_INCOMPLETE", "未完了の入力を確認してください。");

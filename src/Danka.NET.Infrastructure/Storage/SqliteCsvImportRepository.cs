@@ -69,7 +69,7 @@ internal sealed class SqliteCsvImportRepository(DankaDbContext db) : ICsvImportR
         await Load<Household>();
         await Load<Person>();
         if (rows.Count != batch.RecordCount || rows.Any(row => row.Revision != 1))
-            throw new UseCaseException("CSV_BATCH_CHANGED", "取込後に変更された記録が含まれているため、一括取消はできません。");
+            throw new UseCaseException("CSV_BATCH_CHANGED", "取り込み後に変更した記録があるため、この取り込みは取り消せません。");
         db.RemoveRange(rows);
         return batch;
 

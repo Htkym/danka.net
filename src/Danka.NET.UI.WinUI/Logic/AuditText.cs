@@ -12,12 +12,12 @@ internal static class AuditText
     public static string Entity(string name) => name switch
     {
         "AppUser" => "利用者", "DatasetMetadata" => "台帳", "BasicLookup" => "地区・区分",
-        "KinshipLink" => "家系図の続柄", "TableExportTemplate" => "表出力テンプレート",
+        "KinshipLink" => "家系図の続柄", "TableExportTemplate" => "表のテンプレート",
         "MemorialTabletRecord" => "位牌", "MapShape" => "図形", "MapFacility" => "施設の目印",
         "Household" => "世帯", "Person" => "人物", "PersonHouseholdLink" => "所属世帯",
         "PersonSearchAlias" => "旧姓・別名", "DeceasedRecord" => "過去帳", "DharmaNameRecord" => "戒名・法名",
         "DeceasedHouseholdLink" => "故人の関連世帯", "DeceasedPersonLink" => "故人の関係者",
-        "DayScheduleRule" => "忌日設定", "MemorialRuleSet" => "年忌設定", "CsvImportBatch" => "CSV 取込",
+        "DayScheduleRule" => "忌日の設定", "MemorialRuleSet" => "年忌の設定", "CsvImportBatch" => "CSV 取込",
         "BurialSite" => "墓地・施設", "LocationNode" => "区画の階層", "BurialSpace" => "区画",
         "BurialRight" => "墓所使用権", "IntermentRecord" => "納骨記録", "AssetDescriptor" => "地図素材",
         "MapDocument" => "区画図", "MapRevision" => "区画図の版", "MapVerificationRecord" => "現地照合",
@@ -96,7 +96,7 @@ internal static class AuditText
             },
             "TemplateId" => text switch
             {
-                "table-export" => "表出力", "visitor-guide" => "来訪者用案内図", "internal-map" => "内部用区画図", "memorial-list" => "年忌一覧",
+                "table-export" => "表作成", "visitor-guide" => "来訪者用案内図", "internal-map" => "内部用区画図", "memorial-list" => MemorialText.ListTitle,
                 "death-register" => "過去帳（横書き）", "death-register-vertical" => "過去帳（縦書き）",
                 "address-label" => "宛名はがき", "day-schedule" => "忌日表", "family-tree" => "家系図", _ => text
             },
@@ -145,11 +145,11 @@ internal static class AuditText
         "WidthPx" => "幅（画素）", "HeightPx" => "高さ（画素）", "PlaintextLength" => "元の容量", "StoredLength" => "保存容量",
         "PlaintextSha256" => "元の照合値", "CiphertextSha256" => "暗号化後の照合値", "DerivativeOfAssetId" => "元の素材",
         "StorageObjectId" => "保存名", "CryptoProfileId" => "暗号方式", "KeyId" => "鍵の識別子",
-        "RuleSetCode" => "年忌設定の番号", "RuleSetId" => "年忌設定", "Items" => "年忌項目",
+        "RuleSetCode" => "年忌の設定の番号", "RuleSetId" => "年忌の設定", "Items" => "年忌項目",
         "EffectiveFromTargetYear" => "適用開始年", "EffectiveToTargetYear" => "適用終了年", "LeapDayPolicy" => "うるう日の扱い",
         "ConfirmedByUserId" => "確定者", "ConfirmationNoteRaw" => "確定根拠", "TargetYear" => "対象年",
         "kind" => "出力の種類", "status" => "確認状態", "searched" => "検索条件あり", "result" => "出力結果",
-        "TemplateId" => "帳票", "CandidateRows" => "候補数", "UnresolvedRows" => "算定不能の件数",
+        "TemplateId" => "帳票", "CandidateRows" => "年忌の対象件数", "UnresolvedRows" => "計算できない記録の件数",
         "BytesWritten" => "出力バイト数", "InputContentSequence" or "sequence" or "SnapshotContentSequence" or "SnapshotSequence" => "台帳の連番",
         "RowCount" => "行数", "RecordCount" => "登録件数", "EncodingName" => "文字コード", "Digest" => "照合値",
         "ImportBatchId" => "取込単位", "TriggerKind" => "実行契機", "ErrorCode" => "メッセージ",
@@ -161,7 +161,7 @@ internal static class AuditText
         "IsDeleted" => "削除済み", "IsEnabled" => "使用する", "BurialSpaceId" => "区画", "BurialSiteId" => "施設",
         "IntermentDate" => "納骨日", "KnownSince" => "使用開始日", "TempleNameRaw" => "寺院名",
         "IncludeDeathDay" => "命日を算入", "ObonMonth" => "初盆の月", "ObonDay" => "初盆の日",
-        "ObonAfterFortyNine" => "四十九日後の初盆", "Policy" => "忌日設定", "Version" => "版",
+        "ObonAfterFortyNine" => "四十九日後の初盆", "Policy" => "忌日の設定", "Version" => "版",
         "ConfirmedAtUtc" => "確定日時", "Confirmation" => "確認根拠",
         "AutoLockMinutes" => "自動ロックまでの分数", "RetainedBackupCount" => "残しておく回数",
         "BackupIntervalMinutes" => "バックアップ間隔（分）", "BackupDirectory" => "バックアップ先", _ => name

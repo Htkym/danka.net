@@ -35,7 +35,7 @@ public sealed partial class ReportPdfRenderer : IReportPdfRenderer
         switch (report)
         {
             case TablePdf table:
-                document.Info.Title = "表出力";
+                document.Info.Title = "表作成";
                 ExportTable(document, table, cancellationToken);
                 break;
             case FamilyTreePdf family:
@@ -49,9 +49,9 @@ public sealed partial class ReportPdfRenderer : IReportPdfRenderer
                     [200, 202, 224, 144], register.Entries.Select(entry => RegisterFields(entry, vertical: false)), cancellationToken);
                 break;
             case MemorialListPdf list:
-                document.Info.Title = "年忌候補一覧";
-                Table(document, list, $"寺務内部用　{list.TargetYear}年　年忌規則 第{list.RuleVersion}版",
-                    ["理論日", "年忌", "俗名", "戒名・法名", "関連世帯", "要確認事項"], [88, 80, 126, 142, 166, 168],
+                document.Info.Title = MemorialText.ListTitle;
+                Table(document, list, $"寺務内部用　{list.TargetYear}年　年忌の設定 第{list.RuleVersion}版",
+                    [MemorialText.DueDateHeader, "年忌", "俗名", "戒名・法名", "関連世帯", "要確認事項"], [88, 110, 126, 142, 150, 154],
                     list.Lines.Select(line => new[] { line.Due?.ToString("yyyy/MM/dd", CultureInfo.InvariantCulture) ?? "未定", line.Label, line.SecularName,
                         line.DharmaName ?? "", line.Households, line.Review }), cancellationToken);
                 break;

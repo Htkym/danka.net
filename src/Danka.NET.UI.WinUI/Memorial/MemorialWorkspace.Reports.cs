@@ -1,5 +1,6 @@
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Export;
+using Danka.NET.Application.Memorial;
 using Danka.NET.Application.Tables;
 
 namespace Danka.NET.UI.WinUI;
@@ -9,70 +10,67 @@ internal sealed partial class MemorialWorkspace
     private static UseCaseException TableChanged() =>
         new("REPORT_SOURCE_CHANGED", "出力する記録が変わりました。内容を確認してもう一度お試しください。");
 
-    private void OutputTable(TableOutput output)
+    private void OutputTable(bool print)
     {
-        if (tableDraft is not { } draft || tableRows is not { } rows) return;
-        var definition = draft.Definition with { Selection = tableSelection };
-        var request = new GetTableRows(definition, tableYear, [.. omitted]);
+        if (!CanOutputTable || tableDraft is not { } draft || tablePreview is not { } preview) return;
         Run(async ct =>
         {
-            if (AutoSaveActive && !await FlushAutoSaveAsync()) return;
-            CheckTarget();
+            if (!CanOutputTable || !ReferenceEquals(tablePreview, preview)) throw TableChanged();
+            var image = tableSheet!.Value.Image;
+            tablePreview = null;
+            bool Current() => Active && tableDraft?.Id == draft.Id && tableSheet?.Image == image &&
+                readingTable is null && rendering is null && !waitingForComposition;
             void CheckTarget()
             {
                 EnsureActive(ct);
-                if (section != Section.Tables || draft.Id != tableDraft?.Id || draft.Definition != tableDraft.Definition || rows != tableRows || tableSelection != definition.Selection ||
-                    request.TargetYear != tableYear || !omitted.SetEquals(request.ExcludedIds!)) throw TableChanged();
+                if (!Current()) throw TableChanged();
             }
 
-            var targets = await Send(Permission.ExportLedgerPdf, (bus, token) => bus.SendAsync(request, token), ct);
-            CheckTarget();
-            var displayed = rows.Groups.SelectMany(group => group.Rows).Where(r => !omitted.Contains(r.Id));
-            if (!displayed.Select(r => (r.Id, r.Name)).SequenceEqual(targets.Groups.SelectMany(g => g.Rows).Select(r => (r.Id, r.Name))))
+            try
             {
-                RefreshTable();
-                throw TableChanged();
-            }
-
-            var previewRequest = new PreviewTablePdf(request, targets.ContentSequence);
-            using var preview = await Send(Permission.ExportLedgerPdf, (bus, token) => bus.SendAsync(previewRequest, token), ct);
-            CheckTarget();
-            if (output == TableOutput.Preview)
-            {
-                output = await Runtime.Files.PreviewTablePdfAsync(preview, ct);
+                await Send(Permission.ExportLedgerPdf, (bus, token) => bus.SendAsync(new VerifyTablePreview(preview), token), ct);
                 CheckTarget();
-            }
-            else if (preview.Warnings.Count > 0)
-            {
-                if (!await Runtime.Interaction.ConfirmAsync("書体と出力内容の確認", string.Join("\n", preview.Warnings), ct)) return;
+                if (preview.Warnings.Count > 0)
+                {
+                    if (!await Runtime.Interaction.ConfirmAsync("書体と出力内容の確認", string.Join("\n", preview.Warnings), ct)) return;
+                    CheckTarget();
+                }
+                var title = draft.BuiltInKey == "nenkaibyou" ? "年回表" : "表";
+                var description = $"「{draft.NameRaw}」　{preview.RowCount:N0}件";
+                if (print)
+                {
+                    await Runtime.Files.PrintPdfAsync(description, (job, token) => ReportPrinter.PrintAsync(job, preview.PdfBytes, token),
+                        ct, async () =>
+                        {
+                            CheckTarget();
+                            await Send(Permission.ExportLedgerPdf, (bus, token) => bus.SendAsync(new VerifyTablePreview(preview), token), ct);
+                            CheckTarget();
+                        });
+                    return;
+                }
+                var path = await Runtime.Files.ChooseOutputPathAsync($"{title}-{tableYear}.pdf", ".pdf", ct);
                 CheckTarget();
+                if (string.IsNullOrWhiteSpace(path)) return;
+                var confirmed = await Runtime.Interaction.ConfirmAsync("個人情報を含む表をPDFに保存",
+                    $"{description}\n暗号化されないため、保存先と渡す相手をご確認ください。\n{path}", ct);
+                CheckTarget();
+                if (!confirmed) return;
+                var export = new ExportTablePdf(preview, path, PersonalDataExportConfirmed: true);
+                var result = await Send(Permission.ExportLedgerPdf, (bus, token) => bus.SendAsync(export, token), ct);
+                CheckTarget();
+                Status = $"{title}を保存しました（{result.RowCount:N0}件）。";
+                await Runtime.Files.OfferOutputActionsAsync(path, ct);
             }
-            if (output == TableOutput.Cancel) return;
-            var title = draft.BuiltInKey == "nenkaibyou" ? "年回表" : "表";
-            var description = $"「{draft.NameRaw}」　{preview.RowCount:N0}件";
-            if (output == TableOutput.Print)
+            catch (UseCaseException error) when (error.Code == "REPORT_SOURCE_CHANGED" && Current())
             {
-                await Runtime.Files.PrintPdfAsync(description, (job, token) => ReportPrinter.PrintAsync(job, preview.PdfBytes, token),
-                    ct, async () =>
-                    {
-                        CheckTarget();
-                        await Send(Permission.ExportLedgerPdf, (bus, token) => bus.SendAsync(new VerifyTablePreview(preview), token), ct);
-                        CheckTarget();
-                    });
-                return;
+                RefreshTable(reset: false);
+                throw;
             }
-            var path = await Runtime.Files.ChooseOutputPathAsync($"{title}-{tableYear}.pdf", ".pdf", ct);
-            CheckTarget();
-            if (string.IsNullOrWhiteSpace(path)) return;
-            var confirmed = await Runtime.Interaction.ConfirmAsync("個人情報を含む表をPDFに保存",
-                $"{description}\n暗号化されないため、保存先と渡す相手をご確認ください。\n{path}", ct);
-            CheckTarget();
-            if (!confirmed) return;
-            var export = new ExportTablePdf(preview, path, PersonalDataExportConfirmed: true);
-            var result = await Send(Permission.ExportLedgerPdf, (bus, token) => bus.SendAsync(export, token), ct);
-            CheckTarget();
-            Status = $"{title}を保存しました（{result.RowCount:N0}件）。";
-            await Runtime.Files.OfferOutputActionsAsync(path, ct);
+            finally
+            {
+                if (Current()) tablePreview = preview;
+                else preview.Dispose();
+            }
         });
     }
 
@@ -93,7 +91,7 @@ internal sealed partial class MemorialWorkspace
     private Element? CandidatePdfButton(bool addresses)
     {
         if (!Allowed(Permission.ExportLedgerPdf)) return null;
-        return Btn(addresses ? "ExportAddressLabels" : "ExportMemorialPdf", addresses ? "宛名はがきPDF…" : "一覧PDF…", () => Run(ct =>
+        return Btn(addresses ? "ExportAddressLabels" : "ExportMemorialPdf", addresses ? "宛名はがきPDF…" : "対象者一覧PDF…", () => Run(ct =>
         {
             var result = batch;
             var snapshot = visible;
@@ -102,9 +100,9 @@ internal sealed partial class MemorialWorkspace
                 .Select(row => (row.Id, row.Item)).ToArray();
             var report = new ReportSelection.Memorial(result.RuleSetId, result.TargetYear, result.InputContentSequence, rows, addresses);
             var description = addresses
-                ? $"表示中のうち確認済みで宛先が一つに決まる候補{rows.Length:N0}件について、代表者の宛名と住所を1世帯1枚で出力します。無地のはがき用（100 × 148 mm）です。"
+                ? $"確認済みで宛先が一つに決まる{rows.Length:N0}件について、代表者の宛名と住所を1世帯1枚で出力します。無地のはがき用（100 × 148 mm）です。"
                 : $"表示中の{rows.Length:N0}件の氏名・戒名・法名・年忌・関連世帯と要確認事項を出力します。";
-            return ExportReportAsync(report, addresses ? "宛名はがき" : "年忌候補一覧", description,
+            return ExportReportAsync(report, addresses ? "宛名はがき" : MemorialText.ListTitle, description,
                 () => section == Section.Candidates && ReferenceEquals(snapshot, visible) && ReferenceEquals(batch, result) && MatchesBatch(result), ct);
         }), !Dirty && batch is not null && MatchesBatch(batch) && visible.Any(row => !addresses || row.CanMail));
     }

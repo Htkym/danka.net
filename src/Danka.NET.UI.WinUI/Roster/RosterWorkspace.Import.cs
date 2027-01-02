@@ -99,7 +99,7 @@ internal sealed partial class RosterWorkspace
         var columns = new List<(string, double, Func<CsvPreviewRow, object?>)>
         {
             ("元の行", 80, row => row.Line),
-            ("検査結果", warnings == 0 ? 108 : 340, row => row.Errors.IsEmpty ? "登録可" : string.Join("　", row.Errors))
+            ("検査結果", warnings == 0 ? 108 : 340, row => row.Errors.IsEmpty ? "登録できます" : string.Join("　", row.Errors))
         };
         for (var i = 0; i < data.Headers.Length; i++)
         {
@@ -127,7 +127,7 @@ internal sealed partial class RosterWorkspace
         var fields = preview!.Headers.Select((name, i) => VStack(2, Label(name, 12, true),
             Label(i < row.Fields.Length ? row.Fields[i] : "")).WithKey(name));
         return Detail($"元のCSV　{row.Line}行目", VStack(8,
-            row.Errors.IsEmpty ? Badge("登録可") : Label(string.Join("\n", row.Errors)), VStack(8, fields.ToArray())), Escape);
+            row.Errors.IsEmpty ? Badge("登録できます") : Label(string.Join("\n", row.Errors)), VStack(8, fields.ToArray())), Escape);
     }
 
     private Element HistoryView(IReadOnlyList<CsvImportHistoryItem> rows)
@@ -148,7 +148,7 @@ internal sealed partial class RosterWorkspace
             Label($"取込ID　{batch.Id}", 12),
             batch.CancelledAt is { } time ? VStack(8, Badge("取消済み"), Label(time.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss")),
                 batch.CancelReason is { Length: > 0 } note ? Label("取消メモ　" + note) : null) :
-                VStack(8, Label("一括取消", 16, true),
+                VStack(8, Label("取り込みの取り消し", 16, true),
                     Label("この取込で作成した記録をすべて削除します。取込後に編集や関連付けがある場合は取り消せません。"),
                     Field("CsvUndoNote", "取消メモ（任意）", importNote, text =>
                     {

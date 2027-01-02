@@ -74,7 +74,7 @@ public sealed class CsvImportService(IWorkspaceTransactionFactory transactions, 
     {
         ArgumentNullException.ThrowIfNull(request);
         if (!request.Approved || request.BatchId == Guid.Empty)
-            throw new UseCaseException("CSV_APPROVAL", "一括取消の対象を確認してください。");
+            throw new UseCaseException("CSV_APPROVAL", "取り消す取り込みの内容を確認してください。");
         InputValidation.Text(request.Note, "取消メモ", 2048);
         try
         {

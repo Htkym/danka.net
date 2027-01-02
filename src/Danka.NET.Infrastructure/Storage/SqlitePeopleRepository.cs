@@ -93,6 +93,8 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
                       {
                           DharmaNameRaw = name.NameRaw,
                           DharmaReadingRaw = name.ReadingRaw,
+                          AliasReadings = aliases.Where(a => a.PersonId == p.Id && a.ReadingRaw != null).GroupBy(a => a.PersonId)
+                              .Select(g => string.Join("・", g.Select(a => a.ReadingRaw))).FirstOrDefault(),
                           IsDeceased = death != null
                       }).ToArrayAsync(token).ConfigureAwait(false);
     }
@@ -106,12 +108,20 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
         var links = db.Set<DeceasedHouseholdLink>().FromSqlRaw("SELECT * FROM DeceasedHouseholdLink WHERE IsDeleted = 0");
         var names = db.Set<DharmaNameRecord>().Where(n => n.Status == CurrentRecordStatus.Current);
         return await (from d in deaths
+                      join person in db.Set<Person>().Where(p => !p.IsDeleted) on d.PersonId equals person.Id into people
+                      from person in people.DefaultIfEmpty()
                       join name in names on d.PersonId equals name.PersonId into active
                       from name in active.DefaultIfEmpty()
                       select new DeceasedListRow(d.Id, d.Revision, d.IsDeleted, d.SecularNameRaw, d.SecularReadingRaw, name.NameRaw,
                           d.DeathDate.RawText, d.DeathDate.GregorianYear, d.DeathDate.VerificationStatus,
                           d.RecordedAgeLabel, d.RecordedAgeText, links.Count(l => l.DeceasedRecordId == d.Id))
-                      { PersonId = d.PersonId, DharmaReadingRaw = name.ReadingRaw })
+                      {
+                          PersonId = d.PersonId, DharmaReadingRaw = name.ReadingRaw, NoteRaw = d.NoteRaw,
+                          BirthDateRaw = person.BirthDate == null ? null : person.BirthDate.RawText,
+                          Households = (from link in links join home in db.Set<Household>() on link.HouseholdId equals home.Id
+                              where link.DeceasedRecordId == d.Id && !home.IsDeleted group home by link.DeceasedRecordId into homes
+                              select string.Join("・", homes.Select(h => h.DisplayNameRaw))).FirstOrDefault() ?? ""
+                      })
             .ToArrayAsync(token).ConfigureAwait(false);
     }
 
@@ -121,8 +131,13 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
             SELECT d.Id, d.Revision, d.SecularNameRaw, d.SecularReadingRaw, n.NameRaw,
                    d.DeathDate_RawText, d.DeathDate_GregorianYear, d.DeathDate_VerificationStatus,
                    d.RecordedAgeLabel, d.RecordedAgeText,
-                   (SELECT COUNT(*) FROM DeceasedHouseholdLink l WHERE l.IsDeleted = 0 AND l.DeceasedRecordId = d.Id), n.ReadingRaw, d.PersonId
+                   (SELECT COUNT(*) FROM DeceasedHouseholdLink l WHERE l.IsDeleted = 0 AND l.DeceasedRecordId = d.Id), n.ReadingRaw, d.PersonId,
+                   p.BirthDate_RawText, d.NoteRaw,
+                   (SELECT group_concat(h.DisplayNameRaw, '・') FROM DeceasedHouseholdLink l
+                    JOIN Household h ON l.HouseholdId = h.Id AND h.IsDeleted = 0
+                    WHERE l.IsDeleted = 0 AND l.DeceasedRecordId = d.Id)
             FROM DeceasedRecord d
+            LEFT JOIN Person p ON p.Id = d.PersonId AND p.IsDeleted = 0
             LEFT JOIN DharmaNameRecord n ON n.PersonId = d.PersonId AND n.Status = 'Current'
             WHERE NOT d.IsDeleted
             ORDER BY d.SecularSearchKey, d.Id
@@ -139,7 +154,10 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
                 Encoding.UTF8.GetString(raw.sqlite3_column_blob(statement, 2)), OptionalText(3), OptionalText(4), OptionalText(5),
                 raw.sqlite3_column_type(statement, 6) == raw.SQLITE_NULL ? null : raw.sqlite3_column_int(statement, 6),
                 Verification(raw.sqlite3_column_blob(statement, 7)), OptionalText(8), OptionalText(9), raw.sqlite3_column_int(statement, 10))
-                { PersonId = Guid.Parse(raw.sqlite3_column_blob(statement, 12)), DharmaReadingRaw = OptionalText(11) });
+            {
+                PersonId = Guid.Parse(raw.sqlite3_column_blob(statement, 12)), DharmaReadingRaw = OptionalText(11),
+                BirthDateRaw = OptionalText(13), NoteRaw = OptionalText(14), Households = OptionalText(15) ?? ""
+            });
         }
         return rows;
 

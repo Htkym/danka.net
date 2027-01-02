@@ -40,7 +40,7 @@ internal sealed partial class MemorialWorkspace
     }
 
     private Element? RuleChoice() => rules.Count <= 1 ? null :
-        Choice("CandidateRule", "年忌設定", rules.Select(r => r.Id).ToArray(), selectedRuleId,
+        Choice("CandidateRule", "年忌の設定", rules.Select(r => r.Id).ToArray(), selectedRuleId,
             id => rules.First(r => r.Id == id).NameRaw, id =>
             {
                 if (id == selectedRuleId) return;
@@ -50,14 +50,14 @@ internal sealed partial class MemorialWorkspace
                     if (!rules.Any(r => r.Id == id)) return;
                     if (section == Section.Rules) await ReadDayRuleAsync(ct);
                     selectedRuleId = id;
-                    if (!Runtime.Preferences.RememberRule(id)) Error = "選んだ年忌設定を記憶できませんでした。";
+                    if (!Runtime.Preferences.RememberRule(id)) Error = "選んだ年忌の設定を保存できませんでした。";
                     if (section == Section.Rules) SetDraft(SelectedRule());
                 });
             }).Width(232);
 
     private Element Rules()
     {
-        if (current is not RuleDraft rule) return Empty("年忌・忌日設定を読み込めません。台帳を開き直してください。");
+        if (current is not RuleDraft rule) return Empty("年忌・忌日の設定を読み込めません。台帳を開き直してください。");
         var editable = Allowed(Permission.EditLedger);
         void Edit(Func<RuleDraft, RuleDraft> change)
         {

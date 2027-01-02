@@ -18,7 +18,7 @@ internal static partial class DankaUI
     private sealed class LookupBox : Component<LookupProps>
     {
         private sealed record Matches(string Query, LookupKindTarget Target, LookupHit[] Hits);
-        private const string Create = "＋ 新しい人物として登録して紐付ける";
+        private const string Create = "＋ 名簿にいない方を入力";
         private Action<Native.AutoSuggestBox, Native.AutoSuggestBoxQuerySubmittedEventArgs>? submit;
 
         private void Submit(Native.AutoSuggestBox sender, Native.AutoSuggestBoxQuerySubmittedEventArgs e) => submit?.Invoke(sender, e);

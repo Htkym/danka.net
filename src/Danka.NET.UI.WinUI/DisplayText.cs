@@ -98,7 +98,7 @@ public static class DisplayText
         MetadataPolicy.PreservedInternal => "内部用に保持", MetadataPolicy.ReencodedWithoutMetadata => "付加情報を除いて変換",
         CsvImportKind.Household => "世帯", CsvImportKind.Person => "人物", CsvImportKind.Deceased => "過去帳",
         CsvImportKind.BurialSpace => "墓所区画", MemorialCsvKind.Review => "確認一覧", MemorialCsvKind.MailMerge => "宛名差し込み",
-        MemorialReview.All => "すべて", MemorialReview.Check => "要確認", MemorialReview.Unresolved => "算定不能",
+        MemorialReview.All => "すべて", MemorialReview.Check => "要確認", MemorialReview.Unresolved => MemorialText.Unresolved,
         MemorialReview.Confirmed => "確認済み", MaintenanceStatus.Running => "実行中", MaintenanceStatus.Succeeded => "成功",
         MaintenanceStatus.Failed => "失敗", MaintenanceStatus.Interrupted => "中断",
         MaintenanceKind.Backup => "バックアップ",

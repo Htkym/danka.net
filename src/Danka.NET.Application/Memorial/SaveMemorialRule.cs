@@ -17,8 +17,8 @@ internal sealed partial class MemorialRuleValidator : Validator<SaveMemorialRule
 {
     protected override void DefineRules(RuleBuilder<SaveMemorialRule> rules)
     {
-        rules.For(r => r.RuleSetId).Must(id => id != Guid.Empty).WithMessage("年忌設定が見つかりません。");
-        rules.For(r => r.ExpectedRevision).GreaterThanOrEqualTo(0).WithMessage("年忌設定を開き直してください。");
+        rules.For(r => r.RuleSetId).Must(id => id != Guid.Empty).WithMessage("年忌の設定が見つかりません。");
+        rules.For(r => r.ExpectedRevision).GreaterThanOrEqualTo(0).WithMessage("「年忌・忌日の設定」を開き直してください。");
         rules.For(r => r.LeapDayPolicy).IsInEnum().WithMessage("うるう年の命日の扱いを選んでください。");
         rules.For(r => r.AnniversaryNumbers).Must(ValidNumbers).WithMessage("年忌は1から999までの重複しない回忌数を一つ以上選んでください。");
         rules.For(r => r.DayPolicy).Must(policy => policy is null or { IsValid: true }).WithErrorCode("DATE_INVALID")

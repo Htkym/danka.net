@@ -45,6 +45,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
     protected virtual Task SaveAsync(CancellationToken ct) => Task.CompletedTask;
     protected virtual void Discard() { }
     protected virtual void Escape() { }
+    protected virtual void OnVisibilityChanged(bool shown) { }
     protected virtual void OnUnmount() { }
 
     public sealed override Element Render()
@@ -82,6 +83,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
         UseEffect(() =>
         {
             if (visible) Runtime.Guard.Current = this;
+            OnVisibilityChanged(visible);
         }, visible);
         UseEffect(() =>
         {
@@ -110,7 +112,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
     protected void EnsureActive(CancellationToken ct) => guard.EnsureActive(ct);
     protected Guid Operation<T>(T snapshot, Func<T, T, bool>? matches = null) where T : notnull =>
         operation.For(snapshot, matches);
-    private bool Active => visible && !lifetime.IsCancellationRequested && !owner.CancellationToken.IsCancellationRequested;
+    protected bool Active => visible && !lifetime.IsCancellationRequested && !owner.CancellationToken.IsCancellationRequested;
     protected void Changed() { if (Active) changed(); }
     protected void DetailChanged() { if (Active) (detailChanged ?? changed)(); }
     protected void Run(Func<CancellationToken, Task> action) => _ = RunAsync(action);
@@ -155,15 +157,30 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
         return accepted && Active;
     }
 
+    protected async ValueTask<T> AwaitDecisionAsync<T>(ValueTask<T> decision)
+    {
+        awaitingDecision = true;
+        Changed();
+        try { return await decision; }
+        finally { awaitingDecision = false; Changed(); }
+    }
+
+    protected Element ColumnSettings<T>(string id, string table, TableColumnDef<T>[] definitions) =>
+        Btn(id + "ColumnsButton", "列の設定…", () => Run(async ct =>
+        {
+            var preferences = Runtime.Preferences;
+            var result = await AwaitDecisionAsync(Runtime.Interaction.ChooseColumnsAsync(id, definitions, preferences.Table(table), ct));
+            EnsureActive(ct);
+            if (result is { } layout && !preferences.RememberColumnLayout(table, layout.Order, layout.Hidden))
+                Error = "列の設定を保存できませんでした。";
+        }));
+
     private async Task<bool> ConfirmAsync(CancellationToken ct)
     {
         if (!Dirty && !HasNewPersonChanges) return true;
         var autoSaveBlocked = AutoSaveActive && !HasNewPersonChanges;
         var canSave = !autoSaveBlocked && CanSave && !HasNewPersonChanges;
-        UnsavedDecision decision;
-        awaitingDecision = true;
-        try { decision = await Runtime.Interaction.ConfirmUnsavedAsync(canSave, ct, autoSaveBlocked); }
-        finally { awaitingDecision = false; Changed(); }
+        var decision = await AwaitDecisionAsync(Runtime.Interaction.ConfirmUnsavedAsync(canSave, ct, autoSaveBlocked));
         EnsureActive(ct);
         if (decision == UnsavedDecision.Discard) { Reset(); return true; }
         if (!canSave || decision != UnsavedDecision.Save) return false;
@@ -344,7 +361,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
         VStack(8, NameField("InlineName", "氏名", inlineName ?? initialName, s => { inlineName = s; DetailChanged(); },
                 suggest => { inlineReading = suggest(inlineReading) ?? ""; DetailChanged(); }),
             Field("InlineReading", "読み", inlineReading, s => { inlineReading = s; DetailChanged(); }),
-            Toolbar(Btn("InlineRegister", "人物を登録して紐付ける", () => Run(async ct =>
+            Toolbar(Btn("InlineRegister", "名簿に登録して追加", () => Run(async ct =>
             {
                 if (inlineId == Guid.Empty) inlineId = Guid.NewGuid();
                 var input = new PersonInput(inlineName ?? initialName, inlineReading);

@@ -32,6 +32,23 @@ internal sealed partial class MemorialWorkspace
     private string search = "";
     private bool trash;
     private string? initialPersonName;
+    private Guid? lastRelated;
+
+    private static readonly TableColumnDef<DeceasedListRow>[] DeceasedColumns =
+    [
+        new("SecularName", "俗名", 148, d => d.SecularNameRaw),
+        new("DharmaName", "戒名・法名", 168, d => d.DharmaNameRaw),
+        new("DeathYear", "没年", 80, d => d.DeathYear),
+        new("DeathDate", "没年月日・原記載", 168, d => d.DeathDateRaw),
+        new("Verification", "確認", 108, d => DisplayText.Of(d.VerificationStatus)),
+        new("RecordedAge", "年齢の原記載", 124, d => $"{d.RecordedAgeLabel}{d.RecordedAgeText}"),
+        new("SecularReading", "読み", 140, d => d.SecularReadingRaw),
+        new("DharmaReading", "戒名・法名の読み", 160, d => d.DharmaReadingRaw),
+        new("HouseholdCount", "世帯数", 88, d => d.HouseholdCount),
+        new("Households", "世帯名", 180, d => d.Households, false),
+        new("BirthDate", "生年月日", 156, d => d.BirthDateRaw, false),
+        new("Note", "備考", 200, d => d.NoteRaw?.ReplaceLineEndings(" "), false)
+    ];
 
     private Element Register()
     {
@@ -49,38 +66,22 @@ internal sealed partial class MemorialWorkspace
                     trash = next;
                     SetDraft(null);
                 })) : null,
-            Allowed(Permission.EditLedger) && !trash ? Btn("NewDeceased", "故人を追加", () => Close(StartDeceased), primary: true) : null,
+            ColumnSettings("Deceased", "DeceasedGrid", DeceasedColumns),
+            Allowed(Permission.EditLedger) && !trash ? Btn("NewDeceased", "故人を追加", ChooseSubject, primary: true) : null,
             RegisterPdfButton(false), RegisterPdfButton(true));
         if (records.Count == 0)
             return ListArea(toolbar, Empty(search.Length != 0 ? "該当する過去帳がありません" : trash
                 ? "ごみ箱は空です" : "名簿から人物を選んで、最初の故人を登録できます。"));
-        return ListArea(toolbar, Table("DeceasedGrid", records, d => d.Id.ToString("N"), row =>
+        return ListArea(toolbar, RecordTable("DeceasedGrid", records, d => d.Id.ToString("N"), row =>
         {
             if (current?.Id == row.Id) return;
             Navigate(ct => OpenDeceasedAsync(row.Id, ct, row.IsDeleted));
-        },
-            ("俗名", 148, d => d.SecularNameRaw),
-            ("戒名・法名", 168, d => d.DharmaNameRaw),
-            ("没年", 80, d => d.DeathYear),
-            ("没年月日・原記載", 168, d => d.DeathDateRaw),
-            ("確認", 108, d => DisplayText.Of(d.VerificationStatus)),
-            ("年齢の原記載", 124, d => $"{d.RecordedAgeLabel}{d.RecordedAgeText}"),
-            ("読み", 140, d => d.SecularReadingRaw),
-            ("戒名・法名の読み", 160, d => d.DharmaReadingRaw),
-            ("世帯数", 88, d => d.HouseholdCount)));
+        }, null, TableLayoutResolver.Resolve(DeceasedColumns, Runtime.Preferences.Table("DeceasedGrid"))));
     }
 
     private async Task<IReadOnlyList<DeceasedListRow>> ReadDeceasedAsync(string filter, bool deleted, CancellationToken ct) =>
         await Send(deleted ? Permission.DeleteOrRestore : Permission.Read,
             (bus, token) => bus.SendAsync(new GetDeceasedList(filter, Deleted: deleted), token), ct);
-
-    private void StartDeceased()
-    {
-        people.Clear();
-        households.Clear();
-        var details = new DeceasedDetails(Guid.NewGuid(), 0, new(Guid.Empty, "", new()), [], [], null, false);
-        SetDraft(new RegisterDraft(details, new()));
-    }
 
     private async Task OpenDeceasedAsync(Guid id, CancellationToken ct, bool deleted = false)
     {
@@ -110,19 +111,17 @@ internal sealed partial class MemorialWorkspace
         return !string.IsNullOrWhiteSpace(name) && (!draft.RecordNameHistory || name != saved.Details.Input.DharmaNameRaw);
     }
 
+    private bool CanEditRegister(RegisterDraft draft) => initialPersonName is null && Allowed(Permission.EditLedger) &&
+        !draft.Details.IsDeleted && pending == Pending.Edit;
+
     private Element RegisterEditor(RegisterDraft draft)
     {
         var details = draft.Details;
         var input = details.Input;
-        bool editable = initialPersonName is null && Allowed(Permission.EditLedger) && !details.IsDeleted && pending == Pending.Edit;
+        bool editable = CanEditRegister(draft);
         bool canRemove = Allowed(Permission.DeleteOrRestore);
         void Input(Func<DeceasedInput, DeceasedInput> update) =>
             ChangeRegister(draft.Id, d => d with { Details = d.Details with { Input = update(d.Details.Input) } });
-        if (draft.Revision == 0 && input.PersonId == Guid.Empty)
-            return VStack(12,
-                EntityLookupPicker("DeceasedSubject", "名簿から本人を選択", LookupKindTarget.Person,
-                    hit => Run(ct => SelectSubjectAsync(draft, hit.Id, ct)), name => Transcribe(draft, name)),
-                Btn("TranscribeDeceased", "古い過去帳から人物も登録", () => Transcribe(draft, "")));
 
         return VStack(12,
             draft.Revision > 0 && !details.IsDeleted ? Btn("DeceasedFamilyTree", "家系図を開く",
@@ -130,7 +129,7 @@ internal sealed partial class MemorialWorkspace
             draft.Subject is { } selected ? SelectedSubject(selected) :
                 draft.Revision == 0 ? Badge("俗名と読みを名簿にも登録します") :
                 Label($"名簿　{people.GetValueOrDefault(input.PersonId)}", 16, true),
-            draft.Revision == 0 && editable ? Btn("ReselectDeceased", "本人を選び直す", () => Close(StartDeceased)).SubtleButton() : null,
+            draft.Revision == 0 && editable ? Btn("ReselectDeceased", "本人を選び直す", ChooseSubject).SubtleButton() : null,
             Pair(VStack(8,
                 NameField("SecularName", "俗名（必須）", input.SecularNameRaw, x => Input(i => i with { SecularNameRaw = x }),
                     suggest => Input(i => i with { SecularReadingRaw = suggest(i.SecularReadingRaw) }), editable),
@@ -170,9 +169,9 @@ internal sealed partial class MemorialWorkspace
                 includes: id => details.Households.Any(link => link.HouseholdId == id)) : null,
             VStack(8, details.Households.Select(row => HouseholdRow(draft.Id, row, editable, canRemove).WithKey(row.Id.ToString())).ToArray()),
             Label("関係者", 16, true),
-            editable ? EntityLookupPicker("DeceasedRelated", "関係者を追加", LookupKindTarget.Person,
-                hit => AddRelatedPerson(draft.Id, hit), name => { initialPersonName = name; Changed(); },
-                id => details.RelatedPeople.Any(link => link.RelatedPersonId == id)) : null,
+            editable ? Btn("DeceasedRelated", "名簿から関係者を追加", () => Run(ct => ChooseRelatedAsync(draft.Id, ct))) : null,
+            editable && lastRelated is { } added && details.RelatedPeople.Any(link => link.RelatedPersonId == added)
+                ? SelectedValue("DeceasedRelated", "追加済み", people[added]) : null,
             initialPersonName is not null ? InlinePerson(draft.Id) : null,
             VStack(8, details.RelatedPeople.Select(row => RelatedRow(draft.Id, row, editable, canRemove).WithKey(row.Id.ToString())).ToArray()),
             draft.Revision == 0 ? RegistrationOptions(draft, editable) : null,
@@ -188,7 +187,7 @@ internal sealed partial class MemorialWorkspace
 
     private void ChangeRegister(Guid id, Func<RegisterDraft, RegisterDraft> change)
     {
-        if (current is RegisterDraft d && d.Id == id && !d.Details.IsDeleted && pending == Pending.Edit && Allowed(Permission.EditLedger))
+        if (current is RegisterDraft d && d.Id == id && CanEditRegister(d))
             Update(change(d));
     }
 
@@ -204,6 +203,7 @@ internal sealed partial class MemorialWorkspace
                 return d;
             }
             people[hit.Id] = hit.DisplayName;
+            lastRelated = hit.Id;
             return d with { Details = details with { RelatedPeople = (RelatedPersonInput[])[.. details.RelatedPeople, new(Guid.NewGuid(), hit.Id)] } };
         });
     }
@@ -320,7 +320,9 @@ internal sealed partial class MemorialWorkspace
             DharmaNameRaw = input.DharmaNameRaw, DharmaReadingRaw = input.DharmaReadingRaw,
             DeathYear = input.DeathDate.GregorianYear, DeathDateRaw = input.DeathDate.RawText,
             VerificationStatus = input.DeathDate.VerificationStatus, RecordedAgeLabel = input.RecordedAgeLabel,
-            RecordedAgeText = input.RecordedAgeText, HouseholdCount = saved.Details.Households.Count
+            RecordedAgeText = input.RecordedAgeText, HouseholdCount = saved.Details.Households.Count,
+            Households = string.Join("・", saved.Details.Households.Select(link => households[link.HouseholdId])),
+            NoteRaw = input.NoteRaw
         }).ToArray();
         ClearResults();
     }

@@ -6,6 +6,7 @@ public sealed record PersonListRow(Guid Id, bool IsDeleted, string NameRaw, stri
 {
     public string? DharmaNameRaw { get; init; }
     public string? DharmaReadingRaw { get; init; }
+    public string? AliasReadings { get; init; }
     public bool IsDeceased { get; init; }
     public override string ToString() => nameof(PersonListRow);
 }

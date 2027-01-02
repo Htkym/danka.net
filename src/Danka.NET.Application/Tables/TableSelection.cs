@@ -102,7 +102,8 @@ internal static class TableSelection
         var arranged = selection.GroupOrder == GroupOrder.Descending ? ordered.Reverse() : ordered;
         var result = arranged.Select(group => new TableGroup(group.Key.Title, group.Key.Subtitle,
             Sort(group.Value, selection.RowSortOrder, order).Select(item => new TableRow(item.Subject.Id,
-                item.Subject.Name, layout.Slots.Select(s => Cell(item, s.FieldKind, kanji)).ToArray())).ToArray())).ToArray();
+                item.Subject.Name, layout.Slots.Select(s => Cell(item, s.FieldKind, kanji)).ToArray())
+                { Reading = item.Subject.Reading }).ToArray())).ToArray();
         var title = layout.TitleTemplate.Replace("{和暦年}", FormatEraYear(year, kanji)).Replace("{西暦年}", $"{Number(year, kanji)}年")
             .Replace("{出力日}", clock.GetLocalNow().ToString("yyyy年M月d日", CultureInfo.InvariantCulture))
             .Replace("{寺院名}", read.Directory.Metadata.TempleNameRaw);

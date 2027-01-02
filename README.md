@@ -1,46 +1,48 @@
 # Danka.NET
 
-[日本語](README.ja.md) · [Download Alpha 2 for Windows x64](https://github.com/Htkym/danka.net/releases/tag/v0.2.0-alpha.2) · [User guide (日本語)](https://htkym.github.io/danka.net/) · [Trial scope](docs/V0.3-SCOPE.md) · [Walkthrough](docs/V0.3-OPERATION-CHECK.md)
+[日本語](README.ja.md) · [Download Alpha 4 for Windows x64](https://github.com/Htkym/danka.net/releases/tag/v0.2.0-alpha.4) · [User guide (日本語)](https://htkym.github.io/danka.net/) · [Trial scope](docs/V0.3-SCOPE.md) · [Walkthrough](docs/V0.3-OPERATION-CHECK.md)
 
 Danka.NET is a Japanese-language Windows application for Buddhist temples. It keeps household records, family trees, a death register, memorial schedules, burial maps and audit history in one encrypted local workspace.
 
-**Alpha 2 (`v0.2.0-alpha.2`) is for trials with fictional records.** Staff still need to check source documents, historical dates, glyphs, site numbering and printouts on the intended PCs. Production use and imports of real records have not been approved.
+**Alpha 4 (`v0.2.0-alpha.4`) is for trials with fictional records.** Staff still need to check source documents, historical dates, glyphs, site numbering and printouts on the intended PCs. Production use and imports of real records have not been approved.
 
-## Try Alpha 2
+## Try Alpha 4
 
 - Open **名簿・家系図** to add a [household](site/content/ふだんの操作/01-household.md) and family members. Choose **列の設定…** to show household numbers, annual fees, grave status or the deceased count. Keep the generated household number or use your own.
 - Use `Ctrl+K` to search names, Buddhist names (戒名・法名) or phone numbers. [Edits to existing records](site/content/はじめに/04-basics.md) save automatically by default. Confirm new registrations and deletions explicitly.
 - Review each suggested relationship before adding it to the [family tree](site/content/ふだんの操作/10-family-tree.md). The family PDF omits household numbers and internal notes. Keep the office copy at the temple.
-- In **過去帳・年忌**, select a person by clicking a suggestion or pressing Enter on the highlighted row. Check the name and household before registering a death. With a Japanese keyboard layout, name and address fields turn on the IME, while phone and year fields start in direct input mode.
-- Open **表作成** from the left menu to prepare a [vertical memorial table](site/content/ふだんの操作/11-tables.md) with Japanese era dates. Preview the names and fonts before printing. Duplicate a template to save a different layout.
+- In **過去帳・年忌**, choose **故人を追加** and [compare people](site/content/ふだんの操作/03-register.md) by household, date of birth and Buddhist name. Select a row or press Enter. Use **列の設定…** to customize the register independently of the household list. With a Japanese keyboard layout, name and address fields turn on the IME, while phone and year fields start in direct input mode.
+- Open **表作成** from the left menu to prepare a [vertical memorial table](site/content/ふだんの操作/11-tables.md) with Japanese era dates. Select people from the list and watch the print preview update as you edit. Choose **表を選び直す** to switch tables.
 - Open **墓所・区画図** to [draw a cemetery or tablet hall](site/content/ふだんの操作/06-map.md). Position plots and tablets inside fixed frames. Publishing a visitor guide requires a separate review.
 - Administrators can manage users and review changes in **設定**. Use **バックアップ** to create an encrypted backup and test restoration in a separate empty folder.
 
 ## Install on Windows x64
 
-The [Alpha 2 release](https://github.com/Htkym/danka.net/releases/tag/v0.2.0-alpha.2) includes the Windows x64 ZIP, a two-page installation guide, an offline user guide in Japanese and SHA-256 checksums. The per-user installer includes .NET 11 and the Windows App SDK.
+The [Alpha 4 release](https://github.com/Htkym/danka.net/releases/tag/v0.2.0-alpha.4) includes the Windows x64 ZIP, a two-page installation guide, an offline user guide in Japanese and SHA-256 checksums. The per-user installer includes .NET 11 and the Windows App SDK.
+
+**Upgrading from Alpha 2?** Save a backup, close Danka.NET and run the installer in the same location. Open your existing workspace. Alpha 4 uses the same schema. If you filter exported CSV files by status, update `算定不能` to `計算できない記録`. Column names and order are unchanged.
 
 **Upgrading from Alpha 1 or a beta?** First save a backup with the old app and check your recovery code. Read the [migration steps](site/content/はじめに/06-upgrade.md) before opening the workspace. An administrator upgrades a copy to schema 5. The new copy drops household readings and audit reasons. It retains individual readings, household numbers and change history. Keep the original and backup separate. Never open the upgraded workspace with an older app.
 
 Use [CSV import](docs/CSV-IMPORT.md) only to build a separate workspace from source tables. CSV omits records such as map revisions and audit history.
 
-1. Obtain `Danka.NET-0.2.0-alpha.2-win-x64.zip`. Check the archive against a trusted checksum before extracting it.
+1. Obtain `Danka.NET-0.2.0-alpha.4-win-x64.zip`. Check the archive against a trusted checksum before extracting it.
 2. Right-click the ZIP, select **Extract All** and open the extracted folder. Read `インストール手順.txt`. Check the setup file against `SHA256SUMS.txt` and verify the setup signer as described below.
-3. Double-click `インストール.bat` to start `Danka.NET-0.2.0-alpha.2-win-x64-setup.exe`. Select **インストール**, then **完了**.
-4. If **Danka.NET** does not open automatically, start it from the Start menu or desktop shortcut. Check for **v0.2.0-alpha.2** next to **ガイド**.
+3. Double-click `インストール.bat` to start `Danka.NET-0.2.0-alpha.4-win-x64-setup.exe`. Select **インストール**, then **完了**.
+4. If **Danka.NET** does not open automatically, start it from the Start menu or desktop shortcut. Check for **v0.2.0-alpha.4** next to **ガイド**.
 
 ### Verify the package
 
 Run the first command in PowerShell in the download folder. Compare the ZIP hash with a value from the release page or administrator, obtained separately from the package.
 
 ```powershell
-(Get-FileHash -LiteralPath './Danka.NET-0.2.0-alpha.2-win-x64.zip' -Algorithm SHA256).Hash
+(Get-FileHash -LiteralPath './Danka.NET-0.2.0-alpha.4-win-x64.zip' -Algorithm SHA256).Hash
 ```
 
 After extraction, run these commands in Windows PowerShell in the extracted folder. The first result is the setup file hash. The second is the SHA-256 fingerprint of its signing certificate.
 
 ```powershell
-$file = './Danka.NET-0.2.0-alpha.2-win-x64-setup.exe'
+$file = './Danka.NET-0.2.0-alpha.4-win-x64-setup.exe'
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
 $cert = (Get-AuthenticodeSignature -LiteralPath $file).SignerCertificate
 $sha = [Security.Cryptography.SHA256]::Create()
@@ -72,7 +74,7 @@ The solution covers Domain, Application, Infrastructure and headless UI logic. B
 
 ## Build a tagged installer
 
-Windows installers use [Semantic Versioning](https://semver.org/). Start from a clean checkout of the target tag, such as `v0.2.0-alpha.2`. Install .NET SDK 11.0.101 or later, PowerShell 7.4 or later and [Inno Setup 7](https://jrsoftware.org/isdl.php). Specify the path to the compiler.
+Windows installers use [Semantic Versioning](https://semver.org/). Start from a clean checkout of the target tag, such as `v0.2.0-alpha.4`. Install .NET SDK 11.0.101 or later, PowerShell 7.4 or later and [Inno Setup 7](https://jrsoftware.org/isdl.php). Specify the path to the compiler.
 
 ```powershell
 ./scripts/Build-WindowsInstaller.ps1 -Compiler 'C:\path\to\ISCC.exe'

@@ -28,7 +28,7 @@ internal sealed partial class BurialWorkspace
                     mapEditVertices = !mapEditVertices;
                     Changed();
                 }),
-                Btn("MapRectangle", "矩形に戻す", () =>
+                Btn("MapRectangle", "長方形に戻す", () =>
                 {
                     if (MapShape != shape) return;
                     mapEditVertices = false;

@@ -41,7 +41,7 @@ internal sealed partial class BurialWorkspace
             MapEditable && !MapDirty && linked && mapSource!.Version.Status == MapRevisionStatus.Draft ? Toolbar(
                 Btn("MapBatchVerify", "一括で照合済みにする…", () => RequestMapAction(MapAction.ConfirmShape)),
                 Btn("MapBatchFlag", "要確認に戻す…", () => RequestMapAction(MapAction.FlagShape))) : null,
-            !linked && !mapStructures ? Badge("未紐付けの図形を含むため一括照合できません。", true) : null,
+            !linked && !mapStructures ? Badge("区画が未設定の図形は、まとめて照合できません。", true) : null,
             MapEditable ? Toolbar(
                 AlignButton("左揃え", MapAlignment.Left),
                 AlignButton("左右中央揃え", MapAlignment.HorizontalCenter),

@@ -58,7 +58,8 @@ public sealed class BurialServiceTests : IDisposable
         using (var db = fixture.Database.OpenContext())
         {
             db.AddRange(household, holder, related, old, person, deceased,
-                new PersonSearchAlias { Id = Guid.NewGuid(), PersonId = holder.Id, TextRaw = "旧字体別名", SearchKey = SearchText.Normalize("旧字体別名") },
+                new PersonSearchAlias { Id = Guid.NewGuid(), PersonId = holder.Id, TextRaw = "旧字体別名", ReadingRaw = "きゅうじたいべつめい",
+                    SearchKey = SearchText.Normalize("旧字体別名") + "\n" + SearchText.Normalize("きゅうじたいべつめい") },
                 new DharmaNameRecord { Id = Guid.NewGuid(), PersonId = person.Id, NameRaw = "架空法名", SearchKey = SearchText.Normalize("架空法名") },
                 new DeceasedPersonLink { Id = Guid.NewGuid(), DeceasedRecordId = deceased.Id, RelatedPersonId = related.Id },
                 new BurialRight { Id = Guid.NewGuid(), BurialSpaceId = space, HouseholdId = household.Id, HolderPersonId = holder.Id },
@@ -79,7 +80,9 @@ public sealed class BurialServiceTests : IDisposable
         var homes = new Danka.NET.Application.Ledger.HouseholdService(fixture.Transactions, fixture.Session);
         Assert.Equal(household.Id, Assert.Single(await homes.ListAsync("架空 世帯")).Id);
         var people = new Danka.NET.Application.Ledger.PersonService(fixture.Transactions, fixture.Session);
-        Assert.Equal("旧字体別名", Assert.Single(await people.ListAsync("旧字体")).Aliases);
+        var alias = Assert.Single(await people.ListAsync("旧字体"));
+        Assert.Equal("旧字体別名", alias.Aliases);
+        Assert.Equal("きゅうじたいべつめい", alias.AliasReadings);
         var register = new Danka.NET.Application.Ledger.DeceasedService(fixture.Transactions, fixture.Session);
         Assert.Equal(deceased.Id, Assert.Single(await register.ListAsync("架空法名")).Id);
 

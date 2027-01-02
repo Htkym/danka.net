@@ -240,8 +240,8 @@ internal sealed partial class BurialWorkspace
                 Changed();
             }, canInclude),
             Toolbar(
-                Btn("MapPlaceEntrance", "入口をクリック配置", () => StartMapTool(MapTool.Entrance)),
-                Btn("MapPlaceArrow", "案内矢印をドラッグ描画", () => StartMapTool(MapTool.Arrow))),
+                Btn("MapPlaceEntrance", "クリックして入口を置く", () => StartMapTool(MapTool.Entrance)),
+                Btn("MapPlaceArrow", "ドラッグして矢印を引く", () => StartMapTool(MapTool.Arrow))),
             Check("MapGuideEntrance", mapHistory.Markers.Any(m => m.Kind == FacilityKind.Entrance) ? "今回だけ入口を変更" : "入口を表示", mapGuide.Entrance.HasValue, show =>
             {
                 mapGuide = mapGuide with { Entrance = show ? new(mapContent.CanvasWidth / 2, mapContent.CanvasHeight * 0.8) : null };

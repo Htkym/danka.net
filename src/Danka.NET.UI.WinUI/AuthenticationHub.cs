@@ -24,6 +24,7 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
         refresh = () => update(previous => (this.mode, this.directory, previous.Revision + 1));
         UseEffect(() =>
         {
+            runtime.Window.Title = "Danka.NET";
             runtime.Guard.Current = this;
             runtime.Preferences.RefreshSkipSignIn();
             this.directory = runtime.Preferences.LastWorkspaceDirectory ?? "";
@@ -44,7 +45,7 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
             ? Label(directory).Foreground(Theme.SecondaryText)
             : Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto],
                 Field("WorkspaceDirectory", mode == Mode.Restore ? "復旧先フォルダー" : "保存先フォルダー", directory, s => this.directory = s, japanese: false),
-                Btn("ChooseDirectory", "参照…", () => Run(async () =>
+                Btn("ChooseDirectory", "フォルダーを選ぶ…", () => Run(async () =>
                     this.directory = await runtime.Interaction.ChooseDirectoryAsync(default) ?? this.directory))
                     .Grid(column: 1).Margin(8, 0, 0, 0).VAlign(VerticalAlignment.Bottom));
         var submit = mode switch
@@ -90,7 +91,7 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
             mode is Mode.Create or Mode.Restore or Mode.Upgrade ? Link("Back", "戻る", Mode.Open) : null)
             .WithKey(mode.ToString()).Padding(32);
         return Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()],
-            TitleBar("Danka.NET").AutoRefreshDragRegions().RightHeader(Guide()),
+            Guide().HAlign(HorizontalAlignment.Right).Margin(16, 4),
             FormScroll(Border(fields).Background(Theme.LayerFill).CornerRadius(8).MaxWidth(508).Margin(24)
                 .HAlign(HorizontalAlignment.Stretch).VAlign(VerticalAlignment.Center)).Grid(row: 1)
                 .IsEnabled(!Busy).Set(scroll => scroll.VerticalContentAlignment = VerticalAlignment.Center));

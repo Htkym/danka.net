@@ -314,7 +314,7 @@ internal sealed class AdminWorkspace : WorkspaceComponent
             user.LockoutUntilUtc is { } until && until > DateTimeOffset.UtcNow ?
                 Toolbar(Badge($"{until.ToLocalTime():HH:mm} までログイン制限中", true),
                     Btn("UnlockAppUser", "制限を解除する", () => Run(ct => UnlockAsync(user, ct)), !Dirty)) : null,
-            Field("AppUserLogin", "ログインID（半角英数）", user.LoginName, value => Change(current => current with { LoginName = value })),
+            Field("AppUserLogin", "ログインID（半角英数）", user.LoginName, value => Change(current => current with { LoginName = value }), japanese: false),
             Field("AppUserDisplayName", "画面に表示する名前（例: 住職）", user.DisplayName, value => Change(current => current with { DisplayName = value })),
             Choice("AppUserRole", "役割", Enum.GetValues<UserRole>(), user.Role, role => role switch
             {

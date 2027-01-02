@@ -41,12 +41,14 @@ internal sealed partial class AuthenticatedShell : Component<SessionLease>
         var navigation = Grid([GridSize.Star()], [GridSize.Star(), GridSize.Auto],
             VStack(4, Destination(Area.Roster, "名簿・家系図", "名簿", "\uE716"),
                 Destination(Area.Memorial, "過去帳・年忌", "過去帳", "\uE8A5"),
+                RolePermissions.Allows(Props.User.Role, Permission.ExportLedgerPdf)
+                    ? Destination(Area.Tables, "表作成", "表作成", "\uE80A") : null,
                 Destination(Area.Burial, "墓所・区画図", "墓所", "\uE707")),
             admin ? VStack(4, Destination(Area.Protection, "バックアップ", "バックアップ", "\uE72E"),
                 Destination(Area.Admin, "設定", "設定", "\uE713")).Grid(row: 1) : null).Padding(8, 16);
         Element Workspace(Area page) => page switch
         {
-            Area.Memorial => Component<MemorialWorkspace>(),
+            Area.Memorial or Area.Tables => Component<MemorialWorkspace>(),
             Area.Burial => Component<BurialWorkspace>(),
             Area.Protection when admin => Component<ProtectionWorkspace>(),
             Area.Admin when admin => Component<AdminWorkspace>(),
@@ -86,7 +88,7 @@ internal sealed partial class AuthenticatedShell : Component<SessionLease>
         return Grid([GridSize.Px(wide ? 220 : 108), GridSize.Star()], [GridSize.Auto, GridSize.Auto, GridSize.Star()],
             title.Grid(columnSpan: 2), LockWarning().Grid(row: 1, columnSpan: 2), navigation.Grid(row: 2),
             Border(Grid([GridSize.Star()], [GridSize.Star()], mounted.Select(item =>
-                Border(Workspace(item.Key).Provide(WorkspaceRuntime.Visible, item.Key == area))
+                Border(Workspace(item.Key).Provide(WorkspaceRuntime.Location, (item.Key, item.Key == area)))
                     .IsVisible(item.Key == area).WithKey($"{item.Key}-{item.Value}")).ToArray())
                 .Provide(WorkspaceRuntime.Lease, Props)).Background(Theme.LayerFill).CornerRadius(8)
                 .Grid(row: 2, column: 1));

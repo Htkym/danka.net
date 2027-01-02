@@ -135,7 +135,7 @@ internal sealed partial class BurialWorkspace
         }
         if (initial is not null) return NewPerson(initial, Select, () => create?.Invoke(null));
         if (value is { } selected)
-            return Toolbar(Label($"{label}　{Name(selected)}"), Btn(id + "Clear", "外す", () => set(null), !pending)
+            return Toolbar(SelectedValue(id, label, Name(selected)), Btn(id + "Clear", "外す", () => set(null), !pending)
                 .AutomationName(label + "を外す"));
         if (pending || addHolder is not null || addContact is not null) return Label($"{label}　未指定");
         return EntityLookupPicker(id, label, target, Select, create);

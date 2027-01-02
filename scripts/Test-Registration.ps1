@@ -42,7 +42,7 @@ function Test-Registration {
     Wait-Closed HouseholdName
     Send-Keys 'ctrl+k'
     Invoke-DankaUI wait-for TextBox --root GlobalSearch -p HasKeyboardFocus --value True -t 5000 | Out-Null
-    Select-Relation GlobalSearch '03 00001111' -ExpectedName '世帯　架空髙橋家'
+    Select-Relation GlobalSearch '03 00001111' -ExpectedName '世帯　架空髙橋家' -Click
     Wait-Enabled Representative
     if ((Get-Field HouseholdName) -cne '架空髙橋家') { throw 'Global telephone search lost the original glyph.' }
     Invoke-Control ClosePane
@@ -69,8 +69,10 @@ function Test-Registration {
     Invoke-Control DeathDateConfirmConversion
     Wait-Closed DeathDateConfirmConversion
     Set-Field DharmaName '架空院明光'
-    Select-Relation $successor '架空髙橋次郎'
+    Select-Relation $successor '架空髙橋次郎' -Click
+    Wait-Control ($successor + 'Selected')
     Select-Relation DeathBurialSpace 'A-01'
+    Wait-Control DeathBurialSpaceSelected
     Wait-Enabled DeathIntermentDate
     Set-Field DeathIntermentDate '2025年5月30日'
     Test-UiPage 'death-registration' @('DeathIntermentDate','DeathIntermentNote','Save')
@@ -101,7 +103,13 @@ function Test-Registration {
     $csv = Get-Content -LiteralPath $mail -Raw
     if ($csv -cnotmatch '架空髙橋次郎' -or $csv -match '架空山田太郎') { throw 'Mailing CSV did not honor the confirmed recipient.' }
 
-    Invoke-Control MemorialSections2
+    Invoke-Control CandidateYearTable
+    Wait-Enabled TableYear
+    if ((Get-Field TableYear) -ne '2026') { throw 'The table lost the selected year.' }
+    Invoke-Control NavRoster
+    Wait-Enabled RosterSearch
+    Invoke-Control NavTables
+    Invoke-DankaUI wait-for NavTables -p Name --value '表作成（選択中）' -t 3000 | Out-Null
     Wait-Enabled TableYear
     Set-Field TableYear '2026'
     Invoke-Control TableApplyYear

@@ -31,8 +31,8 @@ internal sealed partial class MemorialWorkspace
                     () => edit(r => r with { Month = "8", Day = "13" }), editable),
                 OptionRadio("ObonDate1", "ObonDate", "7月13日", day is { ObonMonth: 7, ObonDay: 13 },
                     () => edit(r => r with { Month = "7", Day = "13" }), editable),
-                Field("ObonMonth", "月", rule.Month, text => edit(r => r with { Month = text }), editable).Width(80),
-                Field("ObonDay", "日", rule.Day, text => edit(r => r with { Day = text }), editable).Width(80)),
+                Field("ObonMonth", "月", rule.Month, text => edit(r => r with { Month = text }), editable, japanese: false).Width(80),
+                Field("ObonDay", "日", rule.Day, text => edit(r => r with { Day = text }), editable, japanese: false).Width(80)),
             day.IsValid ? null : Badge("毎年存在する月日を指定してください。", true),
             Label("初盆を迎える時期", bold: true),
             Toolbar(

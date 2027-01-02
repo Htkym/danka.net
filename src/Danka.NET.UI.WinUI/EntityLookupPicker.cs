@@ -9,10 +9,11 @@ namespace Danka.NET.UI.WinUI;
 internal static partial class DankaUI
 {
     public static Element EntityLookupPicker(string id, string label, LookupKindTarget target, Action<LookupHit> selected,
-        Action<string>? createPerson = null) =>
-        Component<LookupBox, LookupProps>(new(id, label, target, selected, createPerson)).WithKey(id);
+        Action<string>? createPerson = null, Func<Guid, bool>? includes = null) =>
+        Component<LookupBox, LookupProps>(new(id, label, target, selected, createPerson, includes)).WithKey(id);
 
-    private sealed record LookupProps(string Id, string Label, LookupKindTarget Target, Action<LookupHit> Selected, Action<string>? Create);
+    private sealed record LookupProps(string Id, string Label, LookupKindTarget Target, Action<LookupHit> Selected,
+        Action<string>? Create, Func<Guid, bool>? Includes);
 
     private sealed class LookupBox : Component<LookupProps>
     {
@@ -28,6 +29,7 @@ internal static partial class DankaUI
             var lease = UseContext(WorkspaceRuntime.Lease);
             var (text, setText) = UseState("");
             var (matches, setMatches) = UseState<Matches?>(null);
+            var (picked, setPicked) = UseState<LookupHit?>(null);
             var (message, setMessage) = UseState("");
             UseEffect(() =>
             {
@@ -60,7 +62,7 @@ internal static partial class DankaUI
                 var suggestions = (current?.Hits ?? []).Select(hit => Suggestion(Props.Id, hit)).ToList();
                 if (canCreate)
                 {
-                    var add = new Native.ListViewItem { Content = Create };
+                    var add = new Native.ListViewItem { Content = new Native.TextBlock { Text = Create } };
                     AutomationProperties.SetAutomationId(add, Props.Id + "-Create");
                     AutomationProperties.SetName(add, Create);
                     suggestions.Add(add);
@@ -72,10 +74,15 @@ internal static partial class DankaUI
             {
                 if (lease.CancellationToken.IsCancellationRequested || current is null || current.Query != box.Text ||
                     box.ItemsSource is not Native.ListViewItem[] visible || !ReferenceEquals(visible, items)) return;
-                var item = args.ChosenSuggestion as Native.ListViewItem;
-                if (item is null && global && visible.Length == 1) item = visible[0];
-                if (item is null || !visible.Contains(item)) return;
-                if (item.Tag is LookupHit hit) Props.Selected(hit);
+                var chosen = args.ChosenSuggestion;
+                var item = visible.FirstOrDefault(row => ReferenceEquals(row, chosen) || ReferenceEquals(row.Content, chosen));
+                if (chosen is null && global && visible.Length == 1) item = visible[0];
+                if (item is null) return;
+                if (item.Tag is LookupHit hit)
+                {
+                    if (Props.Includes is not null) setPicked(hit);
+                    if (Props.Includes?.Invoke(hit.Id) != true) Props.Selected(hit);
+                }
                 else Props.Create?.Invoke(box.Text);
                 setText("");
             };
@@ -84,11 +91,13 @@ internal static partial class DankaUI
                 {
                     var box = (Native.AutoSuggestBox)element;
                     box.UpdateTextOnSelect = false;
+                    box.GotFocus += FocusLookup;
                     box.QuerySubmitted += Submit;
                 }).OnUnmount(element =>
                 {
                     var box = (Native.AutoSuggestBox)element;
                     box.QuerySubmitted -= Submit;
+                    box.GotFocus -= FocusLookup;
                     box.IsSuggestionListOpen = false;
                     box.ItemsSource = null;
                     submit = null;
@@ -105,7 +114,15 @@ internal static partial class DankaUI
                 });
             if (global)
                 return picker.ToolTip(message.Length > 0 ? message : "世帯・氏名・旧姓・電話番号・戒名（法名）・区画番号で検索");
-            return VStack(4, picker, message.Length > 0 ? Label(message, 12) : null);
+            return VStack(4, picker, message.Length > 0 ? Label(message, 12) :
+                text.Length == 0 && picked is not null && Props.Includes?.Invoke(picked.Id) == true
+                    ? SelectedValue(Props.Id, "追加済み", picked.DisplayName) : null);
+        }
+
+        private void FocusLookup(object sender, RoutedEventArgs args)
+        {
+            if (args.OriginalSource is Native.TextBox)
+                JapaneseInput.SetOpen(Props.Target is not (LookupKindTarget.Space or LookupKindTarget.Interment));
         }
 
         private static Native.ListViewItem Suggestion(string id, LookupHit hit)

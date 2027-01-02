@@ -36,6 +36,16 @@ internal sealed partial class MemorialWorkspace
         });
     }
 
+    private static Element SelectedSubject(DeathSubject subject)
+    {
+        var person = NamePairText.Format(subject.NameRaw, subject.DharmaNameRaw);
+        var homes = subject.Memberships.Count == 0 ? "所属世帯なし" :
+            string.Join("、", subject.Memberships.Select(home => home.IsRepresentative ? $"{home.NameRaw}（代表者）" : home.NameRaw));
+        return VStack(4,
+            SelectedValue("DeceasedSubject", "本人", person),
+            Label($"名簿の所属　{homes}").AutomationId("DeceasedSubjectHouseholds"));
+    }
+
     private Element RegistrationOptions(RegisterDraft draft, bool editable)
     {
         var replacements = draft.Subject?.Memberships.Where(home => home.IsRepresentative).ToArray() ?? [];
@@ -82,7 +92,7 @@ internal sealed partial class MemorialWorkspace
                         new(home.HouseholdId, home.Revision, hit.Id)]
                 });
             }) : Label(home.NameRaw + "　新代表者は未指定");
-        return Toolbar(Label(home.NameRaw + "　" + people[selected.PersonId]),
+        return Toolbar(SelectedValue(id, home.NameRaw + "の新代表者", people[selected.PersonId]),
             Btn(id + "Clear", "選び直す", () => ChangeRegister(draft.Id, next => next with
             {
                 Replacements = next.Replacements.Where(row => row.HouseholdId != home.HouseholdId).ToArray()

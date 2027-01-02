@@ -127,7 +127,8 @@ internal sealed partial class MemorialWorkspace
         return VStack(12,
             draft.Revision > 0 && !details.IsDeleted ? Btn("DeceasedFamilyTree", "家系図を開く",
                 () => Close(() => Runtime.OpenFamilyTree(input.PersonId))) : null,
-            draft.Revision == 0 && draft.Subject is null ? Badge("俗名と読みを名簿にも登録します") :
+            draft.Subject is { } selected ? SelectedSubject(selected) :
+                draft.Revision == 0 ? Badge("俗名と読みを名簿にも登録します") :
                 Label($"名簿　{people.GetValueOrDefault(input.PersonId)}", 16, true),
             draft.Revision == 0 && editable ? Btn("ReselectDeceased", "本人を選び直す", () => Close(StartDeceased)).SubtleButton() : null,
             Pair(VStack(8,
@@ -165,11 +166,13 @@ internal sealed partial class MemorialWorkspace
             draft.Revision > 0 && !details.IsDeleted ? DaySchedule(draft) : null,
             Field("DeceasedNote", "備考", input.NoteRaw, x => Input(i => i with { NoteRaw = OptionalText(x) }), editable),
             Label("世帯", 16, true),
-            editable ? EntityLookupPicker("DeceasedHousehold", "世帯を追加", LookupKindTarget.Household, hit => AddHousehold(draft.Id, hit)) : null,
+            editable ? EntityLookupPicker("DeceasedHousehold", "世帯を追加", LookupKindTarget.Household, hit => AddHousehold(draft.Id, hit),
+                includes: id => details.Households.Any(link => link.HouseholdId == id)) : null,
             VStack(8, details.Households.Select(row => HouseholdRow(draft.Id, row, editable, canRemove).WithKey(row.Id.ToString())).ToArray()),
             Label("関係者", 16, true),
             editable ? EntityLookupPicker("DeceasedRelated", "関係者を追加", LookupKindTarget.Person,
-                hit => AddRelatedPerson(draft.Id, hit), name => { initialPersonName = name; Changed(); }) : null,
+                hit => AddRelatedPerson(draft.Id, hit), name => { initialPersonName = name; Changed(); },
+                id => details.RelatedPeople.Any(link => link.RelatedPersonId == id)) : null,
             initialPersonName is not null ? InlinePerson(draft.Id) : null,
             VStack(8, details.RelatedPeople.Select(row => RelatedRow(draft.Id, row, editable, canRemove).WithKey(row.Id.ToString())).ToArray()),
             draft.Revision == 0 ? RegistrationOptions(draft, editable) : null,

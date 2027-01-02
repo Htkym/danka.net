@@ -14,7 +14,7 @@ public sealed partial class WorkspaceRestoreTests
         var target = Path.Combine(fixture.Root, "rollback"); Directory.CreateDirectory(target);
         var bootstrap = new WorkspaceBootstrap(new PasswordCredentials());
         var old = await bootstrap.CreateAsync(target, new("退避元", true, "old", "旧管理者", ExistingPassword)); old.Workspace.Dispose();
-        var restored = await bootstrap.RestoreAsync(target, new(archive, fixture.RecoveryCode, "admin", ReplacementPassword, "初回復旧", true, "old", ExistingPassword));
+        var restored = await bootstrap.RestoreAsync(target, new(archive, fixture.RecoveryCode, "admin", ReplacementPassword, true, "old", ExistingPassword));
         var published = restored.Workspace.GenerationDirectory;
         var publishedId = restored.Workspace.GenerationId;
         restored.Workspace.Dispose();
@@ -23,7 +23,7 @@ public sealed partial class WorkspaceRestoreTests
         await File.WriteAllBytesAsync(Path.Combine(target, "workspace.json"), priorPointer);
         File.Copy(Path.Combine(published, "restore.owner.json"), Path.Combine(target, "restore-journal.json"));
         await Assert.ThrowsAsync<UseCaseException>(() => bootstrap.RestoreAsync(target,
-            new(archive, fixture.RecoveryCode, "admin", ReplacementPassword, "手動復帰後再試行", true, "old", ExistingPassword)).AsTask());
+            new(archive, fixture.RecoveryCode, "admin", ReplacementPassword, true, "old", ExistingPassword)).AsTask());
         foreach (var entry in publishedFiles) Assert.Equal(entry.Value, await File.ReadAllBytesAsync(entry.Key));
         Assert.Equal(priorPointer, await File.ReadAllBytesAsync(Path.Combine(target, "workspace.json")));
     }
@@ -41,7 +41,7 @@ public sealed partial class WorkspaceRestoreTests
         var oldPath = original.Workspace.GenerationDirectory;
         original.Workspace.Dispose();
         var oldPointer = System.Text.Json.JsonSerializer.Deserialize<WorkspacePointer>(await File.ReadAllTextAsync(Path.Combine(target, "workspace.json")))!;
-        var restored = await bootstrap.RestoreAsync(target, new(archive, fixture.RecoveryCode, "admin", ReplacementPassword, "初回復旧", true, "old", ExistingPassword));
+        var restored = await bootstrap.RestoreAsync(target, new(archive, fixture.RecoveryCode, "admin", ReplacementPassword, true, "old", ExistingPassword));
         restored.Workspace.Dispose();
         var pointerBytes = await File.ReadAllBytesAsync(Path.Combine(target, "workspace.json"));
         var current = System.Text.Json.JsonSerializer.Deserialize<WorkspacePointer>(pointerBytes)!;
@@ -50,7 +50,7 @@ public sealed partial class WorkspaceRestoreTests
         var forged = new RestoreJournal(1, Guid.NewGuid(), oldPointer, current);
         await File.WriteAllTextAsync(Path.Combine(target, "restore-journal.json"), System.Text.Json.JsonSerializer.Serialize(forged));
         await Assert.ThrowsAsync<UseCaseException>(() => bootstrap.RestoreAsync(target,
-            new(archive, fixture.RecoveryCode, "admin", ReplacementPassword, "再試行", true, "admin", ReplacementPassword)).AsTask());
+            new(archive, fixture.RecoveryCode, "admin", ReplacementPassword, true, "admin", ReplacementPassword)).AsTask());
         Assert.Equal(pointerBytes, await File.ReadAllBytesAsync(Path.Combine(target, "workspace.json")));
         foreach (var entry in before) Assert.Equal(entry.Value, await File.ReadAllBytesAsync(entry.Key));
     }
@@ -64,7 +64,7 @@ public sealed partial class WorkspaceRestoreTests
         var pending = Path.Combine(target, "restore-journal.pending-" + Guid.NewGuid().ToString("N") + ".json");
         await File.WriteAllTextAsync(pending, "{");
         var bootstrap = new WorkspaceBootstrap(new PasswordCredentials());
-        var restored = await bootstrap.RestoreAsync(target, new(archive, fixture.RecoveryCode, "admin", ReplacementPassword, "記録前中断の再試行"));
+        var restored = await bootstrap.RestoreAsync(target, new(archive, fixture.RecoveryCode, "admin", ReplacementPassword));
         using var workspace = restored.Workspace;
         Assert.Equal("{", await File.ReadAllTextAsync(pending));
         Assert.True(File.Exists(Path.Combine(target, "workspace.json")));
@@ -77,7 +77,7 @@ public sealed partial class WorkspaceRestoreTests
         var archive = await fixture.CreateArchiveAsync(portable: true);
         var target = Path.Combine(fixture.Root, "rejected"); Directory.CreateDirectory(target);
         var interrupted = Path.Combine(fixture.Root, "interrupted"); Directory.CreateDirectory(interrupted);
-        var setup = new Danka.NET.Application.Storage.WorkspaceRestoreSetup(archive, fixture.RecoveryCode, "admin", ReplacementPassword, "確認拒否試験");
+        var setup = new Danka.NET.Application.Storage.WorkspaceRestoreSetup(archive, fixture.RecoveryCode, "admin", ReplacementPassword);
         var bootstrap = new WorkspaceBootstrap(new PasswordCredentials())
         {
             RestoreCheckpoint = stage =>
@@ -120,7 +120,7 @@ public sealed partial class WorkspaceRestoreTests
         {
             RestoreCheckpoint = stage => { if (stage == "Verified") CopyInterruptedFiles(target, interrupted); }
         };
-        var restored = await bootstrap.RestoreAsync(target, new(archive, fixture.RecoveryCode, "admin", ReplacementPassword, "完了印試験"), confirmRecoveryCode: ConfirmRecoveryCode);
+        var restored = await bootstrap.RestoreAsync(target, new(archive, fixture.RecoveryCode, "admin", ReplacementPassword), confirmRecoveryCode: ConfirmRecoveryCode);
         restored.Workspace.Dispose();
         var marker = Assert.Single(Directory.GetFiles(interrupted, "restore.complete.json", SearchOption.AllDirectories));
         var text = await File.ReadAllTextAsync(marker);

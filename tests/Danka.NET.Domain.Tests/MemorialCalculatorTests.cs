@@ -24,14 +24,15 @@ public sealed class MemorialCalculatorTests
 
     [Fact]
     [Trait("Acceptance", "T-MEM-01")]
-    public void Draft_rules_are_not_usable_and_confirmed_rules_require_confirmation()
+    public void Legacy_drafts_stay_inactive_while_current_rules_need_no_confirmation()
     {
         var draft = Rule(RuleSetStatus.Draft, LeapDayPolicy.NeedsReview);
 
         Assert.Throws<DomainValidationException>(() => MemorialCalculator.Calculate(2026, draft, [], 1, DateTimeOffset.UnixEpoch));
 
-        var invalidConfirmed = draft with { Status = RuleSetStatus.Confirmed, ConfirmedByUserId = null, ConfirmedAtUtc = null };
-        Assert.Contains(invalidConfirmed.Validate(), issue => issue.Code == "RULE_CONFIRMATION_REQUIRED");
+        var active = draft with { Status = RuleSetStatus.Confirmed };
+        Assert.Single(MemorialCalculator.Calculate(2026, active, [Input(YearOnly(2020))], 1, DateTimeOffset.UnixEpoch).Candidates);
+        Assert.Contains((active with { ConfirmedByUserId = Guid.NewGuid() }).Validate(), issue => issue.Code == "RULE_CONFIRMATION_INVALID");
     }
 
     [Fact]

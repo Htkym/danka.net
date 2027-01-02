@@ -71,7 +71,7 @@ public sealed class PeopleServiceTests : IDisposable
         Assert.True(db.Set<PersonSearchAlias>().Single().IsDeleted);
         Assert.Equal(4, db.Set<OperationReceipt>().Count());
         Assert.Equal(4, db.Set<DatasetMetadata>().Single().ContentChangeSequence);
-        Assert.Contains(db.Set<AuditEvent>(), row => row.Action == "RemoveRelation" && row.Reason == remove.Reason);
+        Assert.Contains(db.Set<AuditEvent>(), row => row.Action == "RemoveRelation");
     }
 
     [Fact]

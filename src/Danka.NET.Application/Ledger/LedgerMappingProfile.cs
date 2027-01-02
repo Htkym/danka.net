@@ -10,6 +10,5 @@ internal sealed class LedgerMappingProfile : Profile
         CreateMap<Person, PersonInput>();
         CreateMap<PersonSearchAlias, SearchAliasInput>();
         CreateMap<PersonHouseholdLink, HouseholdRelationInput>();
-        CreateMap<Household, HouseholdInput>();
     }
 }

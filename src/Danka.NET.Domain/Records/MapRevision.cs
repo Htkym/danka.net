@@ -2,7 +2,7 @@ namespace Danka.NET.Domain.Records;
 
 public sealed class MapRevision : Entity
 {
-    public const string CurrentSchemaVersion = "2";
+    public const string CurrentSchemaVersion = "3";
     public List<MapFacility> Facilities { get; } = [];
     public Guid MapDocumentId { get; set; }
     public int Version { get; set; }

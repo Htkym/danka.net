@@ -24,7 +24,7 @@ public sealed partial class WorkspaceRestoreTests
         try
         {
             var target = root.CreateSubdirectory("workspace").FullName;
-            var setup = new WorkspaceRestoreSetup(archive, code, "admin", ReplacementPassword, "旧版復元");
+            var setup = new WorkspaceRestoreSetup(archive, code, "admin", ReplacementPassword);
             using (var restored = (await bootstrap.RestoreAsync(target, setup, confirmRecoveryCode: ConfirmRecoveryCode)).Workspace)
             using (var db = restored.Database.OpenContext())
             {
@@ -54,7 +54,8 @@ public sealed partial class WorkspaceRestoreTests
                 });
                 Assert.Empty(db.Set<MapFacility>());
                 Assert.Empty(db.Set<CsvImportBatch>());
-                Assert.Empty(db.Set<DayScheduleRule>());
+                Assert.Single(db.Set<DayScheduleRule>());
+                Assert.Equal(4, db.Set<TableExportTemplate>().Count(template => template.BuiltInKey != null));
                 Assert.Empty(db.Set<KinshipLink>());
                 Assert.Equal("A4-landscape", db.Set<GuideTemplateSettings>().Single(t => t.TemplateId == "family-tree").PageProfile);
             }

@@ -9,7 +9,7 @@ namespace Danka.NET.Application.Memorial;
 public sealed record DayRuleDetails(Guid Id, int Version, DaySchedulePolicy Policy, DateTimeOffset ConfirmedAtUtc, string Confirmation)
 {
     internal static DayRuleDetails From(DayScheduleRule rule) => new(rule.Id, rule.Version,
-        new(rule.IncludeDeathDay, rule.ObonMonth, rule.ObonDay, rule.ObonAfterFortyNine), rule.ConfirmedAtUtc, rule.ConfirmationNoteRaw);
+        new(rule.IncludeDeathDay, rule.ObonMonth, rule.ObonDay, rule.ObonAfterFortyNine), rule.ConfirmedAtUtc, rule.ConfirmationNoteRaw ?? "");
     public override string ToString() => nameof(DayRuleDetails);
 }
 

@@ -7,7 +7,8 @@ public sealed record HouseholdDetails(Guid Id, long Revision, HouseholdInput Inp
     public string? RepresentativeName { get; init; }
 
     public static HouseholdDetails From(Household entity, string? representativeName = null) =>
-        new(entity.Id, entity.Revision, LedgerMappingProfileMaps.MapToHouseholdInput(entity), entity.IsDeleted, entity.DeleteReason)
+        new(entity.Id, entity.Revision, new HouseholdInput(entity.DisplayNameRaw, null, entity.PostalCodeRaw,
+            entity.AddressRaw, entity.PhoneRaw, entity.DistrictId, entity.CategoryId, entity.RepresentativePersonId, entity.NoteRaw, entity.HouseholdCode), entity.IsDeleted, entity.DeleteReason)
         { RepresentativeName = representativeName };
 
     public override string ToString() => nameof(HouseholdDetails);

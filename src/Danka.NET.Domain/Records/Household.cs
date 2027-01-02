@@ -6,7 +6,9 @@ public sealed class Household : SoftDeletableEntity, ICsvImportedRecord
     public string? HouseholdCode { get; set; }
     public string? HouseholdCodeKey { get; set; }
     public string DisplayNameRaw { get; set; } = "";
-    public string? ReadingRaw { get; set; }
+    public int? MaintenanceFeeYen { get; set; }
+    public GraveStatus GraveStatus { get; set; }
+    public int? BuddhaCountOverride { get; set; }
     public string SearchKey { get; set; } = "";
     public string? PostalCodeRaw { get; set; }
     public string? AddressRaw { get; set; }

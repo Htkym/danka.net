@@ -148,7 +148,7 @@ public sealed class HouseholdService
     internal static void Assign(Household entity, HouseholdInput input)
     {
         entity.HouseholdCode = input.HouseholdCode;
-        entity.DisplayNameRaw = input.DisplayNameRaw; entity.ReadingRaw = input.ReadingRaw;
+        entity.DisplayNameRaw = input.DisplayNameRaw;
         entity.PostalCodeRaw = input.PostalCodeRaw; entity.AddressRaw = input.AddressRaw; entity.PhoneRaw = input.PhoneRaw;
         entity.DistrictId = input.DistrictId; entity.CategoryId = input.CategoryId;
         entity.RepresentativePersonId = input.RepresentativePersonId; entity.NoteRaw = input.NoteRaw;

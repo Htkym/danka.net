@@ -30,7 +30,12 @@ internal static class MapSchema
         revisions.HasOne<AppUser>().WithMany().HasForeignKey(value => value.PublishedByUserId);
         revisions.HasIndex(value => new { value.MapDocumentId, value.Version }).IsUnique();
         revisions.HasIndex(value => new { value.MapDocumentId, value.Status }).IsUnique().HasFilter("Status IN ('Draft', 'Published')");
-        DatasetSchema.Check(revisions, "Version", version < 3 ? "Version >= 1 AND SchemaVersion = '1'" : "Version >= 1 AND SchemaVersion IN ('1','2')");
+        DatasetSchema.Check(revisions, "Version", version switch
+        {
+            < 3 => "Version >= 1 AND SchemaVersion = '1'",
+            < 5 => "Version >= 1 AND SchemaVersion IN ('1','2')",
+            _ => "Version >= 1 AND SchemaVersion IN ('1','2','3')"
+        });
         DatasetSchema.Check(revisions, "Canvas", "CanvasWidth > 0 AND CanvasWidth <= 1.7976931348623157e308 AND CanvasHeight > 0 AND CanvasHeight <= 1.7976931348623157e308");
         DatasetSchema.Check(revisions, "BackgroundTransform", "InternalBackgroundScale > 0 AND InternalBackgroundScale <= 1.7976931348623157e308 AND VisitorBackgroundScale > 0 AND VisitorBackgroundScale <= 1.7976931348623157e308 AND abs(InternalBackgroundOffsetX) <= 1.7976931348623157e308 AND abs(InternalBackgroundOffsetY) <= 1.7976931348623157e308 AND abs(VisitorBackgroundOffsetX) <= 1.7976931348623157e308 AND abs(VisitorBackgroundOffsetY) <= 1.7976931348623157e308");
         DatasetSchema.Check(revisions, "Published", "Status = 'Draft' OR (PublishedByUserId IS NOT NULL AND PublishedAtUtc IS NOT NULL AND length(ContentDigest) = 64)");
@@ -42,6 +47,23 @@ internal static class MapSchema
         shapes.HasOne<BurialSpace>().WithMany().HasForeignKey(value => value.BurialSpaceId);
         shapes.HasOne<MapVerificationRecord>().WithMany().HasForeignKey(value => value.VerificationRecordId);
         shapes.HasIndex(value => new { value.MapRevisionId, value.BurialSpaceId }).IsUnique().HasFilter("BurialSpaceId IS NOT NULL");
+        if (version < 5)
+        {
+            shapes.Ignore(value => value.Role);
+            shapes.Ignore(value => value.LocationNodeId);
+            shapes.Ignore(value => value.LabelRaw);
+            shapes.Ignore(value => value.IsLocked);
+            shapes.Ignore(value => value.StylePreset);
+        }
+        else
+        {
+            shapes.Property(value => value.Role).HasDefaultValue(MapShapeRole.Slot).HasSentinel(MapShapeRole.Slot);
+            shapes.HasOne<LocationNode>().WithMany().HasForeignKey(value => value.LocationNodeId).OnDelete(DeleteBehavior.SetNull);
+            shapes.Property(value => value.IsLocked).HasDefaultValue(false);
+            shapes.Property(value => value.StylePreset).HasDefaultValue(MapShapeStyle.Default);
+            DatasetSchema.Check(shapes, "Locked", "IsLocked IN (0, 1)");
+            DatasetSchema.Check(shapes, "Label", "length(LabelRaw) <= 256");
+        }
         const string bounds = "X >= 0 AND X <= 1.7976931348623157e308 AND Y >= 0 AND Y <= 1.7976931348623157e308 AND Width > 0 AND Width <= 1.7976931348623157e308 AND Height > 0 AND Height <= 1.7976931348623157e308";
         if (version < 3)
         {
@@ -61,6 +83,8 @@ internal static class MapSchema
                 $"length(VerticesJson) <= 8192 AND json_valid(VerticesJson) AND json_array_length(VerticesJson) BETWEEN 3 AND {MapPolygon.MaxVertices}))");
             var facilities = model.Entity<MapFacility>();
             facilities.ToTable(nameof(MapFacility));
+            if (version < 5) facilities.Ignore(value => value.LabelRaw);
+            else DatasetSchema.Check(facilities, "Label", "length(LabelRaw) <= 256");
             facilities.HasKey(value => new { value.MapRevisionId, value.MarkerId });
             facilities.HasOne<MapRevision>().WithMany(revision => revision.Facilities).HasForeignKey(value => value.MapRevisionId);
             DatasetSchema.Check(facilities, "Position", "X >= 0 AND X <= 1.7976931348623157e308 AND Y >= 0 AND Y <= 1.7976931348623157e308");

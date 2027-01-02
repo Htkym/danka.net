@@ -8,7 +8,8 @@ internal static class SystemSchema
     internal static IEnumerable<KeyValuePair<string, string>> TemplateProfiles(int version) => version switch
     {
         < 3 => GuideTemplateSettings.Profiles.Where(p => p.Key == "visitor-guide"),
-        3 => GuideTemplateSettings.Profiles.Where(p => p.Key != "family-tree"),
+        3 => GuideTemplateSettings.Profiles.Where(p => p.Key is not ("family-tree" or "table-export")),
+        4 => GuideTemplateSettings.Profiles.Where(p => p.Key != "table-export"),
         _ => GuideTemplateSettings.Profiles
     };
 
@@ -43,6 +44,14 @@ internal static class SystemSchema
             var profiles = string.Join(" OR ", TemplateProfiles(version).Select(p => $"(TemplateId = '{p.Key}' AND PageProfile = '{p.Value}')"));
             DatasetSchema.Check(template, "Profile", $"Singleton = 1 AND TemplateVersion = 1 AND FixedLabelProfile = 'ja-v1' AND ({profiles})");
         }
+        if (version >= 5)
+        {
+            var tables = DatasetSchema.Row<TableExportTemplate>(model);
+            tables.HasIndex(value => value.BuiltInKey).IsUnique().HasFilter("IsDeleted = 0 AND BuiltInKey IS NOT NULL");
+            DatasetSchema.Check(tables, "Name", "length(trim(NameRaw)) > 0 AND length(NameRaw) <= 128");
+            DatasetSchema.Check(tables, "Text", "length(DescriptionRaw) <= 512 AND length(BuiltInKey) <= 64");
+            DatasetSchema.Check(tables, "Definition", "length(CAST(DefinitionJson AS BLOB)) <= 65536 AND json_valid(DefinitionJson)");
+        }
         var resources = model.Entity<GuideTemplateResource>();
         resources.ToTable(nameof(GuideTemplateResource));
         resources.HasKey(value => new { value.TemplateSettingsId, value.AssetId });
@@ -51,6 +60,8 @@ internal static class SystemSchema
 
         var audit = model.Entity<AuditEvent>();
         audit.ToTable(nameof(AuditEvent));
+        if (version < 5)
+            DatasetSchema.LegacyText(audit, "Reason", "Sequence", "Id", "ActorUserId", "ActorKind", "OccurredAtUtc", "OperationId", "EntityType", "EntityId", "Action");
         audit.HasKey(value => value.Sequence);
         audit.Property(value => value.Sequence).ValueGeneratedOnAdd();
         audit.HasIndex(value => value.Id).IsUnique();

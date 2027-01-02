@@ -8,6 +8,21 @@ internal static class LedgerSchema
     internal static void Configure(ModelBuilder model, int version)
     {
         var households = DatasetSchema.Row<Household>(model);
+        if (version < 5)
+        {
+            households.Ignore(value => value.MaintenanceFeeYen);
+            households.Ignore(value => value.GraveStatus);
+            households.Ignore(value => value.BuddhaCountOverride);
+            DatasetSchema.LegacyText(households, "ReadingRaw", version < 3
+                ? ["Id", "DisplayNameRaw"]
+                : ["Id", "ImportBatchId", "HouseholdCode", "HouseholdCodeKey", "DisplayNameRaw"]);
+        }
+        else
+        {
+            households.Property(value => value.GraveStatus).HasDefaultValue(GraveStatus.Unknown);
+            DatasetSchema.Check(households, "MaintenanceFee", "MaintenanceFeeYen IS NULL OR MaintenanceFeeYen BETWEEN 0 AND 99999999");
+            DatasetSchema.Check(households, "BuddhaCount", "BuddhaCountOverride IS NULL OR BuddhaCountOverride BETWEEN 0 AND 9999");
+        }
         if (version < 3)
         {
             households.Ignore(value => value.PhoneKey);
@@ -24,16 +39,22 @@ internal static class LedgerSchema
             var schedule = DatasetSchema.Row<DayScheduleRule>(model);
             schedule.HasIndex(value => value.Version).IsUnique();
             schedule.HasOne<AppUser>().WithMany().HasForeignKey(value => value.ConfirmedByUserId);
-            DatasetSchema.Check(schedule, "Confirmation", "Version > 0 AND length(trim(ConfirmationNoteRaw)) > 0");
+            if (version < 5)
+            {
+                schedule.Property(value => value.ConfirmationNoteRaw).IsRequired();
+                DatasetSchema.Check(schedule, "Confirmation", "Version > 0 AND length(trim(ConfirmationNoteRaw)) > 0");
+            }
+            else DatasetSchema.Check(schedule, "Version", "Version > 0");
             DatasetSchema.Check(schedule, "Obon", "ObonMonth BETWEEN 1 AND 12 AND ObonDay BETWEEN 1 AND " +
                 "CASE WHEN ObonMonth IN (4,6,9,11) THEN 30 WHEN ObonMonth = 2 THEN 28 ELSE 31 END");
             var batches = DatasetSchema.Row<CsvImportBatch>(model);
             batches.HasOne<AppUser>().WithMany().HasForeignKey(b => b.ApprovedByUserId);
             batches.HasOne<AppUser>().WithMany().HasForeignKey(b => b.CancelledByUserId);
             DatasetSchema.Check(batches, "Size", "RowCount > 0 AND RecordCount >= RowCount");
+            var reason = version < 5 ? " AND CancelReason IS NOT NULL AND length(trim(CancelReason)) > 0" : "";
             DatasetSchema.Check(batches, "Cancellation",
                 "(CancelledAtUtc IS NULL AND CancelledByUserId IS NULL AND CancelReason IS NULL) OR " +
-                "(CancelledAtUtc IS NOT NULL AND CancelledByUserId IS NOT NULL AND CancelReason IS NOT NULL AND length(trim(CancelReason)) > 0)");
+                $"(CancelledAtUtc IS NOT NULL AND CancelledByUserId IS NOT NULL{reason})");
         }
         households.HasIndex(value => value.SearchKey);
         households.HasIndex(value => new { value.DistrictId, value.CategoryId });
@@ -130,7 +151,7 @@ internal static class LedgerSchema
         rules.HasIndex(value => new { value.RuleSetCode, value.Version }).IsUnique();
         rules.HasOne<AppUser>().WithMany().HasForeignKey(value => value.ConfirmedByUserId);
         DatasetSchema.Check(rules, "Version", "Version >= 1 AND EffectiveFromTargetYear BETWEEN 1 AND 9999 AND (EffectiveToTargetYear IS NULL OR EffectiveToTargetYear BETWEEN EffectiveFromTargetYear AND 9999)");
-        DatasetSchema.Check(rules, "Confirmed", "Status <> 'Confirmed' OR (ConfirmedByUserId IS NOT NULL AND ConfirmedAtUtc IS NOT NULL)");
+        if (version < 5) DatasetSchema.Check(rules, "Confirmed", "Status <> 'Confirmed' OR (ConfirmedByUserId IS NOT NULL AND ConfirmedAtUtc IS NOT NULL)");
         var items = DatasetSchema.Row<MemorialRuleItem>(model);
         items.HasOne<MemorialRuleSet>().WithMany().HasForeignKey(value => value.RuleSetId);
         items.HasIndex(value => new { value.RuleSetId, value.ItemCode }).IsUnique();

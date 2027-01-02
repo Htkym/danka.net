@@ -12,7 +12,7 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
     private Action refresh = null!;
     private Mode mode;
     private string directory = "", temple = "", login = "", name = "", password = "", confirmation = "";
-    private string archive = "", reason = "", recovery = "", existingLogin = "", existingPassword = "", error = "";
+    private string archive = "", recovery = "", existingLogin = "", existingPassword = "", error = "";
     private string? pendingCode;
     private bool demo, replace;
     public bool Busy { get; private set; }
@@ -38,7 +38,7 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
         var title = mode switch
         {
             Mode.Recent => "前回の台帳を開く", Mode.Create => "新しい台帳", Mode.Restore => "バックアップから復旧",
-            Mode.Upgrade => "保存形式の更新", Mode.Login => "ログイン", Mode.Recovery => "回復コードの保管", _ => "台帳を開く"
+            Mode.Upgrade => "台帳を最新バージョンへ更新する", Mode.Login => "ログイン", Mode.Recovery => "回復コードの保管", _ => "台帳を開く"
         };
         Element path = mode is Mode.Recent or Mode.Login or Mode.Upgrade or Mode.Recovery
             ? Label(directory).Foreground(Theme.SecondaryText)
@@ -50,21 +50,26 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
         var submit = mode switch
         {
             Mode.Create => "台帳を作成", Mode.Restore => "復旧する…", Mode.Login => "ログイン",
-            Mode.Recovery => "回復コードを記録する", Mode.Upgrade => "保存形式を更新…", _ => "台帳を開く"
+            Mode.Recovery => "回復コードを記録する", Mode.Upgrade => "台帳を更新する…", _ => "台帳を開く"
         };
-        var fields = VStack(16, Label(title, 20, true), path,
+        var fields = VStack(16, Label(title, 20, true),
+            mode == Mode.Create ? Label("台帳の保存先と寺院名", 16, true) : null,
+            mode == Mode.Upgrade ? Label("元のデータはそのまま安全に残した状態で、新しい形式へコピーして更新します。") : null,
+            path,
             mode == Mode.Create ? Field("TempleName", "寺院名", temple, s => temple = s) : null,
             mode == Mode.Create ? Check("Demo", "試用データとして作成する", demo, v => { demo = v; refresh(); }) : null,
             mode == Mode.Restore ? RestoreFields() : null,
+            mode == Mode.Create ? Label("管理者の登録", 16, true) : null,
             mode is Mode.Create or Mode.Restore or Mode.Upgrade or Mode.Login ?
-                Field("LoginName", mode == Mode.Login ? "利用者名" : "管理者の利用者名", login, s => login = s) : null,
-            mode == Mode.Create ? Field("AdministratorName", "管理者の表示名", name, s => name = s) : null,
+                Field("LoginName", mode == Mode.Login ? "ログインID" : "管理者のログインID", login, s => login = s) : null,
+            mode == Mode.Create ? Field("AdministratorName", "画面に表示する名前", name, s => name = s) : null,
             mode is Mode.Create or Mode.Restore or Mode.Upgrade or Mode.Login ?
                 Secret("Password", mode is Mode.Create or Mode.Restore ? "管理者パスワード（12文字以上）" : "パスワード",
                     password, s => password = s).OnKeyDown((_, e) =>
                     {
                         if (e.Key == VirtualKey.Enter && mode == Mode.Login) { e.Handled = true; Save(); }
                     }) : null,
+            mode is Mode.Create or Mode.Restore ? Label("ほかで使っていない長いパスワードにしましょう。複数の言葉と数字の組み合わせがおすすめです。", 12) : null,
             mode is Mode.Create or Mode.Restore ? Secret("PasswordConfirmation", "パスワードの確認", confirmation, s => confirmation = s) : null,
             error.Length == 0 ? null : Label(error).Foreground(Theme.SystemCritical).AutomationId("HubError"),
             Busy ? ProgressIndeterminate() : null,
@@ -92,12 +97,11 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
     }
 
     private Element RestoreFields() => VStack(12,
-        Field("Archive", "バックアップ・可搬ファイル", archive, s => archive = s),
+        Field("Archive", "バックアップまたは移行用ファイル", archive, s => archive = s),
         Btn("ChooseArchive", "ファイルを選択…", () => Run(async () => archive = await runtime.Interaction.ChooseArchiveAsync(default) ?? archive)),
         Secret("RecoveryCode", "回復コード", recovery, s => recovery = s),
-        Field("RestoreReason", "復旧理由（必須）", reason, s => reason = s),
         Check("ReplaceExisting", "既存の保存先を置き換える", replace, b => { replace = b; refresh(); }),
-        replace ? Field("ExistingLogin", "現在の管理者名", existingLogin, s => existingLogin = s) : null,
+        replace ? Field("ExistingLogin", "現在の管理者のログインID", existingLogin, s => existingLogin = s) : null,
         replace ? Secret("ExistingPassword", "現在の管理者パスワード", existingPassword, s => existingPassword = s) : null);
 
     private Element Link(string id, string label, Mode next) =>
@@ -110,7 +114,8 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
         {
             if (!await ConfirmAbandonAsync()) return;
             ClearSecrets();
-            temple = login = name = archive = reason = existingLogin = "";
+            temple = name = archive = existingLogin = "";
+            login = next == Mode.Create ? "admin" : "";
             demo = replace = false;
             directory = next == Mode.Recent ? runtime.Preferences.LastWorkspaceDirectory ?? "" : "";
             mode = next;
@@ -136,7 +141,7 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
     private async Task<bool> ConfirmAbandonAsync()
     {
         var edited = mode is Mode.Create or Mode.Restore or Mode.Upgrade &&
-            (demo || replace || new[] { directory, temple, name, archive, password, confirmation, recovery, login, reason, existingLogin, existingPassword }
+            (demo || replace || new[] { directory, temple, name, archive, password, confirmation, recovery, mode == Mode.Create && login == "admin" ? "" : login, existingLogin, existingPassword }
                 .Any(value => value.Length > 0));
         return !edited || await runtime.Interaction.ConfirmUnsavedAsync(false, default) == UnsavedDecision.Discard;
     }
@@ -185,18 +190,18 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
                 case Mode.Restore:
                     if (!await runtime.Interaction.ConfirmAsync("台帳を復旧しますか。", $"{archive} から {directory} に復旧します。" +
                         (replace ? "既存の保存先を置き換えます。" : "空の復旧先を使用します。"), default)) return;
-                    var setup = new WorkspaceRestoreSetup(archive, recovery, login, password, reason, replace,
+                    var setup = new WorkspaceRestoreSetup(archive, recovery, login, password, replace,
                         replace ? existingLogin : null, replace ? existingPassword : null);
                     var restored = await runtime.Bus.SendAsync(new RestoreWorkspace(directory, setup, ConfirmRestoredAsync));
                     if (!restored.RecoveryCodeAcknowledged) pendingCode = restored.RecoveryCode;
                     break;
                 case Mode.Upgrade:
-                    if (!await runtime.Interaction.ConfirmAsync("保存形式を更新しますか。", "元の世代を残し、別の世代で更新と整合性確認を行います。", default)) return;
+                    if (!await runtime.Interaction.ConfirmAsync("台帳を最新バージョンへ更新しますか。", "元のデータはそのまま安全に残した状態で、新しい形式へコピーして更新します。", default)) return;
                     await runtime.Bus.SendAsync(new UpgradeWorkspace(directory, login, password));
                     break;
                 default:
                     try { await runtime.Bus.SendAsync(new OpenWorkspace(directory)); }
-                    catch (UseCaseException ex) when (ex.Code == "WORKSPACE_UPGRADE_REQUIRED") { mode = Mode.Upgrade; throw; }
+                    catch (UseCaseException ex) when (ex.Code == "WORKSPACE_UPGRADE_REQUIRED") { mode = Mode.Upgrade; return; }
                     break;
             }
         }

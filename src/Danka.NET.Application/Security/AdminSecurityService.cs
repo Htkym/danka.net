@@ -108,7 +108,7 @@ public sealed partial class AdminSecurityService(IWorkspaceTransactionFactory tr
         {
             Id = Guid.NewGuid(), ActorKind = ActorKind.User, ActorUserId = lease.User.UserId,
             OperationId = request.OperationId, OccurredAtUtc = now, EntityType = nameof(AppUser), EntityId = user.Id,
-            Action = existing is null ? "Create" : "Update", Reason = request.Reason,
+            Action = existing is null ? "Create" : "Update",
             BeforeAfterJson = JsonSerializer.Serialize(new { formatVersion = 1, before, after = resultDetails, passwordChanged = hasPassword })
         };
         receipt = new OperationReceipt

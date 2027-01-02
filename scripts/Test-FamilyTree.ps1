@@ -26,7 +26,6 @@ function Test-FamilyTree {
     Wait-Enabled HouseholdName
     Set-Field HouseholdName '架空鈴木家'
     Set-Field HouseholdCode 'S-001'
-    Set-Field HouseholdReading 'かくうすずきけ'
     Test-UiPage 'suzuki-household' @('AddInitialMember','HouseholdName')
     Set-Field InitialMember0Name '鈴木 和子'
     Set-Field InitialMember0Reading 'すずき かずこ'
@@ -116,10 +115,9 @@ function Test-FamilyTree {
     Wait-Enabled EditTreeLabel
     Set-Field EditTreeLabel '実父'
     Set-Field EditTreeNote '架空の書庫で原本を確認'
-    Set-Field EditTreeReason '原本の続柄に合わせて訂正'
-    Test-UiPage 'family-correction' @('EditTreeLabel','EditTreeNote','EditTreeReason','EditTreeLineage')
+    Test-UiPage 'family-correction' @('EditTreeLabel','EditTreeNote','EditTreeLineage')
     Invoke-Control PrimaryButton
-    Wait-Closed EditTreeReason
+    Wait-Closed EditTreeLabel
     Wait-Enabled TreeOpenPerson
     if ((Get-UiControls | Where-Object automationId -eq $father).name -cnotlike '*実父*') { throw 'Corrected relationship missing from card.' }
     Invoke-Control $daughter

@@ -14,6 +14,14 @@ Add-Type -Namespace DankaDesktop -Name Input -MemberDefinition @"
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr handle,out uint id);
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetDpiForSystem();
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetWindowPos(System.IntPtr hwnd,System.IntPtr after,int x,int y,int width,int height,uint flags);
+[System.Runtime.InteropServices.DllImport("imm32.dll")] private static extern nint ImmGetDefaultIMEWnd(nint hwnd);
+[System.Runtime.InteropServices.DllImport("user32.dll")] private static extern nint SendMessageW(nint hwnd,int msg,nint wParam,nint lParam);
+public static bool ImeOpen(nint window) {
+    if(GetForegroundWindow()!=window) throw new System.InvalidOperationException("The demo must be in the foreground.");
+    var ime=ImmGetDefaultIMEWnd(window);
+    if(ime==0) throw new System.InvalidOperationException("Japanese IME is required.");
+    return SendMessageW(ime,0x283,5,0)!=0;
+}
 "@
 
 function Invoke-DankaUI {
@@ -57,6 +65,9 @@ function Test-UiPage([string]$Name, [string[]]$Required, [string[]]$Absent = @()
     $anonymous = @($controls | Where-Object { [string]::IsNullOrWhiteSpace($_.automationId) })
     if ($anonymous.Count) { throw "Missing AutomationId in $Name for $($anonymous.type -join ', ')" }
     $ids = $controls.automationId
+    if ($ids -match '^(ChangeReason|RestoreReason|CsvUndoReason|EditTreeReason|RemoveTreeReason|DayRuleConfirmation|HouseholdReading)$') {
+        throw "Obsolete input in $Name"
+    }
     foreach ($id in $Required) { if ($id -notin $ids) { throw "Missing $id in $Name ($($ids -join ' '))" } }
     foreach ($id in $Absent) { if ($id -in $ids) { throw "Unexpected $id in $Name" } }
     $shapes = @($controls | Where-Object automationId -Like 'MapShape_*')
@@ -65,7 +76,9 @@ function Test-UiPage([string]$Name, [string[]]$Required, [string[]]$Absent = @()
         throw "Invalid or duplicate map shape in $Name"
     }
     if ($ExerciseDemo -and !$NoScreenshot) {
-        Invoke-DankaUI screenshot -o (Join-Path $run "$Name.png") --json | Out-Null
+        $image = Join-Path $run "$Name.png"
+        Invoke-DankaUI screenshot -o $image --json | Out-Null
+        if (!(Test-Path -LiteralPath $image -PathType Leaf) -or !(Get-Item -LiteralPath $image).Length) { throw "Missing $Name screenshot." }
         $controls | Select-Object automationId,x,y,width,height | ConvertTo-Json -AsArray |
             Set-Content -LiteralPath (Join-Path $run "$Name.bounds.json")
     }
@@ -75,7 +88,11 @@ function Test-UiPage([string]$Name, [string[]]$Required, [string[]]$Absent = @()
 
 function Wait-Control([string]$Id) { Invoke-DankaUI wait-for $Id -t 12000 | Out-Null }
 function Wait-Enabled([string]$Id) { Invoke-DankaUI wait-for $Id -p IsEnabled --value True -t 12000 | Out-Null }
-function Wait-Closed([string]$Id) { Invoke-DankaUI wait-for $Id --gone -t 12000 | Out-Null }
+function Wait-Closed([string]$Id) {
+    $kind = @(if ($Id -eq 'Save') { '--type'; 'Button' })
+    Invoke-DankaUI wait-for $Id --gone @kind -t 12000 | Out-Null
+}
+function Wait-AutoSave { Invoke-DankaUI wait-for AutoSaveStatus -p Name --value '✓ 保存済み' -t 30000 | Out-Null }
 function Invoke-Control([string]$Id) { Wait-Enabled $Id; Invoke-DankaUI invoke $Id | Out-Null }
 function Set-Field([string]$Id,[string]$Value) { Invoke-DankaUI set-value $Id $Value | Out-Null }
 function Get-Field([string]$Id) { (Invoke-DankaUI get-value $Id --json | ConvertFrom-Json).text }
@@ -195,11 +212,10 @@ function Restore-Demo([string]$Archive,[string]$Name) {
     Start-Demo
     Invoke-Control HubRestore
     Wait-Control RecoveryCode
-    Test-UiPage "restore-$Name" @('ChooseArchive','ReplaceExisting','RecoveryCode','RestoreReason','HubPrimary') @('ExistingPassword')
+    Test-UiPage "restore-$Name" @('ChooseArchive','ReplaceExisting','RecoveryCode','HubPrimary') @('ExistingPassword')
     Set-Field Archive $Archive
     Set-Field WorkspaceDirectory $target
     Set-Field RecoveryCode $recovery
-    Set-Field RestoreReason '隔離した試用台帳での検証'
     Set-Credentials
     Invoke-Control HubPrimary
     Invoke-Control PrimaryButton
@@ -208,13 +224,13 @@ function Restore-Demo([string]$Archive,[string]$Name) {
     if (!$restoredCode -or (($restoredCode -ceq $recovery) -ne ($Name -eq 'backup'))) { throw 'Unexpected recovery code rotation.' }
     Invoke-Control PrimaryButton
     Open-Demo
-    Wait-Control 'HouseholdsGrid-Sort-世帯名'
+    Test-HouseholdColumns -Customized
     if ((Get-ControlWidth 'HouseholdsGrid-Sort-世帯名') -ne $columnWidth) { throw "Column width was lost in $Name" }
     Set-Field RosterSearch '架空山田家'
     Invoke-DankaUI wait-for HouseholdsGrid-Count -p Name --value '1 件' -t 12000 | Out-Null
     Invoke-Control (Find-Control '^HouseholdsGrid-[0-9a-f]{32}$')
     Wait-Enabled HouseholdName
-    if ((Get-Field HouseholdName) -cne '架空山田家') { throw "Missing restored household in $Name" }
+    Test-SavedHousehold
     Test-UiPage $Name @('HouseholdName','AddFamily')
     if ((Get-ControlWidth 'HouseholdName') -ne $detailWidth) { throw "Pane width was lost in $Name" }
     Test-SavedTree $Name
@@ -248,58 +264,63 @@ function Select-Relation([string]$Id,[string]$Value,[string]$HitId,[string]$Expe
     Wait-Closed $HitId
 }
 
-function Test-JapaneseInput {
-    Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public static class DemoInput {
-    [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
-    [DllImport("imm32.dll")] public static extern nint ImmGetDefaultIMEWnd(nint hwnd);
-    [DllImport("user32.dll")] public static extern nint SendMessageW(nint hwnd,int msg,nint wParam,nint lParam);
-    public static bool Open(nint window) {
-        if(GetForegroundWindow()!=window) throw new InvalidOperationException("The demo must be in the foreground.");
-        var ime=ImmGetDefaultIMEWnd(window);
-        if(ime==0) throw new InvalidOperationException("Japanese IME is required.");
-        return SendMessageW(ime,0x283,5,0)!=0;
-    }
-}
-"@
-    Invoke-DankaUI focus HouseholdName | Out-Null
+function Test-JapaneseInput([string]$Id, [string]$Reading) {
+    Invoke-DankaUI scroll-into-view $Id | Out-Null
+    Invoke-DankaUI focus $Id | Out-Null
+    Invoke-DankaUI wait-for $Id -p HasKeyboardFocus --value True -t 3000 | Out-Null
     $window = $owned.MainWindowHandle
-    $before = [DemoInput]::Open($window)
+    $before = [DankaDesktop.Input]::ImeOpen($window)
     try {
         if (!$before) { Send-Keys 'vk=0x16' }
         $sequence = ('KAKUUYAMADATAROUNOKAZOKU'.ToCharArray() | ForEach-Object { 'vk=0x' + ([int]$_).ToString('X') }) -join ' '
         foreach ($part in 1..5) {
-            if (![DemoInput]::Open($window)) { throw 'Switch to Japanese IME (romaji).' }
+            if (![DankaDesktop.Input]::ImeOpen($window)) { throw 'Switch to Japanese IME (romaji).' }
             Send-Keys "$sequence $sequence enter"
         }
         $expected = 'かくうやまだたろうのかぞく' * 10
-        Invoke-DankaUI wait-for HouseholdName -p Value --value $expected -t 12000 | Out-Null
-        if (![string]::Equals((Get-Field HouseholdName), $expected, [StringComparison]::Ordinal)) { throw 'IME text mismatch.' }
-        Invoke-DankaUI wait-for HouseholdReading -p Value --value $expected -t 12000 | Out-Null
-        if (![string]::Equals((Get-Field HouseholdReading), $expected, [StringComparison]::Ordinal)) { throw 'IME reading mismatch.' }
-        Write-Host "IME committed $($expected.Length) characters and suggested the matching reading"
+        Invoke-DankaUI wait-for $Id -p Value --value $expected -t 12000 | Out-Null
+        if (![string]::Equals((Get-Field $Id), $expected, [StringComparison]::Ordinal)) { throw 'IME text mismatch.' }
+        if ($Reading) {
+            Invoke-DankaUI wait-for $Reading -p Value --value $expected -t 12000 | Out-Null
+            if (![string]::Equals((Get-Field $Reading), $expected, [StringComparison]::Ordinal)) { throw 'IME reading mismatch.' }
+        }
+        Write-Host "IME committed $($expected.Length) characters in $Id"
         return $expected
     } finally {
-        if (!$before -and [DemoInput]::Open($window)) { Send-Keys 'vk=0x1A' }
+        if (!$before -and [DankaDesktop.Input]::ImeOpen($window)) { Send-Keys 'vk=0x1A' }
     }
+}
+
+function Test-HouseholdColumns([switch]$Customized) {
+    $titles = if ($Customized) { '世帯名、代表者、代表者よみ、住所、電話番号、地区、維持費、区分' }
+              else { '世帯名、代表者、代表者よみ、住所、電話番号、地区、区分' }
+    Invoke-DankaUI wait-for HouseholdsGrid -p Name --value $titles -t 12000 | Out-Null
+}
+
+function Test-SavedHousehold {
+    if ((Get-Field HouseholdName) -cne '架空山田家' -or (Get-Field HouseholdCode) -cne $script:householdCode -or
+        (Get-Field MaintenanceFee) -cne '12000') { throw 'Household data did not survive reopening.' }
+    if ($script:expectedNote -and (Get-Field HouseholdNote) -cne $script:expectedNote) { throw 'Autosave lost IME text.' }
 }
 
 function Test-Roster {
     Test-UiPage 'roster' @('NavRoster','NavMemorial','NavBurial','NavProtection','NavAdmin','Lock','Account','NewHousehold')
+    Invoke-DankaUI wait-for NavProtection -p Name --value 'バックアップ' -t 3000 | Out-Null
+    Invoke-DankaUI wait-for NavAdmin -p Name --value '設定' -t 3000 | Out-Null
     Send-Keys 'ctrl+f'
     Invoke-DankaUI wait-for RosterSearch -p HasKeyboardFocus --value True -t 3000 | Out-Null
     Invoke-Control NewHousehold
     Wait-Control HouseholdName
     $name = '架空山田家'
-    if ($JapaneseIme) { $name = Test-JapaneseInput }
+    $script:householdCode = Get-Field HouseholdCode
+    if ($householdCode -cnotmatch '^H-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$') { throw 'Invalid generated household code.' }
+    if ($JapaneseIme) { $name = Test-JapaneseInput HouseholdName }
     else {
         Set-Field HouseholdName $name
         Invoke-DankaUI focus HouseholdName | Out-Null
     }
     Wait-Enabled Save
-    Test-UiPage 'household' @('Save','CancelEdit','DetailSplitter') @('ChangeReason')
+    Test-UiPage 'household' @('Save','CancelEdit','DetailSplitter','RegenerateHouseholdCode','MaintenanceFee','GraveStatus','BuddhaCount') @('AutoSaveNow')
     Invoke-DankaUI wait-for HouseholdName -p HasKeyboardFocus --value True -t 3000 | Out-Null
     [void]$owned.CloseMainWindow()
     Wait-Control SecondaryButton
@@ -308,32 +329,48 @@ function Test-Roster {
     Wait-Enabled HouseholdName
     Invoke-DankaUI wait-for HouseholdName -p HasKeyboardFocus --value True -t 3000 | Out-Null
     if (![string]::Equals((Get-Field HouseholdName), $name, [StringComparison]::Ordinal)) { throw 'Close cancelled but draft not retained.' }
-    if ($JapaneseIme) {
-        if (![string]::Equals((Get-Field HouseholdReading), $name, [StringComparison]::Ordinal)) { throw 'The suggested reading was lost.' }
-        Set-Field HouseholdName '架空山田家'
-        Set-Field HouseholdReading 'かくうやまだけ'
-    }
-    Test-UiPage 'named-household' @('HouseholdName','HouseholdReading','Save')
+    if ($JapaneseIme) { Set-Field HouseholdName '架空山田家' }
+    Test-UiPage 'named-household' @('HouseholdName','HouseholdCode','Save')
     Send-Keys 'ctrl+s'
     Wait-Enabled AddFamily
-    Test-UiPage 'household-saved' @('AddFamily','OpenFamilyTree')
-    if ($JapaneseIme -and (Get-Field HouseholdReading) -cne 'かくうやまだけ') { throw 'The edited reading was not retained on save.' }
+    Test-UiPage 'household-saved' @('AddFamily','OpenFamilyTree') @('Save')
+    Invoke-DankaUI scroll-into-view MaintenanceFee | Out-Null
+    Invoke-DankaUI focus MaintenanceFee | Out-Null
+    Set-Field MaintenanceFee '12000'
+    Wait-AutoSave
+    Invoke-DankaUI wait-for MaintenanceFee -p HasKeyboardFocus --value True -t 3000 | Out-Null
+    Test-UiPage 'autosave' @('MaintenanceFee','BuddhaCount') @('Save')
+    if ($JapaneseIme) {
+        $script:expectedNote = Test-JapaneseInput HouseholdNote
+        Wait-AutoSave
+        Invoke-DankaUI wait-for HouseholdNote -p HasKeyboardFocus --value True -t 3000 | Out-Null
+    }
+    $script:expectedNote = "終了直前の入力　$script:expectedNote"
+    Set-Field HouseholdNote $script:expectedNote
+    Close-Demo
+    Start-Demo
+    Wait-Control HubOther
+    Invoke-Control HubPrimary
+    Open-Demo
+    Invoke-Control (Find-Control '^HouseholdsGrid-[0-9a-f]{32}$')
+    Wait-Enabled AddFamily
+    Test-SavedHousehold
     Invoke-Control AddFamily
     Wait-Enabled PersonName
+    if ($JapaneseIme) { [void](Test-JapaneseInput PersonName PersonReading) }
     Set-Field PersonName '架空山田太郎'
     Set-Field PersonReading 'かくうやまだたろう'
     Set-Field (Find-Control '^Membership.*Relationship$') '父'
     Set-Field BirthDate '昭和十五年三月'
-    Invoke-DankaUI scroll-into-view PersonName | Out-Null
-    Test-UiPage 'family' @('BirthDateDetails','AddAlias','Save') @('ChangeReason')
+    Wait-Enabled Save
+    Invoke-DankaUI focus PersonName | Out-Null
+    Invoke-DankaUI wait-for PersonName -p HasKeyboardFocus --value True -t 3000 | Out-Null
+    Test-UiPage 'family' @('BirthDateDetails','AddAlias','Save')
     Invoke-Control Save
     Wait-Enabled Representative
     Select-Option Representative 1
-    Wait-Control ChangeReason
-    if ((Get-UiControls | Where-Object automationId -eq 'Save').isEnabled) { throw 'A reason is required.' }
-    Set-Field ChangeReason '代表者を指定'
     Send-Keys 'ctrl+s'
-    Wait-Closed ChangeReason
+    Wait-AutoSave
     Wait-Enabled HouseholdName
     Invoke-DankaUI focus HouseholdName | Out-Null
     Invoke-DankaUI wait-for HouseholdName -p HasKeyboardFocus --value True -t 3000 | Out-Null
@@ -346,6 +383,16 @@ function Test-Roster {
     Send-Keys 'esc'
     Wait-Closed HouseholdName
     Invoke-DankaUI wait-for HouseholdsGrid-Count -p Name --value '1 件' -t 3000 | Out-Null
+    Test-HouseholdColumns
+    Invoke-Control HouseholdColumnsButton
+    Wait-Enabled HouseholdColumn_MaintenanceFee
+    Invoke-DankaUI invoke HouseholdColumn_MaintenanceFee --action toggle-on | Out-Null
+    Invoke-Control HouseholdColumnUp_MaintenanceFee
+    Test-UiPage 'columns' @('HouseholdColumn_MaintenanceFee','HouseholdColumn_HouseholdCode','HouseholdColumnsReset','PrimaryButton')
+    Invoke-Control PrimaryButton
+    Wait-Closed HouseholdColumnsReset
+    Test-HouseholdColumns -Customized
+    Test-UiPage 'custom-roster' @('HouseholdsGrid-Sort-維持費','HouseholdsGrid-Sort-代表者よみ') @('HouseholdsGrid-Sort-世帯番号')
     $header = 'HouseholdsGrid-Sort-世帯名'
     $before = Get-ControlWidth $header
     Invoke-DankaUI focus $header | Out-Null
@@ -387,7 +434,7 @@ function Test-Memorial {
     if ((Get-Field $inherited) -cne '父') { throw 'Household membership was not inherited.' }
     $successor = Find-Control '^DeathSuccessor[0-9a-f]{32}$'
     Invoke-DankaUI scroll-into-view SecularName | Out-Null
-    Test-UiPage 'register' @('DeathDateDetails','Save') @('DeathDateDay','ChangeReason')
+    Test-UiPage 'register' @('DeathDateDetails','Save') @('DeathDateDay')
     Invoke-Control DeathDateDetails
     Wait-Control DeathDateYear
     Test-UiPage 'date-evidence' @('DeathDateCalendar','DeathDatePrecision','DeathDateBasis','DeathDateVerification')
@@ -415,30 +462,17 @@ function Test-Memorial {
     if ((Get-Field $relation) -cne '娘') { throw 'Inline relationship was lost.' }
     Invoke-DankaUI scroll-into-view SecularName | Out-Null
     Test-UiPage 'deceased' @('DeceasedFamilyTree','SecularName','DharmaName')
-    Invoke-Control MemorialSections2
-    Invoke-Control NewMemorialRule
-    Wait-Control RuleCode
-    Set-Field RuleCode yearly
-    Set-Field RuleName '架空寺の年忌'
-    Set-Field EffectiveFrom 2020
-    Invoke-Control AddRuleItem
-    $item = (Find-Control '^RuleItem.*Code$') -replace 'Code$',''
-    Set-Field ($item+'Code') first
-    Set-Field ($item+'Name') '一周忌'
-    Set-Field ($item+'Offset') 1
-    Invoke-Control Save
-    Invoke-Control ConfirmRule
-    Wait-Control ChangeReason
-    Set-Field ChangeReason '年忌規則の確定を確認'
-    Test-UiPage 'rule' @('Save','ChangeReason')
-    Invoke-Control Save
-    Invoke-Control PrimaryButton
-    Wait-Closed ChangeReason
+    Invoke-Control MemorialSections3
+    Wait-Enabled JodoRuleItems
+    Invoke-DankaUI wait-for Anniversary1 --value On -t 3000 | Out-Null
+    Invoke-DankaUI wait-for Anniversary25 --value Off -t 3000 | Out-Null
+    Test-UiPage 'rule' @('StandardRuleItems','JodoRuleItems','Anniversary3','Anniversary100','AddRuleItem') @('RuleCode','ConfirmRule','Save')
+    Invoke-Control JodoRuleItems
+    Invoke-DankaUI wait-for Anniversary25 --value On -t 3000 | Out-Null
+    Wait-AutoSave
     Invoke-Control MemorialSections1
-    Wait-Enabled CandidateRule
-    Select-Option CandidateRule 1
-    Test-UiPage 'year' @('CandidateRule','CandidateYear','CalculateCandidates','ExportMemorialCsv')
     Wait-Enabled CalculateCandidates
+    Test-UiPage 'year' @('CandidateYear','CalculateCandidates','ExportMemorialCsv') @('CandidateRule')
     Set-Field CandidateYear 2026
     Invoke-Control CalculateCandidates
     Wait-Enabled ExportMemorialCsv
@@ -464,18 +498,18 @@ function Test-BurialRecord($Kind,$Lookup,$Target,$DateField,$Date,$NoteField) {
     Wait-Enabled $Lookup
     Select-Relation $Lookup $Target
     Set-Field $DateField $Date
-    Test-UiPage "create-$Kind" @($NoteField,$DateField,'Save') @('ChangeReason')
+    Test-UiPage "create-$Kind" @($NoteField,$DateField,'Save')
     Invoke-Control Save
     Wait-Closed Save
     $actions = Find-Control "^Actions$Kind-"
     Invoke-Control $actions
     Invoke-Control ($actions -replace '^Actions','Correct')
-    Wait-Control ChangeReason
+    Wait-Enabled BurialCorrectionNote
     if ((Get-Field $DateField) -cne $Date) { throw "Original date missing in $Kind" }
     Set-Field $NoteField '架空台帳の備考を訂正'
-    Set-Field ChangeReason '原記載を照合'
-    Test-UiPage "correct-$Kind" @($NoteField,$DateField,'ChangeReason','Save')
+    Test-UiPage "correct-$Kind" @($NoteField,$DateField,'BurialCorrectionNote','Save')
     Invoke-Control Save
+    Invoke-Control PrimaryButton
     Wait-Closed Save
     if ((Find-Control "^Actions$Kind-") -eq $actions) { throw "No correction recorded for $Kind" }
 }
@@ -489,8 +523,7 @@ function Test-BurialHistory {
     Wait-Enabled RightHolder
     Select-Relation RightHolder '架空山田花子'
     Set-Field KnownSince '2026年'
-    Set-Field ChangeReason '架空の名義承継'
-    Test-UiPage 'succession' @('RightContactNote','KnownSince','ChangeReason','Save')
+    Test-UiPage 'succession' @('RightContactNote','KnownSince','Save')
     Invoke-Control Save
     Invoke-Control PrimaryButton
     Wait-Closed Save
@@ -500,7 +533,6 @@ function Test-BurialHistory {
     Invoke-Control $release
     Wait-Enabled RelinquishedOn
     Set-Field RelinquishedOn '2026年'
-    Set-Field ChangeReason '納骨中の返還を禁止'
     Invoke-DankaUI wait-for Save -p IsEnabled --value False -t 3000 | Out-Null
     Invoke-Control CancelEdit
     Wait-Enabled $split
@@ -525,8 +557,7 @@ function Test-BurialHistory {
         Select-Relation TransferSpace $code ('TransferSpace-' + $target.ToString('N'))
         Wait-Enabled TransferSpaceClear
         Set-Field TransferDate '2026年'
-        Set-Field ChangeReason "架空記録の移動先 $code"
-        Test-UiPage "transfer-$code" @('TransferSpaceClear','TransferDate','TransferNote','ChangeReason','Save')
+        Test-UiPage "transfer-$code" @('TransferSpaceClear','TransferDate','TransferNote','Save')
         Invoke-Control Save
         Invoke-Control PrimaryButton
         Wait-Closed Save
@@ -553,8 +584,7 @@ function Test-BurialHistory {
     Wait-Enabled RelinquishedOn
     Set-Field RelinquishedOn '2026年'
     Select-Option AfterReturn 1
-    Set-Field ChangeReason '架空の区画を返還'
-    Test-UiPage 'relinquish' @('RelinquishedOn','AfterReturn','ChangeReason','Save')
+    Test-UiPage 'relinquish' @('RelinquishedOn','AfterReturn','Save')
     Invoke-Control Save
     Invoke-Control PrimaryButton
     Wait-Closed Save
@@ -568,12 +598,37 @@ function Get-MapNumber([string]$Id) {
     [double](Invoke-DankaUI get-value InputBox --root $Id --json | ConvertFrom-Json).text
 }
 
+function Show-MapNumbers {
+    Wait-Enabled MapNumbers
+    $toggle = Get-UiControls | Where-Object automationId -eq 'MapNumbers'
+    if ($toggle.name -eq '数値で微調整 ▸') { Invoke-Control MapNumbers }
+}
+
+function Open-MapDocument {
+    Wait-Enabled MapInspector
+    if ('MapSections1' -notin (Get-UiControls).automationId) { Invoke-Control MapInspector }
+    Invoke-Control MapSections1
+    Wait-Enabled MapName
+    Show-MapNumbers
+    Wait-Control MapWidth
+}
+
+function Publish-Map {
+    Invoke-Control MapPublish
+    Invoke-Control PrimaryButton
+    Invoke-DankaUI wait-for MapPublishedState -p Name --value '公開済み' -t 30000 | Out-Null
+}
+
 function Test-Burial {
     Invoke-Control NavBurial
     Invoke-Control BurialNewSite
     Wait-Enabled BurialSiteName
     Set-Field BurialSiteName '検証墓地'
     Invoke-Control Save
+    Wait-Enabled MapInspector
+    Invoke-Control BurialSurface0
+    Wait-Enabled BurialTreeToggle
+    if ('BurialNewLocation' -notin (Get-UiControls).automationId) { Invoke-Control BurialTreeToggle }
     Invoke-Control BurialNewLocation
     Wait-Enabled BurialLocationName
     Set-Field BurialLocationName '東地区'
@@ -592,25 +647,25 @@ function Test-Burial {
     Test-BurialRecord Right RightHousehold '架空山田家' KnownSince '2021年' RightContactNote
     Test-BurialRecord Interment IntermentDeceased '架空山田太郎' IntermentDate '2025年' IntermentNote
     Invoke-Control BurialSurface1
-    Invoke-Control MapNewDocument
-    Wait-Control MapName
+    Open-MapDocument
     Set-Field MapName '東地区案内図'
-    Test-UiPage 'map-document' @('MapName','MapSave')
+    Wait-AutoSave
+    Test-UiPage 'map-document' @('MapName','MapNumbers') @('MapSave')
     foreach ($dimension in 'MapWidth','MapHeight') {
         if ((Get-MapNumber $dimension) -le 0) { throw "Missing diagram dimension $dimension" }
     }
     Invoke-Control MapSections2
     Wait-Control MapImportVisitor
     Test-UiPage 'map-background' @('MapLayers0','MapLayers1','MapLayers2','MapImportInternal','MapImportVisitor')
+    Invoke-Control MapMode0
     Invoke-Control MapAddShape
-    Wait-Control '◇　図形 1　未紐付け'
     Wait-Enabled MapLinkSelected
     $left = Get-MapNumber MapShapeX
     $width = Get-MapNumber MapShapeWidth
     $shape = Find-Control '^MapShape_'
-    Test-UiPage 'new-map' @($shape,'MapLinkSelected','MapUnlinked','MapZoomIn','MapFit') @('ChangeReason','MapImportVisitor')
+    Test-UiPage 'new-map' @($shape,'MapLinkSelected','MapUnlinked','MapZoomIn','MapFit') @('MapImportVisitor')
     Invoke-DankaUI focus $shape | Out-Null
-    Send-Keys 'right shift+right'
+    Send-Keys 'right ctrl+shift+right'
     Invoke-DankaUI wait-for InputBox --root MapShapeWidth -p Value --value ($width + 1) -t 3000 | Out-Null
     if ((Get-MapNumber MapShapeX) -ne ($left + 1)) { throw 'The arrow key did not move the selected shape.' }
     Invoke-Control MapUndo
@@ -618,19 +673,11 @@ function Test-Burial {
     Invoke-Control MapRedo
     Invoke-DankaUI wait-for InputBox --root MapShapeWidth -p Value --value ($width + 1) -t 3000 | Out-Null
     Invoke-Control MapLinkSelected
-    Invoke-Control MapSave
+    Wait-AutoSave
     Invoke-Control MapNeedsReview
     Invoke-Control MapVerify
-    Wait-Control ChangeReason
-    Set-Field ChangeReason 'A-01を確認'
-    Invoke-Control Save
-    Wait-Closed ChangeReason
-    Invoke-Control MapPublish
-    Wait-Control ChangeReason
-    Set-Field ChangeReason '区画図を公開'
-    Invoke-Control Save
-    Invoke-Control PrimaryButton
-    Wait-Enabled MapCopyDraft
+    Invoke-DankaUI wait-for MapNeedsReview -p IsEnabled --value False -t 12000 | Out-Null
+    Publish-Map
     Invoke-Control BurialSurface2
     Wait-Control 'BurialSpacesGrid-Sort-区画番号'
     Test-UiPage 'comparison' @($shape,'MapFit','BurialSearch','MapSections3','ComparisonLayout')
@@ -648,40 +695,50 @@ function Test-Burial {
 
 function Test-Admin {
     Invoke-Control NavAdmin
-    Wait-Enabled AdminPages1
+    Invoke-Control AdminPages3
+    Wait-Enabled AuditActor
     $row = Find-Control '^AuditEventsGrid-\d+$'
-    Test-UiPage 'audit-list' @('AuditEntity','AuditActor','AuditAction',$row)
+    Test-UiPage 'audit-list' @('AuditEntity','AuditActor',$row) @('AuditAction','AuditTime','AuditEventsGrid-Sort-理由','AuditEventsGrid-Sort-連番')
     Invoke-Control $row
+    Wait-Enabled AuditTechnical
+    Test-UiPage 'audit' @('AuditEntity','AuditActor','AuditFrom','AuditTo','ResetAuditFilters','ApplyAuditFilters') @('AuditChangesJson')
+    Invoke-DankaUI invoke AuditTechnical --action expand | Out-Null
     Wait-Control AuditChangesJson
-    Test-UiPage 'audit' @('AuditEntity','AuditActor','AuditAction','AuditFrom','AuditTo','ResetAuditFilters','ApplyAuditFilters')
-    Set-Field AuditFrom (Get-Date -Format 'yyyy/MM/dd')
-    Set-Field AuditTo (Get-Date -Format 'yyyy/MM/dd')
+    Invoke-Control ClosePane
+    Select-Option AuditActor 1
     Invoke-Control ApplyAuditFilters
     Wait-Enabled ResetAuditFilters
     Invoke-Control ResetAuditFilters
-    Invoke-Control AdminPages2
-    Wait-Enabled NewDistrict
-    Test-UiPage 'settings' @('NewDistrict','NewHouseholdCategory','EditTempleName')
-    Invoke-Control EditTempleName
-    Wait-Control DirectoryTempleName
-    Test-UiPage 'temple' @('DirectoryTempleName','ClosePane') @('ChangeReason')
-    Invoke-Control ClosePane
-    Invoke-Control NewDistrict
-    Wait-Control DirectoryLookupCode
-    Set-Field DirectoryLookupCode east
-    Set-Field DirectoryLookupLabel '東地区'
-    Test-UiPage 'district' @('DirectoryLookupActive','DirectoryLookupSortOrder','Save') @('ChangeReason')
-    Invoke-Control Save
-    Wait-Closed Save
-    Wait-Control DirectoryLookupsGrid
     Invoke-Control AdminPages1
+    foreach ($kind in 'District','HouseholdCategory') {
+        $labels = if ($kind -eq 'District') { '東地区','西地区' } else { '檀家','信徒' }
+        if ($kind -eq 'HouseholdCategory') { Invoke-Control LookupKind1 }
+        foreach ($label in $labels) {
+            Invoke-Control "New$kind"
+            Wait-Enabled DirectoryLookupLabel
+            Set-Field DirectoryLookupLabel $label
+            Test-UiPage "$kind-$label" @('DirectoryLookupInactive','Save') @('DirectoryLookupCode','DirectoryLookupSortOrder')
+            Invoke-Control Save
+            Wait-Closed Save
+        }
+        $second = Get-UiControls | Where-Object { $_.automationId -like 'EditLookup-*' -and $_.name -ceq $labels[1] }
+        if (!$second) { throw "Missing newly added $kind." }
+        $up = $second.automationId -replace '^EditLookup-', 'MoveLookupUp-'
+        Invoke-Control $up
+        Invoke-DankaUI wait-for $up -p IsEnabled --value False -t 12000 | Out-Null
+        Wait-Enabled ($up -replace '^MoveLookupUp-', 'MoveLookupDown-')
+        Wait-Control DirectoryLookupsGrid
+        Test-UiPage ($kind.ToLowerInvariant()) @($up,"New$kind")
+    }
+    Invoke-Control AdminPages2
     Invoke-Control NewAppUser
     Wait-Enabled AppUserLogin
     Set-Field AppUserLogin reader
     Set-Field AppUserDisplayName '試用閲覧者'
-    Test-UiPage 'user' @('AppUserRole','AppUserPassword','Save') @('ChangeReason')
+    Test-UiPage 'user' @('AppUserRole','AppUserPassword','Save')
     Set-Field AppUserPassword $password
     Invoke-Control Save
+    Invoke-Control PrimaryButton
     Wait-Closed Save
     Invoke-Control NewAppUser
     Wait-Enabled AppUserLogin
@@ -690,6 +747,7 @@ function Test-Admin {
     Select-Option AppUserRole 1
     Set-Field AppUserPassword $password
     Invoke-Control Save
+    Invoke-Control PrimaryButton
     Wait-Closed Save
     Invoke-Control Lock
     Wait-Enabled Password
@@ -699,6 +757,11 @@ function Test-Admin {
     Invoke-Control HubPrimary
     Wait-Enabled RosterSearch
     Test-OwnPassword editor NewHousehold
+    Invoke-Control NavMemorial
+    Invoke-Control MemorialSections3
+    Wait-Enabled JodoRuleItems
+    Invoke-Control MemorialSections2
+    Wait-Enabled TableNew
     Invoke-Control Lock
     Wait-Enabled Password
     Set-Field LoginName reader
@@ -722,6 +785,9 @@ function Test-Admin {
     Invoke-Control (Find-Control '^DeceasedGrid-[0-9a-f]{32}$')
     Wait-Control DeathDate
     Test-UiPage 'viewer-register' @('DeathDate','SecularName') @('NewDeceased','Save','DeceasedTrashAction','DeceasedRelated')
+    Invoke-Control MemorialSections2
+    Wait-Closed DeathDate
+    Test-UiPage 'viewer-tables' @('MemorialSections0') @('TableNew','TablePrint','TablePreview','TableSavePdf')
     Invoke-Control NavBurial
     Wait-Enabled BurialSearch
     Set-Field BurialSearch 'C-03'
@@ -760,6 +826,7 @@ try {
     Test-UiPage 'start' @('HubCreate','HubRestore','HubPrimary','UserGuide') -NoScreenshot:([bool]$original)
     Invoke-Control HubCreate
     Wait-Control TempleName
+    if ((Get-Field LoginName) -cne 'admin') { throw 'Missing suggested administrator login name.' }
     Set-Field TempleName '架空光明寺'
     Invoke-DankaUI invoke Demo --action toggle-on | Out-Null
     Set-Field AdministratorName '検証管理者'
@@ -791,6 +858,8 @@ try {
     . "$PSScriptRoot/Test-FamilyTree.ps1"
     Test-FamilyTree
     Invoke-Control BackupStatus
+    Wait-Enabled MoreMaintenance
+    Invoke-DankaUI invoke MoreMaintenance --action expand | Out-Null
     Wait-Enabled CheckRecovery
     Test-UiPage 'protection' @('CreateBackup','OpenPortableExport','AutomaticBackupSettings','CheckRecovery','InspectIntegrity')
     Test-RecoveryAndLock
@@ -816,19 +885,26 @@ try {
     Test-Admin
     Close-Demo
     $saved = Get-Content -LiteralPath $prefs -Raw | ConvertFrom-Json
-    if ($saved.LastWorkspaceDirectory -ne $workspace -or !$saved.Placement -or [guid]$saved.MemorialRuleId -eq [guid]::Empty) {
-        throw 'The demo did not persist its window placement and confirmed rule.'
+    if ($saved.LastWorkspaceDirectory -ne $workspace -or !$saved.Placement) {
+        throw 'The demo did not persist its workspace and window placement.'
     }
     Start-Demo
     Wait-Control HubOther
     Invoke-Control HubPrimary
     Open-Demo
+    Test-HouseholdColumns -Customized
     Set-Field RosterSearch '架空山田家'
     Invoke-DankaUI wait-for HouseholdsGrid-Count -p Name --value '1 件' -t 12000 | Out-Null
     Invoke-Control (Find-Control '^HouseholdsGrid-[0-9a-f]{32}$')
     Wait-Enabled OpenFamilyTree
+    Test-SavedHousehold
     Test-UiPage 'reopened' @('HouseholdName','OpenFamilyTree')
     Test-SavedTree 'original'
+    Invoke-Control NavMemorial
+    Invoke-Control MemorialSections3
+    Invoke-DankaUI wait-for Anniversary25 --value On -t 12000 | Out-Null
+    Invoke-DankaUI wait-for ObonMonth --value '7' -t 12000 | Out-Null
+    Test-UiPage 'reopened-rule' @('Anniversary25','ObonDate1')
     Close-Demo
     Restore-Demo $backup 'backup'
     Restore-Demo $portable 'portable'
@@ -846,8 +922,9 @@ try {
                 [void]$owned.CloseMainWindow()
                 continue
             }
-            if ($controls | Where-Object { $_.automationId -eq 'SecondaryButton' -and $_.name -eq '破棄' }) {
-                Invoke-Control SecondaryButton
+            $discard = $controls | Where-Object { $_.automationId -in 'SecondaryButton','PrimaryButton' -and $_.name -in '破棄','変更を破棄する' }
+            if ($discard) {
+                Invoke-Control $discard.automationId
                 break
             }
             if ('RecoveryCodeValue' -in $controls.automationId) {

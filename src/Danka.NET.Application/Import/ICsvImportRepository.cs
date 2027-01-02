@@ -17,7 +17,7 @@ public sealed record ImportDeath(Guid HouseholdId, string SecularName)
     public override string ToString() => nameof(ImportDeath);
 }
 
-public sealed record ImportLookup(Guid Id, LookupKind Kind, string Code)
+public sealed record ImportLookup(Guid Id, LookupKind Kind, string Code, string Name)
 {
     public override string ToString() => nameof(ImportLookup);
 }

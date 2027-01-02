@@ -41,9 +41,8 @@ function Test-LivingName {
     Select-Option LivingNameKind 2
     Set-Field LivingName '明心信女'
     Set-Field LivingNameReading 'みょうしんしんにょ'
-    Wait-Enabled ChangeReason
-    Set-Field ChangeReason '授与簿の訂正を反映'
     Invoke-Control Save
+    Invoke-Control PrimaryButton
     Wait-Closed Save
     Test-DharmaVersions @('明心信女','慈光寿院')
     Test-UiPage 'living-history' @('LivingName','RegisterDeath','DharmaHistoryToggle')
@@ -59,10 +58,23 @@ function Test-LivingName {
     Wait-Enabled DharmaHistoryToggle
     Set-Field DharmaName '明心慈照信女'
     Set-Field DharmaReading 'みょうしんじしょうしんにょ'
-    Wait-Enabled ChangeReason
-    Set-Field ChangeReason '過去帳の改訂を確認'
+    Wait-AutoSave
+    Invoke-Control ClosePane
+    Wait-Closed DharmaName
+    Set-Field DeceasedSearch '架空授与春子'
+    Invoke-DankaUI wait-for DeceasedGrid-Count -p Name --value '1 件' -t 12000 | Out-Null
+    Invoke-Control (Find-Control '^DeceasedGrid-[0-9a-f]{32}$')
+    Wait-Enabled ReviseDharmaName
+    Test-DharmaVersions @('明心慈照信女','慈光寿院')
+    Invoke-Control DharmaHistoryToggle
+    Invoke-Control ReviseDharmaName
+    Wait-Enabled DharmaName
+    Set-Field DharmaName '明心慈照清信女'
+    Set-Field DharmaReading 'みょうしんじしょうせいしんにょ'
     Invoke-Control Save
+    Invoke-Control PrimaryButton
     Wait-Closed Save
-    Test-DharmaVersions @('明心慈照信女','明心信女','慈光寿院')
+    Test-DharmaVersions @('明心慈照清信女','明心慈照信女','慈光寿院')
     Test-UiPage 'living-register-history' @('DharmaName','DharmaReading','DharmaHistoryToggle') @('AddLivingName','RemoveLivingName')
+    Set-Field DeceasedSearch ''
 }

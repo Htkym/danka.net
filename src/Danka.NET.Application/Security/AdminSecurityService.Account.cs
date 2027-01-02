@@ -11,7 +11,6 @@ public sealed partial class AdminSecurityService
     public ValueTask<AppUserDetails> UnlockAsync(UnlockAppUser request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        InputValidation.Text(request.Reason, "解除理由", 2048, required: true);
         return new WorkspaceExecutor(transactions, session, clock).ExecuteAsync<UnlockAppUser, AppUserDetails>(request.OperationId,
             "Security.Unlock.v1", Permission.ManageUsers, request, async (operation, input, token) =>
             {
@@ -26,7 +25,7 @@ public sealed partial class AdminSecurityService
                 account.LockoutUntilUtc = null;
                 admin.Update(account);
                 var after = Details(account) with { Revision = checked(account.Revision + 1) };
-                operation.Audit(nameof(AppUser), account.Id, "Unlock", input.Reason, new { before, after });
+                operation.Audit(nameof(AppUser), account.Id, "Unlock", new { before, after });
                 return after;
             }, cancellationToken);
     }

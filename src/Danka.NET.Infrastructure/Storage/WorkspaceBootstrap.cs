@@ -67,6 +67,7 @@ public sealed partial class WorkspaceBootstrap(PasswordCredentials passwords, Ti
                         BeforeAfterJson = JsonSerializer.Serialize(new { formatVersion = 1, setup.IsDemo, administratorId = administrator.Id })
                     });
                 db.AddRange(GuideTemplateSettings.CreateDefaults());
+                DatasetDefaults.Seed(db, administrator.Id, clock.GetUtcNow());
                 await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             }

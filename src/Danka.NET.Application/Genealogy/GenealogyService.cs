@@ -70,7 +70,6 @@ public sealed class GenealogyService(IWorkspaceTransactionFactory transactions, 
     public ValueTask<long> SaveAsync(SaveKinship request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        InputValidation.Text(request.Reason, "変更理由", 2048, true);
         if (request.Changes is not { Count: > 0 }) throw LedgerRelations.Invalid();
         LedgerValidation.Relations(request.Changes, change => change.Id);
         var permission = Permission.EditLedger;
@@ -135,13 +134,13 @@ public sealed class GenealogyService(IWorkspaceTransactionFactory transactions, 
             row.IsDeleted = change.Deleted;
             row.DeletedAtUtc = change.Deleted ? operation.Time : null;
             row.DeletedByUserId = change.Deleted ? operation.ActorId : null;
-            row.DeleteReason = change.Deleted ? request.Reason : null;
+            row.DeleteReason = null;
             var after = GenealogyMappingProfileMaps.MapToKinshipLinkDetails(row);
             if (before == after) throw LedgerValidation.Conflict();
             if (change.Deleted) graph.Remove(row.Id);
             else graph[row.Id] = after.ToConnection();
             var action = before is null ? "Create" : change.Deleted ? "Delete" : before.IsDeleted ? "Restore" : "Update";
-            operation.Audit(nameof(KinshipLink), row.Id, action, request.Reason, new { before, after });
+            operation.Audit(nameof(KinshipLink), row.Id, action, new { before, after });
         }
         if (FamilyTreeGraph.Validate(graph.Values.ToArray()) is { } issue) throw new UseCaseException(issue.Code, issue.Message);
         return operation.ResultContentSequence;
@@ -159,14 +158,14 @@ public sealed class GenealogyService(IWorkspaceTransactionFactory transactions, 
         HouseholdRelationInput membership = new(Guid.NewGuid(), person.HouseholdId, person.Relationship);
         if (person.DeathDate is not null)
         {
-            var record = new SaveDeceased(request.OperationId, Guid.NewGuid(), 0, Transcription(person), request.Reason)
+            var record = new SaveDeceased(request.OperationId, Guid.NewGuid(), 0, Transcription(person))
                 { Households = [membership] };
             await new DeceasedService(transactions, session, clock)
                 .RegisterCoreAsync(operation, new(record, 0, []), token).ConfigureAwait(false);
         }
         else
         {
-            var record = new SavePerson(request.OperationId, person.Id, 0, new(person.Name, person.Reading), request.Reason)
+            var record = new SavePerson(request.OperationId, person.Id, 0, new(person.Name, person.Reading))
                 { Households = [membership], LivingName = LivingName(person) };
             await new PersonService(transactions, session, clock).SaveCoreAsync(operation, record, token).ConfigureAwait(false);
         }

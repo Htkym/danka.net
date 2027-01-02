@@ -44,7 +44,8 @@ public sealed partial class WorkspaceBootstrap
                 ((Microsoft.Data.Sqlite.SqliteConnection)source.Database.GetDbConnection()).BackupDatabase(target);
             await CopyAssetsAsync(Path.Combine(generation, "assets"), assetDirectory, cancellationToken).ConfigureAwait(false);
             await WriteNewJsonAsync(Path.Combine(staging, "keyring.json"), ring, cancellationToken).ConfigureAwait(false);
-            using (var connection = EncryptedSqlite.Open(path, keys.DatabaseKey)) DatasetSchemaUpgrade.Apply(connection, manifest.SchemaVersion, cancellationToken);
+            using (var connection = EncryptedSqlite.Open(path, keys.DatabaseKey))
+                DatasetSchemaUpgrade.Apply(connection, manifest.SchemaVersion, SqliteAuthenticationGateway.NormalizeLogin(administratorLogin), clock, cancellationToken);
             var upgraded = new EncryptedDatasetDatabase(path, keys, clock);
             await using (var db = upgraded.OpenContext())
             {

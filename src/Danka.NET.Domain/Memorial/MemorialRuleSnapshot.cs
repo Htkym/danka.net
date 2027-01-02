@@ -23,10 +23,8 @@ public sealed record MemorialRuleSnapshot(
             Add("RULE_EFFECTIVE_RANGE_INVALID", nameof(EffectiveToTargetYear), "The effective year range is invalid.");
         if (!DomainValidation.IsKnown(Status)) Add("RULE_STATUS_INVALID", nameof(Status), "The rule status is invalid.");
         if (!DomainValidation.IsKnown(LeapDayPolicy)) Add("RULE_LEAP_POLICY_INVALID", nameof(LeapDayPolicy), "The leap day policy is invalid.");
-        if (Status == RuleSetStatus.Confirmed && (ConfirmedByUserId is not { } confirmedBy || confirmedBy == Guid.Empty || ConfirmedAtUtc is null))
-            Add("RULE_CONFIRMATION_REQUIRED", nameof(Status), "Confirmed rules require a confirmer and time.");
-        if (Status != RuleSetStatus.Confirmed && (ConfirmedByUserId.HasValue || ConfirmedAtUtc.HasValue))
-            Add("RULE_CONFIRMATION_UNEXPECTED", nameof(Status), "Only confirmed rules may contain confirmation details.");
+        if (ConfirmedByUserId == Guid.Empty || ConfirmedByUserId.HasValue != ConfirmedAtUtc.HasValue)
+            Add("RULE_CONFIRMATION_INVALID", nameof(Status), "The confirmer and time must be recorded together.");
 
         if (Items is null) Add("RULE_ITEMS_REQUIRED", nameof(Items), "Rule items are required.");
         else

@@ -36,6 +36,8 @@ internal sealed partial class BurialWorkspace
         canvas.Paused = true;
         canvas.ActualThemeChanged += MapThemeChanged;
         canvas.PointerExited += MapPointerExited;
+        canvas.RightTapped += MapRightTapped;
+        canvas.DoubleTapped += MapDoubleTapped;
     }
 
     private void MapThemeChanged(FrameworkElement sender, object args) => InvalidateMap();
@@ -61,7 +63,12 @@ internal sealed partial class BurialWorkspace
         {
             canvas.ActualThemeChanged -= MapThemeChanged;
             canvas.PointerExited -= MapPointerExited;
+            canvas.RightTapped -= MapRightTapped;
+            canvas.DoubleTapped -= MapDoubleTapped;
+            Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(canvas, null);
         }
+        mapFlyout?.Hide();
+        mapFlyout = null;
         ResetMapCursor();
         mapCanvas = null;
         mapDrag = null;
@@ -146,10 +153,10 @@ internal sealed partial class BurialWorkspace
             MapEditable ? Label("PNG / JPEG / PDF、64 MiB 以下。来訪者用に個人情報を含めないでください。", 12) : null,
             layer is { } image ? VStack(8,
                 Label(visitor ? "来訪者用の配置" : "内部用の配置", 16, true),
-                MapNumber("MapScale", "倍率", image.Scale, scale => EditPlacement(current => current with { Scale = scale })),
+                MapNumbers(MapNumber("MapScale", "倍率", image.Scale, scale => EditPlacement(current => current with { Scale = scale })),
                 HStack(8,
                     MapNumber("MapOffsetX", "横位置", image.OffsetX, x => EditPlacement(current => current with { OffsetX = x })),
-                    MapNumber("MapOffsetY", "縦位置", image.OffsetY, y => EditPlacement(current => current with { OffsetY = y }))),
+                    MapNumber("MapOffsetY", "縦位置", image.OffsetY, y => EditPlacement(current => current with { OffsetY = y })))),
                 MapEditable ? Btn("MapRemoveImage", "この背景を外す", () => EditPlacement(_ => null)) : null)
                 : null,
             mapContent.VisitorBackground is not null ? Badge(approved ? "来訪者用背景を承認済み" : "来訪者用背景は未承認", !approved) : null,
@@ -175,12 +182,12 @@ internal sealed partial class BurialWorkspace
         else mapContent = mapContent with { InternalBackground = value };
         mapLayer = value is null ? 0 : visitor ? 2 : 1;
         Error = "";
-        Changed();
+        MapEdited();
     }
 
     private async Task ImportMapImageAsync(bool visitor, CancellationToken ct)
     {
-        if (!MapEditable || mapSource is not { } source) return;
+        if (!MapEditable || !await FlushMapBeforeCommandAsync(ct) || mapSource is not { } source) return;
         var before = mapContent;
         using var picked = await Runtime.Files.ChooseImageAsync(ct);
         EnsureActive(ct);
@@ -195,7 +202,7 @@ internal sealed partial class BurialWorkspace
         var scale = Math.Min(before.CanvasWidth / result.Width, before.CanvasHeight / result.Height);
         PlaceMapImage(visitor, new(result.ImageAssetId, scale, (before.CanvasWidth - result.Width * scale) / 2,
             (before.CanvasHeight - result.Height * scale) / 2));
-        Status = "背景を取り込みました。配置を確認して下書きを保存してください。";
+        Status = "背景を取り込みました。";
     }
 
     private async Task ConfirmMapImageAsync(MapSnapshot source, CancellationToken ct)
@@ -240,7 +247,6 @@ internal sealed partial class BurialWorkspace
                 mapGuide = mapGuide with { Entrance = show ? new(mapContent.CanvasWidth / 2, mapContent.CanvasHeight * 0.8) : null };
                 Changed();
             }),
-            MapGuideFields("Entrance", "入口", () => mapGuide.Entrance, value => mapGuide = mapGuide with { Entrance = value }),
             Check("MapGuideArrow", "矢印を表示", mapGuide.Start.HasValue, show =>
             {
                 mapGuide = mapGuide with
@@ -250,8 +256,10 @@ internal sealed partial class BurialWorkspace
                 };
                 Changed();
             }),
-            MapGuideFields("Start", "始点", () => mapGuide.Start, value => mapGuide = mapGuide with { Start = value }),
-            MapGuideFields("End", "終点", () => mapGuide.End, value => mapGuide = mapGuide with { End = value }),
+            mapGuide.Entrance.HasValue || mapGuide.Start.HasValue ? MapNumbers(
+                MapGuideFields("Entrance", "入口", () => mapGuide.Entrance, value => mapGuide = mapGuide with { Entrance = value }),
+                MapGuideFields("Start", "始点", () => mapGuide.Start, value => mapGuide = mapGuide with { Start = value }),
+                MapGuideFields("End", "終点", () => mapGuide.End, value => mapGuide = mapGuide with { End = value })) : null,
             Btn("MapPreviewGuide", "案内PDFを確認して保存…", () => Run(ExportMapGuideAsync),
                 ready && !MapDirty && (mapGuide.Start is null || mapGuide.Start != mapGuide.End), true));
     }
@@ -278,6 +286,7 @@ internal sealed partial class BurialWorkspace
 
     private void StartMapTool(MapTool tool)
     {
+        CancelMapTool();
         mapTool = tool;
         mapInspector = false;
         mapCanvas?.Focus(FocusState.Programmatic);

@@ -1,178 +1,128 @@
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Memorial;
+using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Memorial;
+using static Danka.NET.Domain.Memorial.MemorialYearMath;
 
 namespace Danka.NET.UI.WinUI;
 
 internal sealed partial class MemorialWorkspace
 {
-    private sealed record RuleItem(Guid Id, string Code, string Label, string Offset, string Order, bool Enabled);
+    private static readonly int[] JodoPreset = Standard.Append(25).Order().ToArray();
 
-    private sealed record RuleDraft(Guid Id, long Revision, string Code, string Version, string Name,
-        string FromYear, string ToYear, LeapDayPolicy Leap, RuleSetStatus Status, string? Confirmation,
-        IReadOnlyList<RuleItem> Items, bool NewVersion = false) : Draft(Id, Revision)
+    private sealed record RuleDraft(Guid Id, long Revision, LeapDayPolicy Leap, IReadOnlyList<int> Numbers,
+        int DayVersion, bool Inclusive, string Month, string Day, bool After, string OtherNumber = "") : Draft(Id, Revision)
     {
-        public static RuleDraft From(MemorialRuleDetails rule) => new(rule.Id, rule.Revision, rule.RuleSetCode,
-            rule.Snapshot.Version.ToString(), rule.NameRaw, rule.Snapshot.EffectiveFromTargetYear.ToString(),
-            rule.Snapshot.EffectiveToTargetYear?.ToString() ?? "", rule.Snapshot.LeapDayPolicy, rule.Snapshot.Status,
-            rule.ConfirmationNoteRaw, rule.Snapshot.Items.Select(item => new RuleItem(item.Id, item.ItemCode, item.Label,
-                item.YearOffset.ToString(), item.SortOrder.ToString(), item.IsEnabled)).ToArray());
+        public DaySchedulePolicy Policy => new(Inclusive, NumericInput.TryParse(Month, out var month) ? month : 0,
+            NumericInput.TryParse(Day, out var day) ? day : 0, After);
 
-        public bool Matches(RuleDraft other) => this with { Items = other.Items } == other && Items.SequenceEqual(other.Items);
+        public bool Matches(RuleDraft other) => this with { Numbers = other.Numbers } == other && Numbers.SequenceEqual(other.Numbers);
     }
 
-    private Element Rules()
+    private async Task ReadRulesAsync(CancellationToken ct)
     {
-        var canManage = Allowed(Permission.ConfirmMemorialRules);
-        var toolbar = Toolbar(Label($"{rules.Count} 版"),
-            canManage ? Btn("EditDayRule", "忌日・初盆の設定…", () => Close(() => SetDraft(DayDraft.From(dayRule)))) : null,
-            dayRule is { } rule ? Label(Describe(rule.Policy), 12) : Badge("忌日未設定", true),
-            canManage ? Btn("NewMemorialRule", "新規規則", () => Close(() => SetDraft(new RuleDraft(
-                Guid.NewGuid(), 0, "", "1", "", "", "", LeapDayPolicy.NeedsReview, RuleSetStatus.Draft, null, []))), primary: true) : null);
-        if (rules.Count == 0)
-            return ListArea(toolbar, Empty(canManage ? "年忌規則を作り、年忌ごとの加算年を登録してください。" : "年忌規則はまだ登録されていません。"));
-        return ListArea(toolbar, Table("MemorialRulesGrid", rules, r => r.Id.ToString("N"), row =>
-        {
-            if (current?.Id == row.Id) return;
-            Close(() => SetDraft(RuleDraft.From(row)));
-        },
-            ("規則名", 184, r => r.NameRaw),
-            ("版", 72, r => r.Snapshot.Version),
-            ("状態", 110, r => RuleStatus(r.Snapshot.Status)),
-            ("適用開始年", 120, r => r.Snapshot.EffectiveFromTargetYear),
-            ("適用終了年", 120, r => r.Snapshot.EffectiveToTargetYear),
-            ("閏日の扱い", 140, r => LeapLabel(r.Snapshot.LeapDayPolicy)),
-            ("規則コード", 140, r => r.RuleSetCode),
-            ("確定日時", 164, r => r.Snapshot.ConfirmedAtUtc?.ToLocalTime().ToString("yyyy/MM/dd HH:mm"))));
-    }
-
-    private static string RuleStatus(RuleSetStatus status) => status switch
-    {
-        RuleSetStatus.Confirmed => "確定済み",
-        RuleSetStatus.Retired => "廃止済み",
-        _ => "下書き"
-    };
-
-    private static string LeapLabel(LeapDayPolicy policy) => policy switch
-    {
-        LeapDayPolicy.February28 => "2月28日",
-        LeapDayPolicy.March01 => "3月1日",
-        _ => "要確認"
-    };
-
-    private void ReplaceRules(IReadOnlyList<MemorialRuleDetails> updated)
-    {
-        rules = updated;
+        rules = await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetMemorialRules(), token), ct);
         if (selectedRuleId == Guid.Empty) selectedRuleId = Runtime.Preferences.MemorialRuleId;
-        if (!rules.Any(r => r.Id == selectedRuleId && r.Snapshot.Status == RuleSetStatus.Confirmed))
-            selectedRuleId = Guid.Empty;
+        if (!rules.Any(r => r.Id == selectedRuleId))
+            selectedRuleId = rules.FirstOrDefault()?.Id ?? Guid.Empty;
         ClearResults();
     }
 
-    private void CreateVersion(RuleDraft source)
+    private RuleDraft? SelectedRule()
     {
-        if (Dirty || current != source) return;
-        var latest = rules.Where(r => r.RuleSetCode == source.Code).Max(r => r.Snapshot.Version);
-        if (latest == int.MaxValue)
-        {
-            Error = "この規則コードは版番号の上限に達しています。別のコードで作成してください。";
-            Changed();
-            return;
-        }
-        SetDraft(source with
-        {
-            Id = Guid.NewGuid(), Revision = 0, Version = (latest + 1).ToString(), Status = RuleSetStatus.Draft,
-            NewVersion = true, Confirmation = null, Items = source.Items.Select(i => i with { Id = Guid.NewGuid() }).ToArray()
-        });
-        original = null;
-        Changed();
+        var rule = rules.FirstOrDefault(r => r.Id == selectedRuleId);
+        if (rule is null || dayRule is null) return null;
+        var policy = dayRule.Policy;
+        var numbers = rule.Snapshot.Items.Where(i => i.IsEnabled && i.YearOffset <= 998)
+            .Select(i => AnniversaryNumber(i.YearOffset, i.Label)).Distinct().Order().ToArray();
+        return new(rule.Id, rule.Revision, rule.Snapshot.LeapDayPolicy, numbers, dayRule.Version,
+            policy.IncludeDeathDay, policy.ObonMonth.ToString(), policy.ObonDay.ToString(), policy.ObonAfterFortyNine);
     }
 
-    private Element RuleEditor(RuleDraft rule)
-    {
-        var admin = Allowed(Permission.ConfirmMemorialRules);
-        var editable = admin && rule.Status == RuleSetStatus.Draft && pending == Pending.Edit;
-        var existing = rule.Revision != 0;
-        void Edit(Func<RuleDraft, RuleDraft> update)
-        {
-            if (editable && current is RuleDraft r && r.Id == rule.Id) Update(update(r));
-        }
-
-        return VStack(12,
-            Toolbar(Badge(RuleStatus(rule.Status), rule.Status == RuleSetStatus.Retired),
-                admin && existing && !Dirty && rule.Status == RuleSetStatus.Draft
-                    ? Btn("ConfirmRule", "確定…", () => Prepare(Pending.Confirm), rule.Items.Any(x => x.Enabled)) : null,
-                admin && existing && !Dirty && rule.Status == RuleSetStatus.Confirmed
-                    ? Btn("RetireRule", "廃止…", () => Prepare(Pending.Retire)) : null,
-                admin && existing && !Dirty ? Btn("NewRuleVersion", "新版を作成", () => CreateVersion(rule)) : null),
-            rule.Confirmation is { } note ? Label($"確定理由　{note}") : null,
-            Pair(Field("RuleCode", "規則コード", rule.Code, x => Edit(r => r with { Code = x }), editable && !existing && !rule.NewVersion),
-                 Field("RuleVersion", "版", rule.Version, x => Edit(r => r with { Version = x }), editable && !existing)),
-            Field("RuleName", "規則名", rule.Name, x => Edit(r => r with { Name = x }), editable),
-            Pair(Field("EffectiveFrom", "適用開始年", rule.FromYear, x => Edit(r => r with { FromYear = x }), editable),
-                 Field("EffectiveTo", "適用終了年（任意）", rule.ToYear, x => Edit(r => r with { ToYear = x }), editable)),
-            Choice("LeapDayPolicy", "平年の2月29日の扱い", Enum.GetValues<LeapDayPolicy>(), rule.Leap, LeapLabel,
-                x => Edit(r => r with { Leap = x }), editable),
-            Label("年忌項目", 16, true),
-            editable ? Btn("StandardRuleItems", "標準年忌項目を一括挿入（一周忌〜五十回忌）",
-                () => Edit(InsertStandardItems), rule.Items.Count == 0) : null,
-            VStack(12, rule.Items.Select((row, index) => RuleRow(row, index, editable, Edit).WithKey(row.Id.ToString())).ToArray()),
-            editable ? Btn("AddRuleItem", "年忌項目を追加", () => Edit(r => r with
+    private Element? RuleChoice() => rules.Count <= 1 ? null :
+        Choice("CandidateRule", "年忌設定", rules.Select(r => r.Id).ToArray(), selectedRuleId,
+            id => rules.First(r => r.Id == id).NameRaw, id =>
             {
-                Items = (RuleItem[])[.. r.Items, new(Guid.NewGuid(), "", "", "", (r.Items.Count + 1).ToString(), true)]
-            })) : null,
-            editable && !rule.Items.Any(x => x.Enabled) ? Label("規則の確定には有効な年忌項目が必要です。", 12) : null);
-    }
-
-    private static RuleDraft InsertStandardItems(RuleDraft rule)
-    {
-        if (rule.Items.Count != 0) return rule;
-        (int Offset, string Label)[] items =
-        [
-            (1, "一周忌"), (2, "三回忌"), (6, "七回忌"), (12, "十三回忌"), (16, "十七回忌"),
-            (22, "二十三回忌"), (26, "二十七回忌"), (32, "三十三回忌"), (36, "三十七回忌"), (49, "五十回忌")
-        ];
-        return rule with
-        {
-            Items = items.Select((item, i) => new RuleItem(Guid.NewGuid(), $"Y{item.Offset}", item.Label,
-                item.Offset.ToString(), (i + 1).ToString(), true)).ToArray()
-        };
-    }
-
-    private static Element RuleRow(RuleItem row, int index, bool editable, Action<Func<RuleDraft, RuleDraft>> edit)
-    {
-        var key = $"RuleItem{row.Id:N}";
-        void Edit(Func<RuleItem, RuleItem> change) =>
-            edit(r => r with { Items = r.Items.Select(item => item.Id == row.Id ? change(item) : item).ToArray() });
-        return VStack(8,
-            Toolbar(Label($"項目 {index + 1}", bold: true),
-                Check(key + "Enabled", "有効", row.Enabled, x => Edit(i => i with { Enabled = x }), editable),
-                editable ? Btn(key + "Remove", "項目を外す", () => edit(r => r with
+                if (id == selectedRuleId) return;
+                Navigate(async ct =>
                 {
-                    Items = r.Items.Where(i => i.Id != row.Id).ToArray()
-                })) : null),
-            Pair(Field(key + "Code", "項目コード", row.Code, x => Edit(i => i with { Code = x }), editable),
-                 Field(key + "Name", "年忌名", row.Label, x => Edit(i => i with { Label = x }), editable)),
-            Pair(Field(key + "Offset", "没年への加算年", row.Offset, x => Edit(i => i with { Offset = x }), editable),
-                 Field(key + "Order", "表示順", row.Order, x => Edit(i => i with { Order = x }), editable)));
+                    await ReadRulesAsync(ct);
+                    if (!rules.Any(r => r.Id == id)) return;
+                    if (section == Section.Rules) await ReadDayRuleAsync(ct);
+                    selectedRuleId = id;
+                    if (!Runtime.Preferences.RememberRule(id)) Error = "選んだ年忌設定を記憶できませんでした。";
+                    if (section == Section.Rules) SetDraft(SelectedRule());
+                });
+            }).Width(232);
+
+    private Element Rules()
+    {
+        if (current is not RuleDraft rule) return Empty("年忌・忌日設定を読み込めません。台帳を開き直してください。");
+        var editable = Allowed(Permission.EditLedger);
+        void Edit(Func<RuleDraft, RuleDraft> change)
+        {
+            if (editable && !Busy && current is RuleDraft active && active.Id == rule.Id) Update(change(active));
+        }
+        Element Option(int number) => Check($"Anniversary{number}", DefaultLabel(number), rule.Numbers.Contains(number),
+            include => Edit(r => r with
+            {
+                Numbers = include ? r.Numbers.Append(number).Distinct().Order().ToArray() :
+                    r.Numbers.Where(value => value != number).ToArray()
+            }), editable);
+        var canAdd = NumericInput.TryParse(rule.OtherNumber, out var number) && number is >= 1 and <= 999 && !rule.Numbers.Contains(number);
+        var yearNow = DateTime.Today.Year;
+        var sample = rule.Numbers.LastOrDefault(100);
+        var deathYear = TargetDeathYear(yearNow, OffsetFromAnniversaryNumber(sample));
+        var body = VStack(16,
+            Toolbar(Label("年忌", 20, true), RuleChoice()),
+            editable ? Toolbar(
+                Btn("StandardRuleItems", "標準", () => Edit(r => r with { Numbers = Standard, OtherNumber = "" })),
+                Btn("JodoRuleItems", "浄土真宗（二十五回忌含む）", () => Edit(r => r with { Numbers = JodoPreset, OtherNumber = "" }))) : null,
+            Toolbar(JodoPreset.Union(rule.Numbers).Order().Select(Option).ToArray()),
+            editable ? Toolbar(
+                Field("OtherAnniversary", "回忌数（1～999）", rule.OtherNumber, text => Edit(r => r with { OtherNumber = text })).Width(172),
+                Btn("AddRuleItem", "＋ その他の年忌を追加", () => Edit(r => r with
+                {
+                    Numbers = r.Numbers.Append(number).Order().ToArray(), OtherNumber = ""
+                }), canAdd)) : null,
+            rule.Numbers.Count == 0 ? Badge("年忌を一つ以上選んでください。", true) :
+                Label($"例　{JapaneseDateFormatter.FormatEraYear(yearNow)}の{DefaultLabel(sample)}は{JapaneseDateFormatter.FormatEraYear(deathYear)}没の方です。"),
+            Expander("くわしい設定（2月29日命日の扱い）", Toolbar(
+                OptionRadio("LeapDay0", "LeapDay", "平年は要確認の印を付ける", rule.Leap == LeapDayPolicy.NeedsReview,
+                    () => Edit(r => r with { Leap = LeapDayPolicy.NeedsReview }), editable),
+                OptionRadio("LeapDay1", "LeapDay", "2月28日にする", rule.Leap == LeapDayPolicy.February28,
+                    () => Edit(r => r with { Leap = LeapDayPolicy.February28 }), editable),
+                OptionRadio("LeapDay2", "LeapDay", "3月1日にする", rule.Leap == LeapDayPolicy.March01,
+                    () => Edit(r => r with { Leap = LeapDayPolicy.March01 }), editable))).AutomationId("LeapDaySettings"),
+            DayRuleEditor(rule, Edit, editable));
+        return Grid([GridSize.Star()], [GridSize.Star(), GridSize.Auto],
+            FormScroll(body).Padding(8, 8),
+            (AutoSaveActive ? AutoSaveBar() : Toolbar(
+                Btn("Save", "保存", Save, CanSave, true),
+                Btn("CancelEdit", "元に戻す", () => { Discard(); Changed(); }, Dirty)).IsVisible(editable)).Grid(row: 1).Margin(8, 8));
     }
 
-    private async Task SaveRuleAsync(RuleDraft rule, Pending action, string why, Guid operation, CancellationToken ct)
-    {
-        if (action is Pending.Confirm or Pending.Retire)
-        {
-            var status = action == Pending.Confirm ? RuleSetStatus.Confirmed : RuleSetStatus.Retired;
-            var request = new SetMemorialRuleStatus(operation, rule.Id, rule.Revision, status, why);
-            await Send(Permission.ConfirmMemorialRules, (bus, token) => bus.SendAsync(request, token), ct);
-            return;
-        }
+    private static Element OptionRadio(string id, string group, string label, bool selected, Action choose, bool editable) =>
+        RadioButton(label, selected, value => { if (value && !selected) choose(); }, group)
+            .AutomationId(id).AutomationName(label).IsEnabled(editable).WithKey(id);
 
-        var items = rule.Items.Select(row => new MemorialRuleItemSnapshot(row.Id, row.Code, row.Label,
-            Integer(row.Offset, "加算年"), Integer(row.Order, "表示順"), row.Enabled)).ToArray();
-        var save = new SaveMemorialRule(operation, rule.Id, rule.Revision, rule.Code, Integer(rule.Version, "版"),
-            rule.Name, Integer(rule.FromYear, "適用開始年"), rule.ToYear.Length == 0 ? null : Integer(rule.ToYear, "適用終了年"),
-            rule.Leap, items, OptionalText(why));
-        await Send(Permission.ConfirmMemorialRules, (bus, token) => bus.SendAsync(save, token), ct);
+    private Func<Guid, CancellationToken, Task<Action>> CaptureRuleSave(RuleDraft snapshot)
+    {
+        var changedDays = snapshot.Policy != ((RuleDraft)original!).Policy;
+        var request = new SaveMemorialRule(Guid.Empty, snapshot.Id, snapshot.Revision, snapshot.Leap,
+            snapshot.Numbers, changedDays ? snapshot.Policy : null, snapshot.DayVersion);
+        MemorialService.ValidateSave(request);
+        return async (id, ct) =>
+        {
+            var result = await Send(Permission.EditLedger, (bus, token) => bus.SendAsync(request with { OperationId = id }, token), ct);
+            return () =>
+            {
+                if (current is not RuleDraft live || live.Id != snapshot.Id || live.Revision != snapshot.Revision) return;
+                var dayVersion = changedDays ? snapshot.DayVersion + 1 : snapshot.DayVersion;
+                original = snapshot with { Revision = result.Revision, DayVersion = dayVersion };
+                current = snapshot.Matches(live) ? original : live with { Revision = result.Revision, DayVersion = dayVersion };
+            };
+        };
     }
 
     private static int Integer(string input, string field) => NumericInput.TryParse(input, out var value) ? value :

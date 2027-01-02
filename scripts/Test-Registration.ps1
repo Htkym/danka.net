@@ -12,16 +12,11 @@ function Test-Registration {
         throw 'Use the isolated Test-Ui.ps1 demo.'
     }
     Invoke-Control NavMemorial
-    Invoke-Control MemorialSections2
-    Invoke-Control EditDayRule
-    Wait-Enabled ObonMonth
-    Set-Field ObonMonth '８'
-    Set-Field ObonDay '１３'
-    Set-Field DayRuleConfirmation '試用寺院の予定表で確認'
-    Test-UiPage 'day-rule' @('DayCountStart','ObonThreshold','ObonMonth','ObonDay','Save')
-    Invoke-Control Save
-    Invoke-Control PrimaryButton
-    Wait-Closed DayRuleConfirmation
+    Invoke-Control MemorialSections3
+    Invoke-DankaUI wait-for Anniversary25 --value On -t 12000 | Out-Null
+    Invoke-Control ObonDate1
+    Wait-AutoSave
+    Test-UiPage 'day-rule' @('DayCountStart0','ObonThreshold0','ObonDate0','ObonDate1') @('Save')
 
     Invoke-Control NavRoster
     Invoke-Control RosterView0
@@ -29,7 +24,6 @@ function Test-Registration {
     Wait-Enabled HouseholdName
     Set-Field HouseholdName '架空髙橋家'
     Set-Field HouseholdCode 'Ｔ－０１'
-    Set-Field HouseholdReading 'かくうたかはしけ'
     Set-Field InitialMember0Name '架空髙橋一郎'
     Set-Field InitialMember0Reading 'かくうたかはしいちろう'
     Set-Field InitialMember0Relation '本人'
@@ -37,7 +31,7 @@ function Test-Registration {
     Wait-Enabled InitialMember1Name
     Set-Field InitialMember1Name '架空髙橋次郎'
     Set-Field InitialMember1Relation '子'
-    Test-UiPage 'bundle' @('InitialMember0Name','InitialMember1Name','HouseholdCode','Save') @('ChangeReason')
+    Test-UiPage 'bundle' @('InitialMember0Name','InitialMember1Name','HouseholdCode','Save')
     Set-Field HouseholdPhone '０３－００００－１１１１'
     Set-Field HouseholdPostal '１００－０００１'
     Invoke-DankaUI wait-for HouseholdAddress -p Value --value '東京都千代田区千代田' -t 12000 | Out-Null
@@ -61,10 +55,7 @@ function Test-Registration {
     if ((Get-Field PersonName) -cne '架空髙橋一郎') { throw 'Variant search selected a different person.' }
     Invoke-Control (Find-Control '^Membership.*CopyContact$')
     Invoke-DankaUI wait-for PersonAddress -p Value --value '東京都千代田区千代田　架空の町１' -t 12000 | Out-Null
-    Wait-Enabled ChangeReason
-    Set-Field ChangeReason '世帯と同じ連絡先を確認'
-    Invoke-Control Save
-    Wait-Closed Save
+    Wait-AutoSave
     Invoke-Control RegisterDeath
     Wait-Enabled DeathDate
     $successor = Find-Control '^DeathSuccessor[0-9a-f]{32}$'
@@ -109,6 +100,18 @@ function Test-Registration {
     Close-OutputDialog 'mail' -Document
     $csv = Get-Content -LiteralPath $mail -Raw
     if ($csv -cnotmatch '架空髙橋次郎' -or $csv -match '架空山田太郎') { throw 'Mailing CSV did not honor the confirmed recipient.' }
+
+    Invoke-Control MemorialSections2
+    Wait-Enabled TableYear
+    Set-Field TableYear '2026'
+    Invoke-Control TableApplyYear
+    Wait-Enabled TablePreview
+    Test-UiPage 'table-export' @('TablePreview','TableSavePdf','TablePrint','TableFont','TableNew','TableDuplicate-nenkaibyou')
+    Invoke-Control TablePreview
+    Wait-Control TablePreviewImage
+    Wait-Enabled SecondaryButton
+    Test-UiPage 'table-preview' @('SecondaryButton','CloseButton')
+    Test-Report SecondaryButton 'nenkaibyou'
 }
 
 function Test-OwnPassword([string]$Login, [string]$RoleControl) {
@@ -147,27 +150,26 @@ function Test-RecoveryAndLock {
     Wait-Control '回復コードがこの台帳の鍵と一致しました。'
     Invoke-Control InspectIntegrity
     Wait-Control '台帳と地図素材、現在の保存先の自動バックアップ 0 件を点検しました。異常はありません。'
-    $originalMinutes = $null
-    foreach ($round in 'warning','restore') {
-        Invoke-Control AutomaticBackupSettings
-        Wait-Enabled AutoLockMinutes
-        if ($round -eq 'warning') {
-            $originalMinutes = Get-Field AutoLockMinutes
-            Test-UiPage 'automatic' @('ChooseAutomaticBackupDirectory','AutomaticBackupIntervalMinutes','AutomaticBackupRetainedCount','AutoLockMinutes')
-            Set-Field AutoLockMinutes '１'
-        } else {
-            Set-Field AutoLockMinutes $originalMinutes
-        }
-        Wait-Enabled ChangeReason
-        Set-Field ChangeReason '試用台帳のロック予告を確認'
-        Invoke-Control Save
-        Wait-Closed AutoLockMinutes
-        if ($round -eq 'warning') {
-            Wait-Enabled LockWarning
-            $warning = (Get-UiControls | Where-Object automationId -eq 'LockWarning').name
-            if ($warning -notmatch '^あと (\d+) 秒' -or [int]$Matches[1] -notin 1..60) { throw 'Missing lock countdown.' }
-            Invoke-Control LockWarning
-        }
-    }
+    Invoke-Control AutomaticBackupSettings
+    Wait-Control AutomaticBackupIntervalPreset
+    Test-UiPage 'automatic' @('ChooseAutomaticBackupDirectory','AutomaticBackupIntervalPreset','AutomaticBackupRetainedPreset') @('AutoLockMinutes','Save')
+    Invoke-Control ClosePane
+    Invoke-Control NavAdmin
+    Wait-Enabled AutoLockPreset
+    Test-UiPage 'settings' @('DirectoryTempleName','AutoSaveEnabled','SkipSignIn','AutoLockPreset') @('Save','AuditActor')
+    Invoke-DankaUI wait-for AutoSaveEnabled --value On -t 3000 | Out-Null
+    Select-Option AutoLockPreset 5
+    Wait-Enabled AutoLockMinutes
+    $originalMinutes = Get-Field AutoLockMinutes
+    Set-Field AutoLockMinutes '１'
+    Wait-AutoSave
+    Wait-Enabled LockWarning
+    $warning = (Get-UiControls | Where-Object automationId -eq 'LockWarning').name
+    if ($warning -notmatch '^あと (\d+) 秒' -or [int]$Matches[1] -notin 1..60) { throw 'Missing lock countdown.' }
+    Invoke-Control LockWarning
+    Set-Field AutoLockMinutes $originalMinutes
+    Wait-AutoSave
     Wait-Closed LockWarning
+    Invoke-Control NavProtection
+    Wait-Enabled CreateBackup
 }

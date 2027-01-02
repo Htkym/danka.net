@@ -10,7 +10,7 @@ $validCsv = Join-Path $importDirectory 'shift-jis.csv'
 $errorsCsv = Join-Path $importDirectory 'issues.csv'
 $templateCsv = Join-Path $importDirectory 'template.csv'
 [IO.File]::WriteAllText($invalidCsv, "世帯番号,世帯名`nＡ01,架空取込甲`nA01,架空取込乙", [Text.Encoding]::UTF8)
-[IO.File]::WriteAllText($validCsv, "世帯番号,世帯名`nＡ01,架空取込甲`nA02,架空取込乙",
+[IO.File]::WriteAllText($validCsv, "世帯番号,世帯名,読み,維持費,墓の有無,仏数`nＡ01,架空取込甲,かくう,12000,あり,3`nA02,架空取込乙,,0,なし,",
     [Text.CodePagesEncodingProvider]::Instance.GetEncoding(932))
 
 Invoke-Control OpenCsvImport
@@ -20,7 +20,11 @@ Invoke-Control CsvTemplate
 Save-OutputFile $templateCsv
 Close-OutputDialog 'import-template' -Document
 Wait-Enabled CsvPick
-if ((Get-Content -LiteralPath $templateCsv -Raw) -notmatch '世帯番号') { throw 'Missing template header.' }
+$columns = (Get-Content -LiteralPath $templateCsv -TotalCount 1) -replace '"' -split ','
+foreach ($column in '世帯番号','維持費','墓の有無','仏数') {
+    if ($column -notin $columns) { throw "Missing template column $column" }
+}
+if ('読み' -in $columns) { throw 'Obsolete household reading in CSV template.' }
 Invoke-Control CsvPick
 Save-OutputFile $invalidCsv -Existing
 Wait-Enabled CsvErrors
@@ -49,15 +53,14 @@ Wait-Closed CsvApprove
 Wait-Control 'CsvBatches-Sort-取込日時'
 $batchRow = Find-Control '^CsvBatches-[0-9a-f]{32}$'
 Invoke-Control $batchRow
-Wait-Enabled CsvUndoReason
-Set-Field CsvUndoReason '架空の取込を取消'
-Test-UiPage 'import-undo' @('CsvUndoReason','Save','CancelEdit')
-Invoke-Control Save
+Wait-Enabled CsvUndoNote
+Test-UiPage 'import-undo' @('CsvUndoNote','CsvUndo')
+Invoke-Control CsvUndo
 Invoke-Control PrimaryButton
-Wait-Closed CsvUndoReason
+Wait-Closed CsvUndoNote
 Invoke-Control $batchRow
 Wait-Enabled ClosePane
-Test-UiPage 'import-cancelled' @('CsvBack','ClosePane') @('CsvUndoReason','Save')
+Test-UiPage 'import-cancelled' @('CsvBack','ClosePane') @('CsvUndoNote','Save')
 Invoke-Control CsvBack
 Wait-Enabled RosterSearch
 if ((Get-UiControls).automationId -match '^HouseholdsGrid-[0-9a-f]{32}$') { throw 'The cancelled import still lists households.' }

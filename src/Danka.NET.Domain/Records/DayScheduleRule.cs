@@ -9,5 +9,5 @@ public sealed class DayScheduleRule : Entity
     public bool ObonAfterFortyNine { get; set; }
     public Guid ConfirmedByUserId { get; set; }
     public DateTimeOffset ConfirmedAtUtc { get; set; }
-    public string ConfirmationNoteRaw { get; set; } = "";
+    public string? ConfirmationNoteRaw { get; set; }
 }

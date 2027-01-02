@@ -1,5 +1,6 @@
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Storage;
+using Microsoft.UI.Xaml;
 
 namespace Danka.NET.UI.WinUI;
 
@@ -9,7 +10,7 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
     private ProtectionEdit? baseline;
     private ProtectionEdit? draft;
     private SaveProtectionConfiguration? pending;
-    private string reason = "";
+    private bool customInterval, customRetained;
     private bool exporting, checkingCode;
     private string recoveryCode = "";
     private MaintenanceRunDetails? selected;
@@ -18,7 +19,32 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
     private bool stale;
 
     protected override bool Dirty => pending is not null || draft != baseline;
-    protected override bool CanSave => Dirty && Allowed(Permission.ManageSettings) && !string.IsNullOrWhiteSpace(reason);
+    protected override bool CanSave => Dirty && Allowed(Permission.ManageSettings);
+    protected override object? AutoSaveTarget => draft is null ? null : overview?.Configuration.Id;
+
+    protected override Func<Guid, CancellationToken, Task<Action>>? CaptureAutoSave()
+    {
+        if (draft is not { } input) return null;
+        var request = input.Request(Guid.Empty);
+        return async (operation, ct) =>
+        {
+            var saved = await Send(Permission.ManageSettings, (bus, token) =>
+                bus.SendAsync(request with { OperationId = operation }, token), ct);
+            return () =>
+            {
+                baseline = input with { Revision = saved.Revision };
+                draft = draft! with { Revision = saved.Revision };
+                ApplySettings(saved);
+            };
+        };
+    }
+
+    private void ApplySettings(ProtectionConfiguration saved)
+    {
+        historyGeneration++;
+        overview = overview! with { Configuration = saved };
+        Runtime.RefreshBackup();
+    }
 
     protected override async Task LoadAsync(CancellationToken ct)
     {
@@ -39,7 +65,7 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
         try
         {
             var recent = await OverviewAsync(ct);
-            if (generation != historyGeneration) return;
+            if (generation != historyGeneration || overview is null) return;
             overview = recent;
             if (selected is { } current) selected = recent.Runs.FirstOrDefault(run => run.Id == current.Id);
             stale = false;
@@ -54,36 +80,39 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
 
     protected override Element View()
     {
-        if (!Allowed(Permission.ManageSettings)) return Empty("バックアップ・持出し・履歴の確認は管理者が行います。");
-        if (overview is null) return string.IsNullOrEmpty(Error) ? Label("読み込み中") : Empty("保全の状態を読み込めませんでした。", Btn("RetryProtection", "再試行", () => Run(LoadAsync)));
+        if (!Allowed(Permission.ManageSettings)) return Empty("バックアップの作成と履歴の確認は管理者が行います。");
+        if (overview is null) return string.IsNullOrEmpty(Error) ? Label("読み込み中") : Empty("バックアップの状態を読み込めませんでした。", Btn("RetryProtection", "再試行", () => Run(LoadAsync)));
         var config = overview.Configuration;
-        var main = Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()],
+        var main = Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star(), GridSize.Auto],
             VStack(12,
-                Toolbar(
-                    Btn("CreateBackup", "今すぐ暗号化バックアップ", () => Navigate(BackupAsync), Allowed(Permission.BackupOrRestore), true),
-                    Btn("AutomaticBackupSettings", "自動バックアップ設定", OpenSettings),
-                    Badge(config.BackupDirectory is null ? "未設定" : $"{config.BackupIntervalMinutes:N0}分ごと ・ {config.RetainedBackupCount:N0}件保持",
-                        config.BackupDirectory is null),
-                    Btn("OpenPortableExport", "可搬形式の持出し", OpenExport, Allowed(Permission.PortableExportOrImport))),
+                Pair(Btn("CreateBackup", "今すぐ控え（バックアップ）を作る", () => Navigate(BackupAsync),
+                        Allowed(Permission.BackupOrRestore), true).HAlign(HorizontalAlignment.Stretch).Padding(16, 20),
+                    Btn("OpenPortableExport", "別のパソコンへ移すファイルを作る", OpenExport,
+                        Allowed(Permission.PortableExportOrImport)).HAlign(HorizontalAlignment.Stretch).Padding(16, 20)),
+                Toolbar(Btn("AutomaticBackupSettings", "自動バックアップ設定", OpenSettings),
+                    Badge(config.BackupDirectory is null ? "自動バックアップはオフ" :
+                        $"{config.BackupIntervalMinutes:N0}分ごと ・ 直近 {config.RetainedBackupCount:N0} 回", config.BackupDirectory is null)),
                 Runtime.Backup.ErrorCode == AutomaticBackupResult.DestinationUnavailable
                     ? Label("自動バックアップ先に接続できません。ドライブの接続と保存先のフォルダーを確認してください。", 14)
                         .TextWrapping().AutomationId("BackupDestinationWarning")
                     : null,
                 Toolbar(
                     Label("実行履歴", 16, true),
-                    Btn("InspectIntegrity", "整合性を点検", () => Run(InspectAsync)),
-                    Btn("CheckRecovery", "回復コードを照合", () => Close(() => { Discard(); checkingCode = true; })),
                     Switcher("MaintenanceFilter", ["すべて", "自動", "手動", "要確認"], filter, value =>
                     {
                         filter = value;
                         if (selected is not null && !Matches(selected)) selected = null;
                         Changed();
                     }),
-                    Label($"最新50件まで ・ 現在の連番 {overview.CurrentContentSequence:N0}", 12)),
+                    Label("最新50件まで", 12)),
                 stale ? Toolbar(Badge("履歴を更新できませんでした。", true),
                     Btn("RetryMaintenanceHistory", "再試行", () => Run(UpdateHistoryAsync))) : null)
                 .Margin(bottom: 12),
-            History(overview.Runs).Grid(row: 1));
+            History(overview.Runs).Grid(row: 1),
+            Expander("くわしい管理・点検", Toolbar(
+                Btn("CheckRecovery", "回復コードを確認する", () => Close(() => { Discard(); checkingCode = true; })),
+                Btn("InspectIntegrity", "台帳データを点検する", () => Navigate(InspectAsync))))
+                .AutomationId("MoreMaintenance").Grid(row: 2).Margin(top: 12));
 
         return Split(main, draft is not null || checkingCode || exporting || selected is not null ? Editor : null);
     }
@@ -91,17 +120,16 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
     private Element Editor()
     {
         if (draft is { } edit)
-            return Detail("自動バックアップと自動ロック", Settings(edit), Escape, "設定を保存",
-                Dirty ? reason : null, Dirty ? text => { if (!Busy && Dirty) { reason = text; DetailChanged(); } } : null);
+            return Detail("自動バックアップ設定", Settings(edit), Escape, "設定を保存");
         if (checkingCode)
-            return Detail("回復コードの照合", VStack(12,
+            return Detail("回復コードの確認", VStack(12,
                 Secret("CheckRecoveryCode", "控えた回復コード", recoveryCode, value => { if (!Busy && checkingCode) recoveryCode = value; }),
                 Btn("ConfirmRecoveryCode", "照合する", () => Run(VerifyCodeAsync))), Escape);
         if (exporting)
-            return Detail("可搬形式の持出し", VStack(12,
-                Badge("可搬形式には全個人情報が含まれます。", true),
+            return Detail("別のパソコンへ移すファイルを作る", VStack(12,
+                Badge("移行用ファイルには全員の個人情報が含まれます。", true),
                 Secret("PortableRecoveryCode", "回復コード", recoveryCode, value => { if (!Busy && exporting) { recoveryCode = value; DetailChanged(); } }),
-                Btn("ExportPortable", "可搬形式を保存", () => Run(ExportAsync),
+                Btn("ExportPortable", "移行用ファイルを保存", () => Run(ExportAsync),
                     Allowed(Permission.PortableExportOrImport) && !string.IsNullOrWhiteSpace(recoveryCode), true)), Escape);
         return Detail(DisplayText.Of(selected!.Kind), RunDetails(selected), Escape);
     }
@@ -116,14 +144,10 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
                 Discard();
                 selected = overview?.Runs.FirstOrDefault(item => item.Id == run.Id);
             }),
-            ("状態", 124, run => RunStatus(run)),
-            ("種類", 152, run => DisplayText.Of(run.Kind)),
-            ("契機", 104, run => DisplayText.Of(run.Trigger)),
-            ("開始日時", 172, run => LocalTime(run.StartedAtUtc)),
-            ("所要時間", 120, Duration),
-            ("連番", 92, run => run.SnapshotSequence),
-            ("エラー", 224, run => run.ErrorCode),
-            ("出力先", 280, Output));
+            ("日時", 172, run => LocalTime(run.StartedAtUtc)),
+            ("内容", 200, run => DisplayText.Of(run.Kind)),
+            ("結果", 124, run => RunStatus(run)),
+            ("メッセージ", 420, run => FriendlyMaintenanceError(run.ErrorCode)));
     }
 
     private bool Matches(MaintenanceRunDetails run) => filter switch
@@ -139,16 +163,9 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
         Label($"開始　{LocalTime(run.StartedAtUtc)}"),
         Label($"終了　{(run.FinishedAtUtc is { } end ? LocalTime(end) : "—")}"),
         Label($"所要時間　{Duration(run)}"),
-        Label($"連番　{run.SnapshotSequence:N0}"),
         Label("出力先", 16, true),
         TextBlock(Output(run)).TextWrapping().IsTextSelectionEnabled().AutomationId("MaintenanceOutput").AutomationName("出力先"),
-        run.ErrorCode is { } code
-            ? VStack(8, Label("エラー詳細", 16, true), Label(code), Label(code switch
-            {
-                "BACKUP_RETENTION_FAILED" or "BACKUP_RETENTION_CANCELLED" => "バックアップは完了しました。保存先の保持件数と空き容量を確認してください。",
-                "MAINTENANCE_INTERRUPTED" or "MAINTENANCE_CANCELLED" => "処理が中断されました。保存先を確認して再実行してください。",
-                _ => "保存先の接続、空き容量、アクセス権を確認してください。"
-            })) : null);
+        run.ErrorCode is { } code ? Label(FriendlyMaintenanceError(code)) : null);
 
     private static string LocalTime(DateTimeOffset instant) => instant.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss");
 
@@ -157,7 +174,7 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
 
     private static string Output(MaintenanceRunDetails run) => run.OutputReference ??
         (run.Kind == MaintenanceKind.Backup && run.Trigger != MaintenanceTrigger.Manual &&
-            run.Status == MaintenanceStatus.Succeeded ? "保持件数を超えたため整理済み" : "—");
+            run.Status == MaintenanceStatus.Succeeded ? "残す回数を超えたため整理済み" : "—");
 
     private static StatusCell RunStatus(MaintenanceRunDetails run) => run.Status switch
     {
@@ -179,15 +196,23 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
     }
 
     private Element Settings(ProtectionEdit input) => VStack(12,
-        Label("自動バックアップ先", 16, true),
+        SettingToggle("AutomaticBackupEnabled", "自動バックアップ", input.Directory.Length != 0, enabled =>
+        {
+            if (enabled) Run(ChooseDirectoryAsync);
+            else Change(current => current with { Directory = "" });
+        }),
+        Label("保存先フォルダー", 16, true),
         TextBlock(input.Directory.Length == 0 ? "未設定" : input.Directory).TextWrapping().IsTextSelectionEnabled()
             .AutomationId("AutomaticBackupDirectory").AutomationName("自動バックアップ先"),
-        Toolbar(Btn("ChooseAutomaticBackupDirectory", "保存先を選択", () => Run(ChooseDirectoryAsync)),
-            Btn("ClearAutomaticBackupDirectory", "未設定にする", () => Change(current => current with { Directory = "" }), input.Directory.Length != 0)),
-        Field("AutomaticBackupIntervalMinutes", "実行間隔（1～1,440分）", input.Interval, value => Change(current => current with { Interval = value })),
-        Field("AutomaticBackupRetainedCount", "保持件数（1～1,000件）", input.Retained, value => Change(current => current with { Retained = value })),
-        Label("保持件数を超えた自動バックアップは古い順に整理します。", 12),
-        Field("AutoLockMinutes", "無操作時の自動ロック（1～1,440分）", input.Idle, value => Change(current => current with { Idle = value })));
+        Btn("ChooseAutomaticBackupDirectory", input.Directory.Length == 0 ? "保存先を選んでオンにする" : "保存先を変更する",
+            () => Run(ChooseDirectoryAsync)),
+        PresetField("AutomaticBackupIntervalPreset", "実行する間隔", "AutomaticBackupIntervalMinutes", "間隔（1〜1,440分）",
+            SettingPreset.Intervals, input.Interval, customInterval, flag => customInterval = flag,
+            text => Change(current => current with { Interval = text })),
+        PresetField("AutomaticBackupRetainedPreset", "残しておく回数", "AutomaticBackupRetainedCount", "回数（1〜1,000回）",
+            SettingPreset.Retentions, input.Retained, customRetained, flag => customRetained = flag,
+            text => Change(current => current with { Retained = text })),
+        Label("指定した回数を超えた自動バックアップは古い順に整理します。", 12));
 
     private void Change(Func<ProtectionEdit, ProtectionEdit> update)
     {
@@ -197,7 +222,7 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
     private void Edit(ProtectionEdit value)
     {
         draft = value;
-        if (!Dirty) reason = "";
+        NotifyDraftChanged();
         DetailChanged();
     }
 
@@ -206,15 +231,15 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
         var target = draft;
         var path = await Runtime.Interaction.ChooseDirectoryAsync(ct);
         EnsureActive(ct);
-        if (target is not null && draft == target && !string.IsNullOrWhiteSpace(path))
-            Edit(target with { Directory = path });
+        if (target is not null && draft is { } current && current.Directory == target.Directory && !string.IsNullOrWhiteSpace(path))
+            Edit(current with { Directory = path });
     }
 
     protected override async Task SaveAsync(CancellationToken ct)
     {
         if (draft is not { } input || !CanSave)
-            throw new UseCaseException("VALIDATION_FAILED", "設定の変更理由を入力してください。");
-        var request = input.Request(pending?.OperationId ?? Operation((input, reason)), reason);
+            throw new UseCaseException("VALIDATION_FAILED", "設定の内容を確認してください。");
+        var request = input.Request(pending?.OperationId ?? Operation(input));
         if (pending is not null && pending != request)
             throw new UseCaseException("SAVE_CONFIRMATION_REQUIRED", "前回と同じ入力で保存を再試行するか、入力を破棄してください。");
         var retry = pending is not null;
@@ -226,10 +251,9 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
             pending = null;
             throw;
         }
-        overview = overview! with { Configuration = saved };
+        ApplySettings(saved);
         Discard();
-        Status = "自動バックアップと自動ロックの設定を保存しました。";
-        Runtime.RefreshBackup();
+        Status = "自動バックアップの設定を保存しました。";
         await UpdateHistoryAsync(ct);
     }
 
@@ -281,7 +305,7 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
             EnsureActive(ct);
             if (string.IsNullOrWhiteSpace(destination)) return;
             var confirmed = await Runtime.Interaction.ConfirmAsync("全個人情報を持ち出しますか。",
-                $"可搬形式には全個人情報が含まれます。保存先と受け渡し先を確認してください。\n{destination}", ct);
+                $"移行用ファイルには全員の個人情報が含まれます。保存先と受け渡し先を確認してください。\n{destination}", ct);
             EnsureActive(ct);
             if (!confirmed || !exporting || code != recoveryCode) return;
             var request = new ExportPortable(destination, code, PersonalDataExportConfirmed: true);
@@ -290,7 +314,7 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
                 var result = await Send(Permission.PortableExportOrImport, (bus, token) => bus.SendAsync(request, token), ct);
                 exporting = false;
                 recoveryCode = "";
-                ShowArchive("可搬形式のファイル", result);
+                ShowArchive("移行用ファイル", result);
                 await Runtime.Files.OfferOutputActionsAsync(destination, ct);
             }
             finally { await UpdateHistoryAsync(ct); }
@@ -301,7 +325,7 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
     private void ShowArchive(string name, WorkspaceArchiveResult result)
     {
         filter = 0;
-        Status = $"{name}を保存しました。連番 {result.SnapshotContentSequence:N0} ・ {result.BytesWritten:N0} バイト";
+        Status = $"{name}を保存しました。{result.BytesWritten:N0} バイト";
     }
 
     protected override void Escape()
@@ -313,7 +337,8 @@ internal sealed class ProtectionWorkspace : WorkspaceComponent
     {
         draft = baseline = null;
         pending = null;
-        reason = recoveryCode = "";
+        recoveryCode = "";
+        customInterval = customRetained = false;
         selected = null;
         exporting = checkingCode = false;
     }

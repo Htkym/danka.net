@@ -19,8 +19,8 @@ public sealed class InputValidationTests
         Assert.Equal("氏名に保存できない文字が含まれています。", malformed.Message);
         var longCode = Assert.Throws<UseCaseException>(() => HouseholdService.ValidateInput(new("架空家", HouseholdCode: new string('あ', 129))));
         Assert.Equal("世帯番号の入力と文字数を確認してください。", longCode.Message);
-        var reason = Assert.Throws<UseCaseException>(() => InputValidation.Text("　", "訂正理由", 2048, true));
-        Assert.Equal("訂正理由の入力と文字数を確認してください。", reason.Message);
+        var required = Assert.Throws<UseCaseException>(() => InputValidation.Text("　", "寺院名", 2048, true));
+        Assert.Equal("寺院名の入力と文字数を確認してください。", required.Message);
     }
 
     [Fact]
@@ -51,7 +51,7 @@ public sealed class InputValidationTests
         var date = await Assert.ThrowsAsync<UseCaseException>(() => bus.SendAsync(request).AsTask());
         Assert.Equal("DATE_INVALID", date.Code);
         Assert.Equal("開始日は終了日以前の日付を指定してください。", date.Message);
-        var user = new SaveAppUser(Guid.NewGuid(), Guid.NewGuid(), 0, "test", "架空利用者", UserRole.Editor, UserStatus.Active, null, "新規");
+        var user = new SaveAppUser(Guid.NewGuid(), Guid.NewGuid(), 0, "test", "架空利用者", UserRole.Editor, UserStatus.Active, null);
         var password = await Assert.ThrowsAsync<UseCaseException>(() => bus.SendAsync(user).AsTask());
         Assert.Equal("PASSWORD_POLICY", password.Code);
         Assert.Equal("新しい利用者にはパスワードを指定してください。", password.Message);

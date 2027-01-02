@@ -10,23 +10,27 @@ namespace Danka.NET.Tests;
 public sealed class OperationsTests
 {
     [Fact]
-    public void AuditCombinesLocalTimeAndActorWithExactEntityAndAction()
+    public void AuditCombinesCalendarDaysAndActorWithExactEntity()
     {
         var first = new AppUserDetails(Guid.NewGuid(), 1, "first", "同姓同名", UserRole.Editor, UserStatus.Active, 1);
         var second = first with { Id = Guid.NewGuid(), LoginName = "second" };
         var users = new[] { first, second }.ToDictionary(user => user.Id);
         var local = new DateTimeOffset(new DateTime(2025, 1, 12, 16, 42, 0, DateTimeKind.Local));
         var entry = new AuditEventDetails(5, local.ToUniversalTime(), ActorKind.User, first.Id, "Person", Guid.NewGuid(),
-            "Update", "訂正", """{"changes":{"before":"旧名","after":"改名"}}""");
+            "Update", """{"changes":{"before":"旧名","after":"改名"}}""");
         var match = AuditRow.From(entry, users);
-        var filter = new AuditFilter("２０２５-０１-１２ １６", match.Actor, "Person", "Update", "２０２５/１/１２", "2025-01-13");
-        Assert.Equal(new AuditConditions("2025/01/12 16", new(2025, 1, 12), new(2025, 1, 13),
-            ActorKind.User, first.Id, "Person", "Update"), filter.Conditions(users.Values));
-        Assert.Throws<UseCaseException>(() => (filter with { From = "2025/2/31" }).Conditions(users.Values));
+        var filter = new AuditFilter(match.Actor, "Person",
+            new DateTimeOffset(2025, 1, 12, 0, 0, 0, TimeSpan.FromHours(9)), new DateTimeOffset(2025, 1, 13, 0, 0, 0, TimeSpan.FromHours(9)));
+        Assert.Equal(new AuditConditions("", new(2025, 1, 12), new(2025, 1, 13),
+            ActorKind.User, first.Id, "Person", ""), filter.Conditions(users.Values));
         Assert.Equal(new AuditChange("記録", "旧名", "改名"), Assert.Single(match.Differences()));
         var fields = match with { Event = entry with { ChangesJson =
             """{"changes":{"before":{"PhoneRaw":"001","NameRaw":"同じ"},"after":{"PhoneRaw":"002","NameRaw":"同じ","AddressRaw":"架空町"}}}""" } };
         Assert.Equal([new("電話番号", "001", "002"), new("住所", "—", "架空町")], fields.Differences());
+        var household = match with { Event = entry with { EntityType = "Household", ChangesJson =
+            """{"after":{"RepresentativePersonId":"2086bf12-9e45-4978-a728-de2c8b415602","Revision":3,"GraveStatus":1,"MaintenanceFeeYen":5000,"BuddhaCountOverride":0}}""" } };
+        Assert.Equal([new("墓の有無", "—", "あり"), new("維持費", "—", "5000"), new("仏数", "—", "0")], household.Differences());
+        Assert.Contains("RepresentativePersonId", household.FormatChanges());
         var json = match.FormatChanges();
         Assert.Contains("\n", json);
         Assert.Contains("旧名", json);
@@ -37,7 +41,7 @@ public sealed class OperationsTests
     public void AuditUsesTheRecordedEntityToExplainStatusWithoutRewritingFreeText()
     {
         var entry = new AuditEventDetails(7, DateTimeOffset.UtcNow, ActorKind.User, Guid.NewGuid(),
-            "BurialRight", Guid.NewGuid(), "Succession", "承継", """
+            "BurialRight", Guid.NewGuid(), "Succession", """
             {"changes":{"after":{"EntryKind":2,"Status":2,"ContactNoteRaw":"Active",
              "PredecessorId":"original-id","EndedOn":{"RawText":"明治五年","SourceCalendar":2}}}}
             """);
@@ -59,47 +63,61 @@ public sealed class OperationsTests
         Assert.Equal([new("記録の種別", "—", "93"), new("Other", "—", "原文")], unknown.Differences());
         var user = row with { Event = entry with { EntityType = "AppUser", Action = "Update",
             ChangesJson = """{"before":{"Status":0,"Role":"Editor"},"after":{"Status":1,"Role":"Viewer"}}""" } };
-        Assert.Equal([new("状態", "有効", "無効"), new("役割", "入力担当", "閲覧者")], user.Differences());
+        Assert.Equal([new("状態", "有効", "無効"), new("役割", "入力担当", "閲覧のみ")], user.Differences());
         var transfer = row with { Event = entry with { EntityType = "IntermentRecord", Action = "EndInterment",
             ChangesJson = """{"changes":{"before":0,"after":2}}""" } };
         Assert.Equal(new AuditChange("状態", "現在", "過去の記録"), Assert.Single(transfer.Differences()));
     }
 
     [Fact]
-    public void AccountRegistrationHasAnAuditReasonAndEditingWithoutResetSendsNoPassword()
+    public void AccountEditingWithoutResetSendsNoPassword()
     {
         var user = new AppUserDetails(Guid.NewGuid(), 0, "account", "登録者", UserRole.Viewer, UserStatus.Active, 0);
-        var registration = new AdminEdit.Account(user).Request(Guid.NewGuid(), "new-password", "");
-        Assert.False(string.IsNullOrWhiteSpace(registration.Reason));
+        var registration = new AdminEdit.Account(user).Request(Guid.NewGuid(), "new-password");
         Assert.Equal("new-password", registration.Password);
-        var change = new AdminEdit.Account(user with { Revision = 1 }).Request(Guid.NewGuid(), "", "表示名の訂正");
+        var change = new AdminEdit.Account(user with { Revision = 1 }).Request(Guid.NewGuid(), "");
         Assert.Null(change.Password);
-        Assert.Equal("表示名の訂正", change.Reason);
     }
 
     [Fact]
-    public void InvalidSortOrderIsNeverSavedAsZero()
+    public void SettingsRoundTripKnownAndCustomDurationsWithoutChangingUnrelatedFields()
     {
-        var lookup = new LookupOption(Guid.NewGuid(), 0, LookupKind.District, "A", "地区A", 0, true);
-        var input = new AdminEdit.Lookup(lookup, "2.5");
-        Assert.Throws<UseCaseException>(() => input.Request(Guid.NewGuid(), ""));
-        var request = (input with { Order = "3" }).Request(Guid.NewGuid(), "");
-        Assert.Equal(3, request.SortOrder);
-        Assert.False(string.IsNullOrWhiteSpace(request.Reason));
-    }
-
-    [Fact]
-    public void DisablingAutomaticBackupKeepsTheAutoLockAndRetentionSettings()
-    {
-        var settings = new ProtectionConfiguration(Guid.NewGuid(), 7, @"C:\test", 120, 54, 11);
+        var settings = new ProtectionConfiguration(Guid.NewGuid(), 7, @"C:\test", 180, 54, 11);
         var input = ProtectionEdit.From(settings) with { Directory = "" };
-        var request = input.Request(Guid.NewGuid(), "保存先を移行");
+        Assert.Equal("3時間ごと", SettingPreset.For(SettingPreset.Intervals, input.Interval).Label);
+        Assert.Same(SettingPreset.Custom, SettingPreset.For(SettingPreset.Retentions, input.Retained));
+        var request = input.Request(Guid.NewGuid());
         Assert.Null(request.BackupDirectory);
         Assert.Equal(settings.AutoLockMinutes, request.AutoLockMinutes);
         Assert.Equal(settings.RetainedBackupCount, request.RetainedBackupCount);
         Assert.Equal(settings.BackupIntervalMinutes, request.BackupIntervalMinutes);
         Assert.Equal(settings.Revision, request.ExpectedRevision);
-        Assert.Throws<UseCaseException>(() => (input with { Idle = "0" }).Request(Guid.NewGuid(), "自動ロックを無効にする"));
-        Assert.Throws<UseCaseException>(() => (input with { Retained = "3.5" }).Request(Guid.NewGuid(), "件数変更"));
+        var updated = (input with { Interval = "１４４０", Retained = "１００" }).Request(Guid.NewGuid());
+        Assert.Equal(1440, updated.BackupIntervalMinutes);
+        Assert.Equal(100, updated.RetainedBackupCount);
+        Assert.Throws<UseCaseException>(() => (input with { Interval = "1441" }).Request(Guid.NewGuid()));
+        Assert.Throws<UseCaseException>(() => (input with { Retained = "3.5" }).Request(Guid.NewGuid()));
+
+        var original = new AdminEdit.Temple("架空寺", 4, "30");
+        Assert.Equal("30分（おすすめ）", SettingPreset.For(SettingPreset.LockTimes, original.Idle).Label);
+        Assert.Null((original with { Name = "架空寺院" }).Request(Guid.NewGuid(), original).AutoLockMinutes);
+        Assert.Equal(11, (original with { Idle = "１１" }).Request(Guid.NewGuid(), original).AutoLockMinutes);
+        Assert.Throws<UseCaseException>(() => (original with { Idle = "0" }).Request(Guid.NewGuid(), original));
+    }
+
+    [Fact]
+    public void MaintenanceMessagesDistinguishSuccessfulBackupWithRetentionWarningFromFailure()
+    {
+        Assert.Empty(DankaUI.FriendlyMaintenanceError(null));
+        foreach (var code in new[] { "BACKUP_RETENTION_FAILED", "BACKUP_RETENTION_CANCELLED", "BACKUP_RETENTION_INVALID" })
+            Assert.Contains("作成済み", DankaUI.FriendlyMaintenanceError(code));
+        foreach (var code in new[] { "BACKUP_DESTINATION_UNAVAILABLE", "ARCHIVE_WRITE_FAILED", "AUTO_BACKUP_FAILED",
+            "MAINTENANCE_INTERRUPTED", "MAINTENANCE_CANCELLED", "BACKUP_SETTINGS_CHANGED", "UNKNOWN_ERROR" })
+        {
+            var message = DankaUI.FriendlyMaintenanceError(code);
+            Assert.Contains("確認", message);
+            Assert.DoesNotContain(code, message);
+            Assert.DoesNotContain("作成済み", message);
+        }
     }
 }

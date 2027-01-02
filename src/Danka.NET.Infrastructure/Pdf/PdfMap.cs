@@ -73,29 +73,29 @@ internal sealed class PdfMap
     {
         if (markers is not null)
             foreach (var marker in markers)
-                if (marker.Kind != FacilityKind.Entrance || entrance is null) Draw(marker.Kind, marker.Position);
-        if (entrance is { } point) Draw(FacilityKind.Entrance, point);
+                if (marker.Kind != FacilityKind.Entrance || entrance is null) Facility(graphics, font, marker.Kind, marker.Position);
+        if (entrance is { } point) Facility(graphics, font, FacilityKind.Entrance, point);
+    }
 
-        void Draw(FacilityKind kind, MapPoint position)
-        {
-            if (!area.Contains(position)) return;
-            var label = FacilityMarker.Label(kind);
-            var size = graphics.MeasureString(label, font);
-            if (!double.IsFinite(size.Width) || !double.IsFinite(size.Height) || size.Width > Clip.Width || size.Height > Clip.Height)
-                throw new ArgumentException("The facility label cannot fit the map.");
-            var point = Position(position);
-            var box = LabelBox(point, size);
-            var pin = new XRect(point.X - 3, point.Y - 3, 6, 6);
-            var line = new XPen(XColors.DarkBlue, 0.6);
-            if (box.Bottom < point.Y || box.Y > point.Y)
-                graphics.DrawLine(line, point, new XPoint(Math.Clamp(point.X, box.X, box.Right), Math.Clamp(point.Y, box.Y, box.Bottom)));
-            if (Clear(pin)) graphics.DrawEllipse(XBrushes.DarkBlue, pin);
-            else graphics.DrawEllipse(line, pin);
-            graphics.DrawRectangle(XBrushes.White, box);
-            graphics.DrawString(label, font, XBrushes.DarkBlue, box, XStringFormats.TopLeft);
-            Reserve(box);
-            Reserve(pin);
-        }
+    public void Facility(XGraphics graphics, XFont font, FacilityKind kind, MapPoint position, string? customLabel = null)
+    {
+        if (!area.Contains(position)) return;
+        var label = string.IsNullOrWhiteSpace(customLabel) ? FacilityMarker.Label(kind) : customLabel;
+        var size = graphics.MeasureString(label, font);
+        if (!double.IsFinite(size.Width) || !double.IsFinite(size.Height) || size.Width > Clip.Width || size.Height > Clip.Height)
+            throw new ArgumentException("The facility label cannot fit the map.");
+        var point = Position(position);
+        var box = LabelBox(point, size);
+        var pin = new XRect(point.X - 3, point.Y - 3, 6, 6);
+        var line = new XPen(XColors.DarkBlue, 0.6);
+        if (box.Bottom < point.Y || box.Y > point.Y)
+            graphics.DrawLine(line, point, new XPoint(Math.Clamp(point.X, box.X, box.Right), Math.Clamp(point.Y, box.Y, box.Bottom)));
+        if (Clear(pin)) graphics.DrawEllipse(XBrushes.DarkBlue, pin);
+        else graphics.DrawEllipse(line, pin);
+        graphics.DrawRectangle(XBrushes.White, box);
+        graphics.DrawString(label, font, XBrushes.DarkBlue, box, XStringFormats.TopLeft);
+        Reserve(box);
+        Reserve(pin);
     }
 
     public void Background(PdfPage page, XGraphics graphics, byte[] source, double imageScale, MapPoint offset, CancellationToken token)

@@ -39,7 +39,7 @@ public sealed partial class AdminSecurityService(IWorkspaceTransactionFactory tr
         var metadata = JsonSerializer.SerializeToUtf8Bytes(new
         {
             request.Id, request.ExpectedRevision, request.LoginName, request.DisplayName,
-            request.Role, request.Status, request.Reason, hasPassword
+            request.Role, request.Status, hasPassword
         });
         string digest;
         try { digest = Convert.ToHexString(SHA256.HashData(metadata)); }
@@ -108,7 +108,7 @@ public sealed partial class AdminSecurityService(IWorkspaceTransactionFactory tr
         {
             Id = Guid.NewGuid(), ActorKind = ActorKind.User, ActorUserId = lease.User.UserId,
             OperationId = request.OperationId, OccurredAtUtc = now, EntityType = nameof(AppUser), EntityId = user.Id,
-            Action = existing is null ? "Create" : "Update", Reason = request.Reason,
+            Action = existing is null ? "Create" : "Update",
             BeforeAfterJson = JsonSerializer.Serialize(new { formatVersion = 1, before, after = resultDetails, passwordChanged = hasPassword })
         };
         receipt = new OperationReceipt

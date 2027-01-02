@@ -26,7 +26,8 @@ internal static class BurialSchema
         DatasetSchema.Check(spaces, "Code", "length(trim(CodeRaw)) > 0 AND length(trim(CodeKey)) > 0");
         DatasetSchema.Check(spaces, "Confirmed", "CheckStatus <> 'Confirmed' OR (CheckedByUserId IS NOT NULL AND CheckedAtUtc IS NOT NULL)");
         var initial = version < 3 ? "EntryKind = 'Baseline'" : "EntryKind <> 'Correction'";
-        var correction = $"({initial} AND CorrectsRecordId IS NULL AND CorrectionReason IS NULL) OR (EntryKind = 'Correction' AND CorrectsRecordId IS NOT NULL AND CorrectsRecordId <> Id AND CorrectionReason IS NOT NULL AND length(trim(CorrectionReason)) > 0)";
+        var reason = version < 5 ? " AND CorrectionReason IS NOT NULL AND length(trim(CorrectionReason)) > 0" : "";
+        var correction = $"({initial} AND CorrectsRecordId IS NULL AND CorrectionReason IS NULL) OR (EntryKind = 'Correction' AND CorrectsRecordId IS NOT NULL AND CorrectsRecordId <> Id{reason})";
         var rights = DatasetSchema.Row<BurialRight>(model);
         rights.HasOne<BurialSpace>().WithMany().HasForeignKey(value => value.BurialSpaceId);
         rights.HasOne<Household>().WithMany().HasForeignKey(value => value.HouseholdId);
@@ -70,5 +71,15 @@ internal static class BurialSchema
         }
         DatasetSchema.Check(interments, "Correction", correction);
         DatasetSchema.Date(interments, value => value.IntermentDate, "IntermentDate");
+
+        if (version >= 5)
+        {
+            var tablets = DatasetSchema.Row<MemorialTabletRecord>(model);
+            tablets.HasOne<BurialSpace>().WithMany().HasForeignKey(value => value.BurialSpaceId);
+            tablets.HasOne<Household>().WithMany().HasForeignKey(value => value.HouseholdId);
+            tablets.HasOne<DeceasedRecord>().WithMany().HasForeignKey(value => value.DeceasedRecordId);
+            DatasetSchema.Check(tablets, "Subject", "HouseholdId IS NOT NULL OR DeceasedRecordId IS NOT NULL OR (InscriptionRaw IS NOT NULL AND length(trim(InscriptionRaw)) > 0)");
+            DatasetSchema.Check(tablets, "Text", "length(InscriptionRaw) <= 256 AND length(NoteRaw) <= 2048");
+        }
     }
 }

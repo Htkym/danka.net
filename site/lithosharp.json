@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/Htkym/lithosharp/v6.3.0/schemas/lithosharp.schema.json",
   "site": {
     "title": "Danka.NET",
-    "description": "寺院の台帳を初めて扱う方へ。世帯と家族の登録、家系図の作成と印刷、過去帳と年忌、墓所の案内、バックアップと復旧を画面を見ながら練習できます。",
+    "description": "寺院の台帳を初めて扱う方へ。名簿の登録と自動保存、家系図や年回表の印刷、墓所や位牌の配置、台帳の更新と復旧を画面を見ながら練習できます。",
     "baseUrl": "https://htkym.github.io/danka.net/",
     "language": "ja",
     "timeZone": "Asia/Tokyo"

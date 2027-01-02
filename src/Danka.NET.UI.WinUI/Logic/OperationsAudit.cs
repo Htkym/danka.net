@@ -1,11 +1,8 @@
-using System.Globalization;
-using Danka.NET.Application.Common;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Unicode;
 using Danka.NET.Application.Security;
 using Danka.NET.Domain.Records;
-using Danka.NET.Domain.Text;
 
 namespace Danka.NET.UI.WinUI;
 
@@ -27,7 +24,7 @@ internal sealed record AuditRow(AuditEventDetails Event, string Actor)
             ActorKind.Recovery => "復旧",
             _ when entry.ActorUserId is { } id && users.TryGetValue(id, out var user)
                 => AuditFilter.Name(user),
-            _ => entry.ActorUserId?.ToString() ?? "利用者不明"
+            _ => "利用者不明"
         };
         return new(entry, actor);
     }
@@ -57,6 +54,7 @@ internal sealed record AuditRow(AuditEventDetails Event, string Actor)
             {
                 foreach (var name in Keys(left).Union(Keys(right)))
                 {
+                    if (Technical(name, Value(left, name)) || Technical(name, Value(right, name))) continue;
                     var path = field.Length == 0 ? AuditText.Field(name) : field + "・" + AuditText.Field(name);
                     Compare(Value(left, name), Value(right, name), path, name);
                 }
@@ -88,13 +86,20 @@ internal sealed record AuditRow(AuditEventDetails Event, string Actor)
         {
             foreach (var field in data.EnumerateObject())
             {
-                if (field.Name is "formatVersion" or "before" or "after" || field.Value.ValueKind == JsonValueKind.Null) continue;
+                if (field.Name is "formatVersion" or "before" or "after" || field.Value.ValueKind == JsonValueKind.Null ||
+                    Technical(field.Name, field.Value)) continue;
                 var label = parent + AuditText.Field(field.Name);
                 if (field.Value.ValueKind == JsonValueKind.Object) Add(field.Value, label + "・");
                 else result.Add((label, AuditText.Value(Event.EntityType, field.Name, field.Value)));
             }
         }
     }
+
+    private bool Technical(string name, JsonElement value) =>
+        name is "Revision" or "InputContentSequence" or "sequence" or "SnapshotContentSequence" or "SnapshotSequence" or
+            "ContentChangeSequence" or "SecurityVersion" or "DefinitionJson" or "ContentDigest" or "PlacementDigest" ||
+        Event.EntityType == "BasicLookup" && name == "Code" ||
+        name.EndsWith("Id", StringComparison.OrdinalIgnoreCase) && value.ValueKind == JsonValueKind.String && value.TryGetGuid(out _);
 
     public string FormatChanges()
     {
@@ -105,8 +110,7 @@ internal sealed record AuditRow(AuditEventDetails Event, string Actor)
 
 internal sealed record AuditChange(string Field, string Before, string After);
 
-internal sealed record AuditFilter(string Time = "", string Actor = "", string Entity = "", string Action = "",
-    string From = "", string To = "")
+internal sealed record AuditFilter(string Actor = "", string Entity = "", DateTimeOffset? From = null, DateTimeOffset? To = null)
 {
     public static string Name(AppUserDetails user) => $"{user.DisplayName}（{user.LoginName}）";
 
@@ -117,14 +121,7 @@ internal sealed record AuditFilter(string Time = "", string Actor = "", string E
             "" => null, "復旧" => ActorKind.Recovery, "システム" => ActorKind.System, _ => ActorKind.User
         };
         Guid? id = kind == ActorKind.User ? users.Single(user => Name(user) == Actor).Id : null;
-        return new(SearchText.Identity(Time).Replace('-', '/'), Date(From), Date(To), kind, id, Entity, Action);
-    }
-
-    private static DateOnly? Date(string text)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return null;
-        if (DateOnly.TryParseExact(SearchText.Identity(text).Replace('-', '/'), "yyyy/M/d", CultureInfo.InvariantCulture,
-            DateTimeStyles.None, out var date)) return date;
-        throw new UseCaseException("DATE_INVALID", "期間は年/月/日で入力してください。");
+        return new(From: From is { } from ? DateOnly.FromDateTime(from.Date) : null,
+            To: To is { } to ? DateOnly.FromDateTime(to.Date) : null, ActorKind: kind, ActorUserId: id, Entity: Entity);
     }
 }

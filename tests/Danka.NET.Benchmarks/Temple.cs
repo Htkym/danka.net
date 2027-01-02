@@ -100,7 +100,7 @@ internal sealed record Temple(int Households, int Audits, int Backups, Guid Imag
             var home = Home(n);
             var holder = Id(8, n);
             var name = n % 10 == 1 ? $"架空山田{n:D4}" : $"架空佐藤{n:D4}";
-            db.Add(new Person { Id = holder, NameRaw = name + " 太郎", SearchKey = SearchText.Normalize(name + " 太郎") });
+            db.Add(new Person { Id = holder, NameRaw = name + " 太郎", ReadingRaw = "かくう たろう", SearchKey = SearchText.Normalize(name + " 太郎") + "\n" + SearchText.Normalize("かくう たろう") });
             db.Add(new Household
             {
                 Id = home, DisplayNameRaw = name + "家", SearchKey = SearchText.Normalize(name + "家"),

@@ -10,7 +10,7 @@ internal static class LedgerRelations
     internal static async ValueTask ApplyAsync<TInput, TEntity>(WorkspaceOperation operation, IReadOnlyList<TInput> inputs,
         IReadOnlyList<TEntity> existing, Func<TInput, Guid> getId, Func<TInput, CancellationToken, ValueTask> validate,
         Func<TInput, TEntity> create, Action<TEntity, TInput> update, Action<TEntity> add, Action requireRemovalPermission,
-        string? reason, CancellationToken token, Func<TEntity, CancellationToken, ValueTask>? beforeRemove = null)
+        CancellationToken token, Func<TEntity, CancellationToken, ValueTask>? beforeRemove = null)
         where TEntity : SoftDeletableEntity
     {
         var ids = inputs.Select(getId).ToHashSet();
@@ -19,10 +19,11 @@ internal static class LedgerRelations
         foreach (var row in existing.Where(row => !ids.Contains(row.Id)))
         {
             requireRemovalPermission();
+            if (operation.IsAutoSave)
+                throw new UseCaseException("CONFIRMATION_REQUIRED", "関係を解除するには、変更内容を確認して保存してください。");
             if (beforeRemove is not null) await beforeRemove(row, token).ConfigureAwait(false);
-            InputValidation.Text(reason, "解除理由", 2048, required: true);
-            operation.Audit(typeof(TEntity).Name, row.Id, "RemoveRelation", reason, new { before = row, after = new { IsDeleted = true } });
-            row.IsDeleted = true; row.DeletedAtUtc = operation.Time; row.DeletedByUserId = operation.ActorId; row.DeleteReason = reason;
+            operation.Audit(typeof(TEntity).Name, row.Id, "RemoveRelation", new { before = row, after = new { IsDeleted = true } });
+            row.IsDeleted = true; row.DeletedAtUtc = operation.Time; row.DeletedByUserId = operation.ActorId; row.DeleteReason = null;
         }
         foreach (var input in inputs)
         {
@@ -34,12 +35,12 @@ internal static class LedgerRelations
                 update(row, input);
                 var after = JsonSerializer.SerializeToElement(row);
                 if (!JsonElement.DeepEquals(before, after))
-                    operation.Audit(typeof(TEntity).Name, row.Id, "UpdateRelation", reason, new { before, after });
+                    operation.Audit(typeof(TEntity).Name, row.Id, "UpdateRelation", new { before, after });
             }
             else
             {
                 row = create(input); add(row);
-                operation.Audit(typeof(TEntity).Name, row.Id, "CreateRelation", reason, row);
+                operation.Audit(typeof(TEntity).Name, row.Id, "CreateRelation", row);
             }
         }
     }

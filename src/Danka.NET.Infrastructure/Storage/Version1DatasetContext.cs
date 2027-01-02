@@ -17,3 +17,8 @@ internal sealed class Version3DatasetContext(DbContextOptions<DankaDbContext> op
 {
     protected override int ModelVersion => 3;
 }
+
+internal sealed class Version4DatasetContext(DbContextOptions<DankaDbContext> options) : DankaDbContext(options)
+{
+    protected override int ModelVersion => 4;
+}

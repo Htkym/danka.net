@@ -9,15 +9,19 @@ namespace Danka.NET.Infrastructure.Tests;
 
 public sealed class DatasetSchemaTests : IDisposable
 {
-    [Fact]
-    public void CompiledSchemaMatchesStartupFingerprint()
+    [Theory]
+    [InlineData(1, "847A0F609AAD9B647AC0BC79A328FA83F0B113E8884876569A132D7EF0086844")]
+    [InlineData(2, "C0B2F8A4F80A7EEA9040B5E7BB0E6A1EF848CEADCFCAE3672E46FA533E9003C6")]
+    [InlineData(3, "69EE6A1857F207BFECEF590990FA60114CA23C4B4223DB7BC1D33FEA38A45272")]
+    [InlineData(4, "301E75F52261900375EE7243A37E85AA6A0ED7826F98A55B5527429EB0612FC0")]
+    [InlineData(DatasetMetadata.CurrentSchemaVersion, DatasetSchemaValidator.CurrentFingerprint)]
+    public void CompiledSchemaMatchesStartupFingerprint(int version, string expected)
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
         connection.Open();
-        using var db = new DankaDbContext(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options);
+        using var db = DankaDbContext.ForVersion(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options, version);
         db.CreateSchema();
-        var actual = DatasetSchemaValidator.Fingerprint(connection);
-        Assert.True(DatasetSchemaValidator.CurrentFingerprint == actual, $"Expected startup fingerprint {actual}");
+        Assert.Equal(expected, DatasetSchemaValidator.Fingerprint(connection));
     }
 
     private readonly string directory = Path.Combine(Path.GetTempPath(), "Danka.NET.SchemaTests", Guid.NewGuid().ToString("N"));
@@ -95,8 +99,13 @@ public sealed class DatasetSchemaTests : IDisposable
         Assert.Null(reopened.Set<DeceasedRecord>().Single().DeathDate.GregorianYear);
         Assert.Equal(2, reopened.Set<DeceasedHouseholdLink>().Count());
         using var pragma = connection.CreateCommand();
-        pragma.CommandText = "SELECT s.name FROM sqlite_schema AS s, pragma_foreign_key_list(s.name) AS fk WHERE s.type = 'table' AND fk.on_delete <> 'RESTRICT'";
-        Assert.Null(pragma.ExecuteScalar());
+        pragma.CommandText = "SELECT s.name, fk.[from], fk.on_delete FROM sqlite_schema AS s, pragma_foreign_key_list(s.name) AS fk WHERE s.type = 'table' AND fk.on_delete <> 'RESTRICT'";
+        using (var keys = pragma.ExecuteReader())
+        {
+            Assert.True(keys.Read());
+            Assert.Equal(("MapShape", "LocationNodeId", "SET NULL"), (keys.GetString(0), keys.GetString(1), keys.GetString(2)));
+            Assert.False(keys.Read());
+        }
         pragma.CommandText = "PRAGMA foreign_key_check";
         using var reader = pragma.ExecuteReader();
         Assert.False(reader.Read());
@@ -179,6 +188,34 @@ public sealed class DatasetSchemaTests : IDisposable
         }
     }
 
+    [Fact]
+    public void SchemaRejectsOutOfRangeHouseholdsEmptyTabletsAndDuplicateTemplates()
+    {
+        using var db = new DankaDbContext(options);
+        var site = new BurialSite { Id = Guid.NewGuid(), NameRaw = "位牌堂", Kind = BurialSiteKind.MemorialHall };
+        var root = new LocationNode { Id = Guid.NewGuid(), BurialSiteId = site.Id, NameRaw = "全体", Kind = LocationKind.Root };
+        var slot = new BurialSpace
+        {
+            Id = Guid.NewGuid(), BurialSiteId = site.Id, NumberingScopeNodeId = root.Id, CodeRaw = "甲", CodeKey = "甲",
+            Kind = BurialSpaceKind.MemorialTabletSlot
+        };
+        db.AddRange(site, root, slot,
+            new TableExportTemplate { Id = Guid.NewGuid(), BuiltInKey = "sample", NameRaw = "見本", DefinitionJson = "{}" });
+        db.SaveChanges();
+        Reject(new Household { Id = Guid.NewGuid(), DisplayNameRaw = "甲", MaintenanceFeeYen = -1 });
+        Reject(new Household { Id = Guid.NewGuid(), DisplayNameRaw = "乙", BuddhaCountOverride = 10000 });
+        Reject(new MemorialTabletRecord { Id = Guid.NewGuid(), BurialSpaceId = slot.Id, InscriptionRaw = " " });
+        Reject(new TableExportTemplate { Id = Guid.NewGuid(), BuiltInKey = "sample", NameRaw = "重複", DefinitionJson = "{}" }, 2067);
+
+        void Reject(Entity entity, int code = 275)
+        {
+            db.Add(entity);
+            var error = Assert.Throws<DbUpdateException>(() => db.SaveChanges());
+            Assert.Equal(code, Assert.IsType<SqliteException>(error.InnerException).SqliteExtendedErrorCode);
+            db.ChangeTracker.Clear();
+        }
+    }
+
     [Fact, Trait("Acceptance", "T-MAP-06"), Trait("Acceptance", "T-MAP-12")]
     public void DraftUniquenessAndShapesAreEnforcedInTheRealDatabase()
     {
@@ -199,10 +236,12 @@ public sealed class DatasetSchemaTests : IDisposable
         }
         using var correct = new DankaDbContext(options);
         _ = correct.Set<MapRevision>().Single();
-        correct.Add(new MapShape { MapRevisionId = draft.Id, ShapeId = Guid.NewGuid(), X = 12.5, Y = 21.75, Width = 10, Height = 15 });
+        correct.Add(new MapShape { MapRevisionId = draft.Id, ShapeId = Guid.NewGuid(), X = 12.5, Y = 21.75, Width = 10, Height = 15, Role = MapShapeRole.Structure });
         correct.SaveChanges();
         using var read = new DankaDbContext(options);
-        Assert.Equal(12.5, read.Set<MapShape>().Single().X);
+        var shape = read.Set<MapShape>().Single();
+        Assert.Equal(12.5, shape.X);
+        Assert.Equal(MapShapeRole.Structure, shape.Role);
     }
 
     [Fact, Trait("Acceptance", "T-ARC-04"), Trait("Acceptance", "T-MAP-06")]

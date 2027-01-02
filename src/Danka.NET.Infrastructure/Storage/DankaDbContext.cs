@@ -14,6 +14,7 @@ public class DankaDbContext(DbContextOptions<DankaDbContext> options, TimeProvid
             1 => new Version1DatasetContext(options),
             2 => new Version2DatasetContext(options),
             3 => new Version3DatasetContext(options),
+            4 => new Version4DatasetContext(options),
             DatasetMetadata.CurrentSchemaVersion => new DankaDbContext(options, clock),
             _ => throw new ArgumentOutOfRangeException(nameof(version))
         };

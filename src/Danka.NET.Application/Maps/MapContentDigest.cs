@@ -22,6 +22,7 @@ internal static class MapContentDigest
             {
                 Append(text, marker.Id); Append(text, marker.Kind.ToString());
                 Append(text, marker.Position.X); Append(text, marker.Position.Y);
+                if (marker.LabelRaw is { } label) { text.Append("label|"); Append(text, label.Length); Append(text, label); }
             }
         }
         return Hash(text);
@@ -48,6 +49,13 @@ internal static class MapContentDigest
     {
         Append(text, shape.ShapeId); Append(text, shape.Bounds.X); Append(text, shape.Bounds.Y);
         Append(text, shape.Bounds.Width); Append(text, shape.Bounds.Height); Append(text, shape.BurialSpaceId); Append(text, shape.ZIndex);
+        var legacyRole = shape.BurialSpaceId is null ? MapShapeRole.Structure : MapShapeRole.Slot;
+        if (shape.Role != legacyRole || shape.LocationNodeId.HasValue || shape.LabelRaw is not null || shape.IsLocked || shape.StylePreset != MapShapeStyle.Default)
+        {
+            text.Append("style|");
+            Append(text, (int)shape.Role); Append(text, shape.LocationNodeId); Append(text, shape.LabelRaw?.Length ?? -1);
+            Append(text, shape.LabelRaw); Append(text, shape.IsLocked ? 1 : 0); Append(text, (int)shape.StylePreset);
+        }
         if (shape.RotationDegrees != 0 || shape.Polygon is not null)
         {
             text.Append("outline|");

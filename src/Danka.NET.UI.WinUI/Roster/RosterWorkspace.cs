@@ -18,16 +18,14 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
     private RosterDraft? current, baseline;
     private Guid? parent;
     private bool deleting, loaded;
-    private string reason = "";
     private int grouping;
     private Relations? relatives;
     private int generation;
-    protected override bool Dirty => importing ? importReason.Length > 0 : deleting || current?.ChangedFrom(baseline) == true;
+    protected override bool Dirty => importing ? importNote.Length > 0 : deleting || current?.ChangedFrom(baseline) == true;
     protected override bool CanSave => importing
-        ? importBatch is { CancelledAt: null } && Allowed(Permission.DeleteOrRestore) && !string.IsNullOrWhiteSpace(importReason)
+        ? importBatch is { CancelledAt: null } && Allowed(Permission.DeleteOrRestore)
         : Dirty && (deleting || current is Member { RemovingName: true } ? Allowed(Permission.DeleteOrRestore) : Allowed(Permission.EditLedger)) &&
-        (deleting || current is not Member { NameValid: false }) &&
-        (current?.Revision == 0 || !string.IsNullOrWhiteSpace(reason));
+        (deleting || current is not Member { NameValid: false });
 
     protected override async Task LoadAsync(CancellationToken ct)
     {
@@ -65,6 +63,7 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
             families = entries;
         }
         filter = next;
+        refreshList = false;
         loaded = true;
         generation++;
     }
@@ -79,11 +78,11 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
 
     private void Select(RosterDraft? record, Guid? householdId = null, Relations? related = null)
     {
+        ResetAutoSave();
         current = baseline = record;
         parent = householdId;
         relatives = related;
         deleting = false;
-        reason = "";
     }
 
     private async Task OpenFamilyAsync(HouseholdDetails family, CancellationToken ct)
@@ -108,7 +107,11 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
                     b.SendAsync(new GetHousehold(household.HouseholdId), t), ct))?.Input.DisplayNameRaw ?? "登録済みの世帯";
         var member = new Member(person);
         Select(member, householdId);
-        if (link && householdId.HasValue) current = member.Link(householdId.Value);
+        if (link && householdId.HasValue)
+        {
+            current = member.Link(householdId.Value);
+            NotifyDraftChanged();
+        }
     }
 
     private static UseCaseException Missing() => new("NOT_FOUND", "関連する記録を開けません。削除や変更がないか確認してください。");
@@ -125,39 +128,38 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
     {
         if (importing) { await UndoImportAsync(ct); return; }
         if (current is not { } draft || !CanSave) return;
-        var why = draft.Revision == 0 ? null : reason;
-        var operation = Operation((draft, why, deleting), static (a, b) =>
-            a.deleting == b.deleting && a.why == b.why && !a.draft.ChangedFrom(b.draft));
+        var operation = Operation((draft, deleting), static (a, b) =>
+            a.deleting == b.deleting && !a.draft.ChangedFrom(b.draft));
         var back = parent;
         var deletingRecord = deleting;
         if (deleting && !await Runtime.Interaction.ConfirmAsync(draft.Deleted ? "復元しますか。" : "ごみ箱に移しますか。",
-            $"{Title(draft)}　{why}", ct)) return;
-        if (!deleting && draft is Member { RemovingName: true } removing &&
-            !await Runtime.Interaction.ConfirmAsync("生前戒名・法名の登録を取り消しますか。", $"「{removing.CurrentName!.Input.NameRaw}」は履歴に残ります。", ct)) return;
+            Title(draft), ct)) return;
+        if (!deleting && draft is Member { Revision: > 0 } member && baseline is Member initial && member.RequiresConfirmation(initial))
+        {
+            var message = member.RemovingName ? $"「{member.CurrentName!.Input.NameRaw}」の登録を取り消します。履歴は残ります。"
+                : member.LivingName != initial.LivingName ? "生前戒名・法名と授与記録を変更します。" : "所属世帯との関係または別名を解除します。";
+            if (!await Runtime.Interaction.ConfirmAsync($"{Title(draft)}の変更を保存しますか。", message, ct)) return;
+        }
         EnsureActive(ct);
-        if (draft != current || back != parent || deleting != deletingRecord || why != (draft.Revision == 0 ? null : reason) || !CanSave)
+        if (draft != current || back != parent || deleting != deletingRecord || !CanSave)
             throw Missing();
         switch (draft)
         {
             case Family h when deleting:
-                await Send(Permission.DeleteOrRestore, (b, t) => b.SendAsync(new SetHouseholdDeleted(operation, h.Id, h.Revision, !h.Deleted, why!), t), ct);
+                await Send(Permission.DeleteOrRestore, (b, t) => b.SendAsync(new SetHouseholdDeleted(operation, h.Id, h.Revision, !h.Deleted), t), ct);
                 break;
             case Member p when deleting:
-                await Send(Permission.DeleteOrRestore, (b, t) => b.SendAsync(new SetPersonDeleted(operation, p.Id, p.Revision, !p.Deleted, why!), t), ct);
+                await Send(Permission.DeleteOrRestore, (b, t) => b.SendAsync(new SetPersonDeleted(operation, p.Id, p.Revision, !p.Deleted), t), ct);
                 break;
             case Family { RegisterTogether: true } h:
-                var bundle = new RegisterHouseholdBundle(operation, h.Id, h.Value.Input, h.Initial[0], h.Initial.Skip(1).ToArray());
+                var bundle = new RegisterHouseholdBundle(operation, h.Id, h.ForSave(), h.Initial[0], h.Initial.Skip(1).ToArray(), h.GeneratedCode);
                 await Send(Permission.EditLedger, (b, t) => b.SendAsync(bundle, t), ct);
                 break;
             case Family h:
-                await Send(Permission.EditLedger, (b, t) => b.SendAsync(new SaveHousehold(operation, h.Id, h.Revision, h.Value.Input, why), t), ct);
+                await Send(Permission.EditLedger, (b, t) => b.SendAsync(new SaveHousehold(operation, h.Id, h.Revision, h.ForSave(), h.GeneratedCode), t), ct);
                 break;
             case Member p:
-                var input = p.Value.Input with { BirthDate = p.Birth.ToDate(User.UserId) };
-                var command = new SavePerson(operation, p.Id, p.Revision, input, why)
-                {
-                    Aliases = p.Value.Aliases, Households = p.Value.Households, LivingName = p.NameChange(User.UserId)
-                };
+                var command = p.ForSave(operation, User.UserId);
                 await Send(p.RemovingName ? Permission.DeleteOrRestore : Permission.EditLedger, (b, t) => b.SendAsync(command, t), ct);
                 break;
         }
@@ -171,20 +173,19 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
 
     private void Edit<T>(T shown, Func<T, T> change, bool textOnly = false) where T : RosterDraft
     {
-        if (Busy || deleting || current is not T latest || latest.Id != shown.Id || latest.Revision != shown.Revision) return;
+        if (Busy || deleting || current is not T latest || latest.Selection != shown.Selection) return;
         var alreadyDirty = textOnly && Dirty;
         current = change(latest);
-        if (!Dirty) reason = "";
-        else if (alreadyDirty) return;
+        NotifyDraftChanged();
+        if (alreadyDirty && Dirty) return;
         DetailChanged();
     }
 
     protected override void Discard()
     {
-        if (importing) { importReason = ""; return; }
+        if (importing) { importNote = ""; return; }
         current = baseline;
         deleting = false;
-        reason = "";
     }
 
     protected override void Escape()
@@ -198,8 +199,12 @@ internal sealed partial class RosterWorkspace : WorkspaceComponent
             return;
         }
         if (importing) { Close(CloseImportDetail); return; }
-        if (parent is { } id) Navigate(ct => FamilyByIdAsync(id, ct));
-        else if (current is not null) Close(() => Select(null));
+        if (current is not null) Navigate(async ct =>
+        {
+            await RefreshListAsync(ct);
+            if (parent is { } id) await FamilyByIdAsync(id, ct);
+            else Select(null);
+        });
     }
 
     protected override void OnUnmount()

@@ -30,6 +30,53 @@ public sealed class MapGeometryTests
     }
 
     [Fact]
+    public void LockedShapesRequireExplicitHitAndMarkersUseScreenRadius()
+    {
+        var camera = new MapCamera(2, new(1, 10));
+        var locked = new MapShapeDraft(Guid.NewGuid(), new(10, 10, 40, 30), null, null, 1, IsLocked: true);
+        var back = locked with { ShapeId = Guid.NewGuid(), ZIndex = 0, IsLocked = false };
+        var index = new MapShapeIndex([back, locked], 100, 100);
+        var point = camera.Screen(20, 20);
+        Assert.Equal(back, index.Hit(camera, point));
+        Assert.Equal(locked, index.Hit(camera, point, includeLocked: true));
+        Assert.Null(index.Hit(camera, point, shape => shape.ZIndex == 1));
+        Assert.Equal([back.ShapeId], index.Enclosed(camera, Vector2.Zero, camera.Screen(100, 100)));
+        var marker = new MapMarkerDraft(Guid.NewGuid(), FacilityKind.Entrance, new(20, 20));
+        Assert.Equal(marker, MapGeometry.HitMarker(camera, point + new Vector2(14, 0), [marker]));
+        Assert.Null(MapGeometry.HitMarker(camera, point + new Vector2(11, 11), [marker]));
+    }
+
+    [Fact]
+    public void RotateHandleStaysTwentyDipsOutsideAndShiftSnapsToFifteenDegrees()
+    {
+        var camera = new MapCamera(2, new(1, 10));
+        var box = new MapRectangle(10, 10, 40, 20);
+        var handle = MapGeometry.HandlePoint(camera, box, MapHandle.Rotate, 90);
+        Assert.Equal(camera.Screen(50, 20), handle);
+        Assert.Equal(MapHandle.Rotate, MapGeometry.HitHandle(camera, box, handle, 90));
+        var point = MapGeometry.HandlePoint(camera, box, MapHandle.Rotate, 341);
+        Assert.Equal(341, MapGeometry.Rotation(camera, box, point, false), 4);
+        Assert.Equal(345, MapGeometry.Rotation(camera, box, point, true));
+    }
+
+    [Fact]
+    public void NearbyCentersAndEdgesSnapForMovesAndResizesUnlessDisabled()
+    {
+        var shape = new MapShapeDraft(Guid.NewGuid(), new(5, 10, 10, 10), null, null, 0);
+        var other = shape with { ShapeId = Guid.NewGuid(), Bounds = new(60, 40, 20, 30) };
+        var move = MapGeometry.Drag(shape, MapHandle.Move, new(58, 42), 100, 100, 10, 3, [other]);
+        Assert.Equal(new MapRectangle(65, 50, 10, 10), move.Bounds);
+        Assert.Equal(70, move.GuideX);
+        Assert.Equal(55, move.GuideY);
+        var resize = MapGeometry.Drag(shape, MapHandle.Right, new(44, 0), 100, 100, 0, 3, [other]);
+        Assert.Equal(55, resize.Bounds.Width);
+        Assert.Equal(60, resize.GuideX);
+        var free = MapGeometry.Drag(shape, MapHandle.Right, new(44, 0), 100, 100, 10, 0, [other]);
+        Assert.Equal(54, free.Bounds.Width);
+        Assert.Null(free.GuideX);
+    }
+
+    [Fact]
     public void RotatedHandlesStayOnTheirEdgesAndTheOppositeEdgeRemainsFixed()
     {
         var camera = new MapCamera(2, new(15, 20));

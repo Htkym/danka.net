@@ -10,12 +10,27 @@ internal sealed class SqliteHouseholdRepository(DankaDbContext db) : IHouseholdR
     public async ValueTask<Household?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         await db.Set<Household>().SingleOrDefaultAsync(value => value.Id == id, cancellationToken).ConfigureAwait(false);
 
-    public async ValueTask<IReadOnlyList<HouseholdDetails>> SearchAsync(string searchKey, Guid? districtId, Guid? categoryId, bool deleted, int skip, int take, CancellationToken cancellationToken) =>
-        await Filter(searchKey, districtId, categoryId, deleted).Skip(skip).Take(take)
-            .Select(value => HouseholdDetails.From(value, db.Set<Person>()
-                .Where(person => !person.IsDeleted && person.Id == value.RepresentativePersonId)
-                .Select(person => person.NameRaw).FirstOrDefault()))
+    public async ValueTask<HouseholdDetails?> GetDetailsAsync(Guid id, bool deleted, CancellationToken cancellationToken) =>
+        await Details(db.Set<Household>().AsNoTracking().Where(h => h.Id == id && h.IsDeleted == deleted))
+            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+
+    public async ValueTask<IReadOnlyList<HouseholdDetails>> SearchAsync(string searchKey, Guid? districtId, Guid? categoryId,
+        bool deleted, int skip, int take, CancellationToken cancellationToken) =>
+        await Details(Filter(searchKey, districtId, categoryId, deleted).Skip(skip).Take(take))
             .ToArrayAsync(cancellationToken).ConfigureAwait(false);
+
+    private IQueryable<Guid> LinkedHouseholds =>
+        from link in db.Set<DeceasedHouseholdLink>()
+        join person in db.Set<DeceasedRecord>() on link.DeceasedRecordId equals person.Id
+        where !link.IsDeleted && !person.IsDeleted
+        select link.HouseholdId;
+
+    private IQueryable<HouseholdDetails> Details(IQueryable<Household> households) =>
+        from h in households
+        join p in db.Set<Person>().Where(p => !p.IsDeleted) on h.RepresentativePersonId equals p.Id into people
+        from p in people.DefaultIfEmpty()
+        select HouseholdDetails.From(h, p.NameRaw, p.ReadingRaw, LinkedHouseholds.Count(id => id == h.Id),
+            db.Set<BurialRight>().Count(right => right.HouseholdId == h.Id && right.Status == CurrentRecordStatus.Current));
 
     private IQueryable<Household> Filter(string key, Guid? districtId, Guid? categoryId, bool deleted)
     {
@@ -37,9 +52,13 @@ internal sealed class SqliteHouseholdRepository(DankaDbContext db) : IHouseholdR
     {
         var homes = Filter(key, districtId, categoryId, deleted);
         if (take.HasValue) homes = homes.Take(take.Value);
-        return await homes.Select(h => new HouseholdListRow(h.Id, h.IsDeleted, h.DisplayNameRaw, h.ReadingRaw, h.PhoneRaw,
-            h.AddressRaw, h.DistrictId, h.CategoryId, db.Set<Person>().Where(p => !p.IsDeleted && p.Id == h.RepresentativePersonId)
-                .Select(p => p.NameRaw).FirstOrDefault(), h.HouseholdCode)).ToArrayAsync(token).ConfigureAwait(false);
+        return await (from h in homes
+                      join p in db.Set<Person>().Where(p => !p.IsDeleted) on h.RepresentativePersonId equals p.Id into people
+                      from p in people.DefaultIfEmpty()
+                      select new HouseholdListRow(h.Id, h.IsDeleted, h.DisplayNameRaw, p.ReadingRaw, h.PhoneRaw,
+                          h.AddressRaw, h.DistrictId, h.CategoryId, p.NameRaw, h.HouseholdCode, h.MaintenanceFeeYen,
+                          h.GraveStatus, h.BuddhaCountOverride, LinkedHouseholds.Count(id => id == h.Id), h.PostalCodeRaw,
+                          h.NoteRaw)).ToArrayAsync(token).ConfigureAwait(false);
     }
 
     public async ValueTask<bool> CodeInUseAsync(string key, Guid except, CancellationToken cancellationToken) =>
@@ -57,6 +76,7 @@ internal sealed class SqliteHouseholdRepository(DankaDbContext db) : IHouseholdR
     public async ValueTask<bool> HasDependenciesAsync(Guid householdId, CancellationToken cancellationToken) =>
         await db.Set<PersonHouseholdLink>().AnyAsync(value => value.HouseholdId == householdId && !value.IsDeleted, cancellationToken).ConfigureAwait(false) ||
         await db.Set<DeceasedHouseholdLink>().AnyAsync(value => value.HouseholdId == householdId && !value.IsDeleted, cancellationToken).ConfigureAwait(false) ||
+        await db.Set<MemorialTabletRecord>().AnyAsync(value => value.HouseholdId == householdId && !value.IsDeleted, cancellationToken).ConfigureAwait(false) ||
         await db.Set<BurialRight>().AnyAsync(value => value.HouseholdId == householdId && value.Status == CurrentRecordStatus.Current, cancellationToken).ConfigureAwait(false);
 
     public void Add(Household household) => db.Add(household);

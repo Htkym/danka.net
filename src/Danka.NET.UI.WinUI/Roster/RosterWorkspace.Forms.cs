@@ -1,4 +1,5 @@
 using Danka.NET.Application.Ledger;
+using Danka.NET.Domain.Text;
 using static Danka.NET.UI.WinUI.RosterDraft;
 
 namespace Danka.NET.UI.WinUI;
@@ -12,17 +13,13 @@ internal sealed partial class RosterWorkspace
         var input = draft.Value.Input;
         void Update(Func<HouseholdInput, HouseholdInput> change, bool textOnly = false) =>
             Edit(draft, family => family with { Value = family.Value with { Input = change(family.Value.Input) } }, textOnly);
-        var fields = NameInputs("Household", "世帯名（必須）", input.DisplayNameRaw,
-            text => Update(i => i with { DisplayNameRaw = text }, textOnly: draft.Revision == 0),
-            input.ReadingRaw, apply => Update(i => i with { ReadingRaw = apply(i.ReadingRaw) }, textOnly: true), editable);
         var related = relatives;
         var members = related?.People ?? [];
         var selected = members.FirstOrDefault(p => p.Id == input.RepresentativePersonId);
         PersonListRow?[] options = [null, .. members];
         return VStack(12,
-            fields.Name,
-            Field("HouseholdCode", "世帯番号", input.HouseholdCode, x => Update(i => i with { HouseholdCode = Optional(x) }), editable),
-            fields.Reading,
+            Field("HouseholdName", "世帯名（必須）", input.DisplayNameRaw,
+                text => Update(i => i with { DisplayNameRaw = text }, textOnly: true), editable),
             draft.Revision == 0 ? InitialFamily(draft, editable) : null,
             related is not null ? VStack(8, Label("家族と関連記録", 16, true),
                 members.Count > 0 ? Choice("Representative", "代表者", options, selected,
@@ -34,15 +31,32 @@ internal sealed partial class RosterWorkspace
             Grid([GridSize.Star(), GridSize.Px(8), GridSize.Star()], [GridSize.Auto],
                 Lookup("District", "地区", LookupKind.District, input.DistrictId, x => Update(i => i with { DistrictId = x }), enabled: editable),
                 Lookup("Category", "区分", LookupKind.HouseholdCategory, input.CategoryId, x => Update(i => i with { CategoryId = x }), enabled: editable).Grid(column: 2)),
-            Field("HouseholdPhone", "電話番号", input.PhoneRaw, x => Update(i => i with { PhoneRaw = Optional(x) }), editable),
+            Field("HouseholdPhone", "電話番号", input.PhoneRaw, x => Update(i => i with { PhoneRaw = Optional(x) }, textOnly: true), editable),
             Field("HouseholdPostal", "郵便番号", input.PostalCodeRaw, x => Update(i => i with
             {
                 PostalCodeRaw = Optional(x), AddressRaw = PostalDirectory.Complete(x, i.AddressRaw)
             }), editable),
             editable ? Addresses("Household", input.PostalCodeRaw, input.AddressRaw, address => Update(i => i with { AddressRaw = address })) : null,
             Field("HouseholdAddress", "住所", input.AddressRaw, x => Update(i => i with { AddressRaw = Optional(x) }), editable),
-            Field("HouseholdNote", "備考", input.NoteRaw, x => Update(i => i with { NoteRaw = Optional(x) }), editable),
-            draft.Value.DeleteReason is { } why ? Label($"削除理由　{why}") : null);
+            Pair(Field("MaintenanceFee", "維持費（円）", draft.MaintenanceFee,
+                    text => Edit(draft, h => h with { MaintenanceFee = text }, textOnly: true), editable),
+                Choice("GraveStatus", "墓の有無", Enum.GetValues<GraveStatus>(), input.GraveStatus,
+                    x => x == GraveStatus.Unknown ? "未設定" : DisplayText.Of(x), x => Update(i => i with { GraveStatus = x }), editable)),
+            input.GraveStatus == GraveStatus.Unknown && draft.Value.ActiveBurialRightCount > 0
+                ? Toolbar(Label($"墓所台帳に{draft.Value.ActiveBurialRightCount}区画の登録があります。"),
+                    editable ? Btn("MarkHasGrave", "墓ありに設定する", () => Update(i => i with { GraveStatus = GraveStatus.HasGrave })) : null) : null,
+            Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto],
+                Field("BuddhaCount", "仏数", draft.BuddhaCount, text => Edit(draft, h => h with { BuddhaCount = text }), editable,
+                    placeholder: $"自動集計: {draft.Value.LinkedDeceasedCount}（過去帳より）"),
+                editable && draft.BuddhaCount.Length > 0 ? Btn("ResetBuddhaCount", "自動に戻す",
+                    () => Edit(draft, h => h with { BuddhaCount = "" })).Grid(column: 1).VAlign(Microsoft.UI.Xaml.VerticalAlignment.Bottom) : null),
+            Label("管理情報", 16, true),
+            Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto],
+                Field("HouseholdCode", "世帯番号", input.HouseholdCode, x => Edit(draft, h => h.SetCode(Optional(x), false)), editable),
+                editable && draft.Revision == 0 ? Btn("RegenerateHouseholdCode", "再生成",
+                    () => Edit(draft, h => h.SetCode(HouseholdCodeGenerator.Generate(), true)))
+                    .Grid(column: 1).VAlign(Microsoft.UI.Xaml.VerticalAlignment.Bottom) : null),
+            Field("HouseholdNote", "備考", input.NoteRaw, x => Update(i => i with { NoteRaw = Optional(x) }, textOnly: true), editable));
     }
 
     private static Element? Addresses(string key, string? code, string? currentAddress, Action<string> apply)
@@ -123,14 +137,14 @@ internal sealed partial class RosterWorkspace
             {
                 Value = member.Value with { Aliases = (SearchAliasInput[])[.. member.Value.Aliases, new(Guid.NewGuid(), AliasKind.SearchAlias, "")] }
             })) : null,
-            Field("PersonPhone", "電話番号", input.PhoneRaw, x => Update(i => i with { PhoneRaw = Optional(x) }), editable),
+            Field("PersonPhone", "電話番号", input.PhoneRaw, x => Update(i => i with { PhoneRaw = Optional(x) }, textOnly: true), editable),
             Field("PersonPostal", "郵便番号", input.PostalCodeRaw, x => Update(i => i with
             {
                 PostalCodeRaw = Optional(x), AddressRaw = PostalDirectory.Complete(x, i.AddressRaw)
             }), editable),
             editable ? Addresses("Person", input.PostalCodeRaw, input.AddressRaw, address => Update(i => i with { AddressRaw = address })) : null,
             Field("PersonAddress", "住所", input.AddressRaw, x => Update(i => i with { AddressRaw = Optional(x) }), editable),
-            Field("PersonNote", "備考", input.NoteRaw, x => Update(i => i with { NoteRaw = Optional(x) }), editable));
+            Field("PersonNote", "備考", input.NoteRaw, x => Update(i => i with { NoteRaw = Optional(x) }, textOnly: true), editable));
     }
 
     private Element LinkForm(Member draft, HouseholdRelationInput link, bool editable)
@@ -170,7 +184,11 @@ internal sealed partial class RosterWorkspace
              input.PhoneRaw != null && input.PhoneRaw != updated.PhoneRaw) &&
             !await Runtime.Interaction.ConfirmAsync("入力した連絡先を上書きしますか。", source.Input.DisplayNameRaw, ct)) return;
         EnsureActive(ct);
-        if (current == draft) current = draft with { Value = draft.Value with { Input = updated } };
+        if (current is Member latest && latest.Selection == draft.Selection && latest.Value.Input == input)
+        {
+            current = latest with { Value = latest.Value with { Input = updated } };
+            NotifyDraftChanged();
+        }
     }
 
     private Element AliasForm(Member draft, SearchAliasInput alias, bool editable)

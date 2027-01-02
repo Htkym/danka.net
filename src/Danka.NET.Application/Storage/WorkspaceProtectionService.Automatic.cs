@@ -18,11 +18,14 @@ public sealed partial class WorkspaceProtectionService
         {
             await ReconcileInterruptedRunsAsync(cancellationToken).ConfigureAwait(false);
             ProtectionConfiguration configuration;
+            Guid recoveryKeyId;
             MaintenanceRun? run = null;
             string? previousError = null;
             await using (var start = await transactions.BeginAsync(cancellationToken).ConfigureAwait(false))
             {
-                configuration = Configuration(await start.Protection.GetSettingsAsync(cancellationToken).ConfigureAwait(false));
+                var settings = await start.Protection.GetSettingsAsync(cancellationToken).ConfigureAwait(false);
+                configuration = Configuration(settings);
+                recoveryKeyId = settings.RecoveryKeyId;
                 var last = await start.Protection.GetLatestRunAsync(MaintenanceKind.Backup, null, automaticOnly: true, cancellationToken).ConfigureAwait(false);
                 var successful = await start.Protection.GetLatestRunAsync(MaintenanceKind.Backup, MaintenanceStatus.Succeeded, automaticOnly: true, cancellationToken).ConfigureAwait(false);
                 lastSuccess = successful?.FinishedAtUtc;
@@ -46,7 +49,10 @@ public sealed partial class WorkspaceProtectionService
             await using (var final = await transactions.BeginAsync(cancellationToken).ConfigureAwait(false))
             {
                 var current = await final.Protection.GetSettingsAsync(cancellationToken).ConfigureAwait(false);
-                if (current.Revision != configuration.Revision) throw new UseCaseException("BACKUP_SETTINGS_CHANGED", "バックアップの設定が変更されています。");
+                if (current.RecoveryKeyId != recoveryKeyId || current.Id != configuration.Id ||
+                    current.BackupTarget != configuration.BackupDirectory || current.BackupIntervalMinutes != configuration.BackupIntervalMinutes ||
+                    current.RetainedBackupCount != configuration.RetainedBackupCount)
+                    throw new UseCaseException("BACKUP_SETTINGS_CHANGED", "バックアップの設定が変更されています。");
                 var record = await RequiredRunAsync(final, run.Id, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 staged.Complete(() =>

@@ -52,18 +52,18 @@ internal static class DharmaNames
         return history;
     }
 
-    internal static async ValueTask SaveLivingAsync(WorkspaceOperation operation, Guid personId, LivingNameChange change, string? reason, CancellationToken token)
+    internal static async ValueTask SaveLivingAsync(WorkspaceOperation operation, Guid personId, LivingNameChange change, CancellationToken token)
     {
         var repository = operation.Transaction.People;
         if (await repository.HasDeceasedAsync(personId, Guid.Empty, token).ConfigureAwait(false))
             throw new UseCaseException("DHARMA_DECEASED", "過去帳に登録済みの人物です。戒名・法名は過去帳から確認してください。");
         var current = await repository.CurrentDharmaNameAsync(personId, token).ConfigureAwait(false);
         if (current?.Id != change.ExpectedNameId) throw LedgerValidation.Conflict();
-        await ReplaceAsync(operation, personId, current, change.Input, reason, token).ConfigureAwait(false);
+        await ReplaceAsync(operation, personId, current, change.Input, token).ConfigureAwait(false);
     }
 
     internal static async ValueTask<DeceasedInput> SaveDeceasedAsync(WorkspaceOperation operation, DeceasedInput input, bool creating,
-        string? reason, Action requireRemoval, CancellationToken token)
+        bool recordHistory, Action requireRemoval, CancellationToken token)
     {
         var current = await operation.Transaction.People.CurrentDharmaNameAsync(input.PersonId, token).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(input.DharmaNameRaw))
@@ -71,22 +71,37 @@ internal static class DharmaNames
             if (current is null) return input;
             if (creating) return input with { DharmaNameRaw = current.NameRaw, DharmaReadingRaw = current.ReadingRaw };
             requireRemoval();
-            await ReplaceAsync(operation, input.PersonId, current, null, reason, token).ConfigureAwait(false);
+            await ReplaceAsync(operation, input.PersonId, current, null, token).ConfigureAwait(false);
             return input;
         }
         if (creating && current?.NameRaw == input.DharmaNameRaw && string.IsNullOrEmpty(input.DharmaReadingRaw))
             return input with { DharmaReadingRaw = current.ReadingRaw };
         var proposed = current?.NameRaw == input.DharmaNameRaw ? Input(current) with { ReadingRaw = input.DharmaReadingRaw }
             : new DharmaNameInput(input.DharmaNameRaw, input.DharmaReadingRaw, DharmaNameKind.Posthumous);
-        await ReplaceAsync(operation, input.PersonId, current, proposed, reason, token).ConfigureAwait(false);
+        if (!creating && !recordHistory && current is not null)
+        {
+            var before = Input(current);
+            if (before.NameRaw != proposed.NameRaw || before.ReadingRaw != proposed.ReadingRaw)
+            {
+                current.NameRaw = proposed.NameRaw;
+                current.ReadingRaw = proposed.ReadingRaw;
+                current.SearchKey = SearchKey(proposed);
+                operation.Audit(nameof(DharmaNameRecord), current.Id, "Update", new { before, after = Input(current) });
+            }
+        }
+        else
+            await ReplaceAsync(operation, input.PersonId, current, proposed, token).ConfigureAwait(false);
         return input;
     }
+
+    private static string SearchKey(DharmaNameInput input) =>
+        SearchText.Normalize(input.NameRaw) + "\n" + SearchText.Normalize(input.ReadingRaw);
 
     private static DharmaNameInput Input(DharmaNameRecord name) =>
         new(name.NameRaw, name.ReadingRaw, name.Kind, name.GrantedOn, name.NoteRaw);
 
     private static async ValueTask ReplaceAsync(WorkspaceOperation operation, Guid personId, DharmaNameRecord? current,
-        DharmaNameInput? proposed, string? reason, CancellationToken token)
+        DharmaNameInput? proposed, CancellationToken token)
     {
         var previous = current is null ? null : Input(current);
         if (proposed == previous) return;
@@ -95,23 +110,22 @@ internal static class DharmaNames
         {
             if (proposed is null)
             {
-                InputValidation.Text(reason, "戒名・法名の解除理由", 2048, true);
                 current.Status = CurrentRecordStatus.Voided;
-                operation.Audit(nameof(DharmaNameRecord), current.Id, "RemoveName", reason, new { before = previous });
+                operation.Audit(nameof(DharmaNameRecord), current.Id, "RemoveName", new { before = previous });
                 return;
             }
             await repository.SupersedeDharmaNameAsync(current, token).ConfigureAwait(false);
-            operation.Audit(nameof(DharmaNameRecord), current.Id, "SupersedeName", reason, new { before = previous, current.Status });
+            operation.Audit(nameof(DharmaNameRecord), current.Id, "SupersedeName", new { before = previous, current.Status });
         }
         if (proposed is null) return;
         var name = new DharmaNameRecord
         {
             Id = Guid.NewGuid(), PersonId = personId, CorrectionOfId = current?.Id, Status = CurrentRecordStatus.Current,
             NameRaw = proposed.NameRaw, ReadingRaw = proposed.ReadingRaw, Kind = proposed.Kind, NoteRaw = proposed.NoteRaw,
-            GrantedOn = LedgerValidation.Date(proposed.GrantedOn, previous?.GrantedOn, operation), ChangeReasonRaw = reason,
-            SearchKey = SearchText.Normalize(proposed.NameRaw) + "\n" + SearchText.Normalize(proposed.ReadingRaw)
+            GrantedOn = LedgerValidation.Date(proposed.GrantedOn, previous?.GrantedOn, operation),
+            SearchKey = SearchKey(proposed)
         };
         repository.Add(name);
-        operation.Audit(nameof(DharmaNameRecord), name.Id, "SaveName", reason, new { personId, name.CorrectionOfId, before = previous, after = Input(name) });
+        operation.Audit(nameof(DharmaNameRecord), name.Id, "SaveName", new { personId, name.CorrectionOfId, before = previous, after = Input(name) });
     }
 }

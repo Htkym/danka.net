@@ -84,6 +84,7 @@ public sealed partial class MapService
             var linked = new HashSet<Guid>();
             foreach (var shape in content.Shapes)
             {
+                if (shape.Role != MapShapeRole.Slot) continue;
                 if (shape.BurialSpaceId is not { } spaceId) { results.Add(new("UnlinkedShape", "紐付け先がない図形です。", shape.ShapeId)); continue; }
                 linked.Add(spaceId);
                 if (!checks.TryGetValue(spaceId, out var status)) { results.Add(new("NeedsReview", "紐付け先の区画を確認してください。", shape.ShapeId, spaceId)); continue; }

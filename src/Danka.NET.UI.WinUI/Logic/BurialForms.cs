@@ -14,14 +14,15 @@ internal sealed record BurialTarget(Guid Id, long Revision, string Name, UsageSt
 
 internal abstract record BurialForm(Guid Id, long Revision)
 {
-    public sealed record Site(Guid Id, long Revision, BurialSiteInput Input) : BurialForm(Id, Revision);
+    public sealed record Site(Guid Id, long Revision, BurialSiteInput Input, bool CreateMap = false) : BurialForm(Id, Revision);
     public sealed record Node(Guid Id, long Revision, LocationInput Input, string Order) : BurialForm(Id, Revision)
     {
         public LocationInput Value => NumericInput.TryParse(Order, out int order) ? Input with { SortOrder = order }
             : throw new UseCaseException("VALIDATION_FAILED", "表示順は整数で指定してください。");
     }
     public sealed record Space(Guid Id, long Revision, BurialSpaceInput Input) : BurialForm(Id, Revision);
-    public sealed record Right(Guid Id, Guid? PriorId, long Revision, BurialRightInput Input, DateInput Date, bool Succession = false) : BurialForm(Id, Revision);
+    public sealed record Tablet(Guid Id, long Revision, MemorialTabletInput Input) : BurialForm(Id, Revision);
+    public sealed record Right(Guid Id, Guid? PriorId, long Revision, BurialRightInput Input, DateInput Date, bool Succession = false, string? Note = null) : BurialForm(Id, Revision);
     public sealed record Relinquish(Guid Id, Guid PriorId, long Revision, long SpaceRevision, UsageStatus After, DateInput Date) : BurialForm(Id, Revision);
     public sealed record Transfer(Guid Id, Guid PriorId, long Revision, Guid DeceasedId, EntryKind Kind, DateInput Date,
         BurialTarget? Target = null, string Note = "") : BurialForm(Id, Revision);
@@ -48,7 +49,7 @@ internal abstract record BurialForm(Guid Id, long Revision)
         public static int Number(string text) =>
             NumericInput.TryParse(text, out var number) ? number : -1;
     }
-    public sealed record Interment(Guid Id, Guid? PriorId, long Revision, IntermentInput Input, DateInput Date) : BurialForm(Id, Revision);
+    public sealed record Interment(Guid Id, Guid? PriorId, long Revision, IntermentInput Input, DateInput Date, string? Note = null) : BurialForm(Id, Revision);
     public sealed record DeleteSpace(Guid Id, long Revision, bool Delete) : BurialForm(Id, Revision);
     public sealed record VoidRight(Guid Id, long Revision) : BurialForm(Id, Revision);
     public sealed record CancelInterment(Guid Id, long Revision) : BurialForm(Id, Revision);
@@ -64,6 +65,9 @@ internal abstract record BurialForm(Guid Id, long Revision)
         VoidRight => "使用権を無効にする",
         CancelInterment => "納骨記録を無効にする",
         Series => "連番区画を登録",
+        Tablet { Revision: 0 } => "位牌を割り当てる",
+        Site { CreateMap: true } => "図面を作成",
+        Site or Space or Node when Revision == 0 => "登録する",
         _ when Correction => "記載誤りを訂正",
         Right { Succession: true } => "名義を承継",
         Relinquish => "使用権を返還",
@@ -74,13 +78,15 @@ internal abstract record BurialForm(Guid Id, long Revision)
         _ => "保存"
     };
 
-    public bool CanSubmit(BurialForm? baseline, string reason)
+    public bool CanSubmit(BurialForm? baseline)
     {
-        if (!Consequential && this == baseline || Revision > 0 && string.IsNullOrWhiteSpace(reason)) return false;
+        if (!Consequential && this == baseline) return false;
         return this switch
         {
             Site site => !string.IsNullOrWhiteSpace(site.Input.NameRaw),
-            Node node => !string.IsNullOrWhiteSpace(node.Input.NameRaw),
+            Node node => !string.IsNullOrWhiteSpace(node.Input.NameRaw) && NumericInput.TryParse(node.Order, out _),
+            Tablet tablet => tablet.Input.HouseholdId.HasValue || tablet.Input.DeceasedRecordId.HasValue ||
+                !string.IsNullOrWhiteSpace(tablet.Input.InscriptionRaw),
             Series series => series.Count.Length > 0 && (!series.Confirmed || !string.IsNullOrWhiteSpace(series.Evidence)),
             Space space => !string.IsNullOrWhiteSpace(space.Input.CodeRaw) &&
                 (space.Input.CheckStatus != VerificationStatus.Confirmed || !string.IsNullOrWhiteSpace(space.Input.CheckReasonRaw)),

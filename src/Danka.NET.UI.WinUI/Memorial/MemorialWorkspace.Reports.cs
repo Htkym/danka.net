@@ -1,9 +1,81 @@
+using Danka.NET.Application.Common;
 using Danka.NET.Application.Export;
+using Danka.NET.Application.Tables;
 
 namespace Danka.NET.UI.WinUI;
 
 internal sealed partial class MemorialWorkspace
 {
+    private static UseCaseException TableChanged() =>
+        new("REPORT_SOURCE_CHANGED", "出力する記録が変わりました。内容を確認してもう一度お試しください。");
+
+    private void OutputTable(TableOutput output)
+    {
+        if (tableDraft is not { } draft || tableRows is not { } rows) return;
+        var definition = draft.Definition with { Selection = tableSelection };
+        var request = new GetTableRows(definition, tableYear, [.. omitted]);
+        Run(async ct =>
+        {
+            if (AutoSaveActive && !await FlushAutoSaveAsync()) return;
+            CheckTarget();
+            void CheckTarget()
+            {
+                EnsureActive(ct);
+                if (section != Section.Tables || draft.Id != tableDraft?.Id || draft.Definition != tableDraft.Definition || rows != tableRows || tableSelection != definition.Selection ||
+                    request.TargetYear != tableYear || !omitted.SetEquals(request.ExcludedIds!)) throw TableChanged();
+            }
+
+            var targets = await Send(Permission.ExportLedgerPdf, (bus, token) => bus.SendAsync(request, token), ct);
+            CheckTarget();
+            var displayed = rows.Groups.SelectMany(group => group.Rows).Where(r => !omitted.Contains(r.Id));
+            if (!displayed.Select(r => (r.Id, r.Name)).SequenceEqual(targets.Groups.SelectMany(g => g.Rows).Select(r => (r.Id, r.Name))))
+            {
+                RefreshTable();
+                throw TableChanged();
+            }
+
+            var previewRequest = new PreviewTablePdf(request, targets.ContentSequence);
+            using var preview = await Send(Permission.ExportLedgerPdf, (bus, token) => bus.SendAsync(previewRequest, token), ct);
+            CheckTarget();
+            if (output == TableOutput.Preview)
+            {
+                output = await Runtime.Files.PreviewTablePdfAsync(preview, ct);
+                CheckTarget();
+            }
+            else if (preview.Warnings.Count > 0)
+            {
+                if (!await Runtime.Interaction.ConfirmAsync("書体と出力内容の確認", string.Join("\n", preview.Warnings), ct)) return;
+                CheckTarget();
+            }
+            if (output == TableOutput.Cancel) return;
+            var title = draft.BuiltInKey == "nenkaibyou" ? "年回表" : "表";
+            var description = $"「{draft.NameRaw}」　{preview.RowCount:N0}件";
+            if (output == TableOutput.Print)
+            {
+                await Runtime.Files.PrintPdfAsync(description, (job, token) => ReportPrinter.PrintAsync(job, preview.PdfBytes, token),
+                    ct, async () =>
+                    {
+                        CheckTarget();
+                        await Send(Permission.ExportLedgerPdf, (bus, token) => bus.SendAsync(new VerifyTablePreview(preview), token), ct);
+                        CheckTarget();
+                    });
+                return;
+            }
+            var path = await Runtime.Files.ChooseOutputPathAsync($"{title}-{tableYear}.pdf", ".pdf", ct);
+            CheckTarget();
+            if (string.IsNullOrWhiteSpace(path)) return;
+            var confirmed = await Runtime.Interaction.ConfirmAsync("個人情報を含む表をPDFに保存",
+                $"{description}\n暗号化されないため、保存先と渡す相手をご確認ください。\n{path}", ct);
+            CheckTarget();
+            if (!confirmed) return;
+            var export = new ExportTablePdf(preview, path, PersonalDataExportConfirmed: true);
+            var result = await Send(Permission.ExportLedgerPdf, (bus, token) => bus.SendAsync(export, token), ct);
+            CheckTarget();
+            Status = $"{title}を保存しました（{result.RowCount:N0}件）。";
+            await Runtime.Files.OfferOutputActionsAsync(path, ct);
+        });
+    }
+
     private Element? RegisterPdfButton(bool vertical)
     {
         if (trash || !Allowed(Permission.ExportLedgerPdf)) return null;

@@ -20,7 +20,7 @@ public sealed class GenealogyTests
 
         async Task<string> Reject(KinshipLinkInput input)
         {
-            var request = new SaveKinship(Guid.NewGuid(), 0, [new(Guid.NewGuid(), 0, input)], "登録");
+            var request = new SaveKinship(Guid.NewGuid(), 0, [new(Guid.NewGuid(), 0, input)]);
             var error = await Assert.ThrowsAsync<UseCaseException>(() => bus.SendAsync(request).AsTask());
             return error.Code;
         }

@@ -39,8 +39,8 @@ internal static partial class DankaUI
         return button.WithKey(id);
     }
 
-    public static Element Field(string id, string label, string? value, Action<string> change, bool enabled = true) =>
-        TextInput(value ?? "", change, header: label)
+    public static Element Field(string id, string label, string? value, Action<string> change, bool enabled = true, string? placeholder = null) =>
+        TextInput(value ?? "", change, header: label, placeholder: placeholder)
             .AutomationId(id).AutomationName(label).IsEnabled(enabled).WithKey(id);
 
     public static Element NameField(string id, string label, string? value, Action<string> change,
@@ -67,6 +67,8 @@ internal static partial class DankaUI
             .AutomationId(id + "Reading").AutomationName("読み").IsEnabled(enabled).WithKey(id + "Reading");
         return (value, phonetic);
     }
+
+    internal static ImeCompositionTracker EditingComposition { get; } = new();
 
     private sealed record InputHandler(Action<string> Change, bool Search, ImeReading? Ime, Action<Func<string?, string?>>? Suggest);
 
@@ -96,13 +98,13 @@ internal static partial class DankaUI
             capture?.Invoke(box);
             box.Header = header;
             box.PlaceholderText = placeholder ?? "";
-            if (box.Text != value)
+            if (box.Text != value && !EditingComposition.IsComposingIn(box))
             {
                 box.Tag = null;
                 box.Text = value;
             }
             var ime = suggest is null ? null : (box.Tag as InputHandler)?.Ime ?? new ImeReading();
-            box.Tag = new InputHandler(change, placeholder is not null, ime, suggest);
+            box.Tag = new InputHandler(change, header is null && placeholder is not null, ime, suggest);
         }, nameof(TextInput)).OnMount(element =>
         {
             var box = (Native.TextBox)element;
@@ -110,6 +112,8 @@ internal static partial class DankaUI
             box.TextCompositionStarted += StartReading;
             box.TextCompositionChanged += TrackReading;
             box.TextCompositionEnded += CompleteReading;
+            box.LostFocus += InputLostFocus;
+            box.Unloaded += InputUnloaded;
         })
             .OnUnmount(element =>
             {
@@ -118,21 +122,34 @@ internal static partial class DankaUI
                 box.TextCompositionStarted -= StartReading;
                 box.TextCompositionChanged -= TrackReading;
                 box.TextCompositionEnded -= CompleteReading;
+                box.LostFocus -= InputLostFocus;
+                box.Unloaded -= InputUnloaded;
+                EditingComposition.End(box);
                 box.Tag = null;
                 box.Text = "";
             });
 
-    private static void StartReading(Native.TextBox box, Native.TextCompositionStartedEventArgs args) =>
+    private static void InputLostFocus(object sender, RoutedEventArgs args) => EditingComposition.Leave(sender);
+
+    private static void InputUnloaded(object sender, RoutedEventArgs args) => EditingComposition.End(sender);
+
+    private static void StartReading(Native.TextBox box, Native.TextCompositionStartedEventArgs args)
+    {
+        EditingComposition.Start(box);
         (box.Tag as InputHandler)?.Ime?.Start();
+    }
 
     private static void TrackReading(Native.TextBox box, Native.TextCompositionChangedEventArgs args) =>
         (box.Tag as InputHandler)?.Ime?.Observe(box.Text, args.StartIndex, args.Length);
 
     private static void CompleteReading(Native.TextBox box, Native.TextCompositionEndedEventArgs args)
     {
-        if (box.Tag is not InputHandler { Ime: { } ime, Suggest: { } suggest }) return;
-        var (value, start, length) = (box.Text, args.StartIndex, args.Length);
-        suggest(current => ime.Finish(value, start, length, current) ?? current);
+        if (box.Tag is InputHandler { Ime: { } ime, Suggest: { } suggest })
+        {
+            var (value, start, length) = (box.Text, args.StartIndex, args.Length);
+            suggest(current => ime.Finish(value, start, length, current) ?? current);
+        }
+        EditingComposition.End(box);
     }
 
     private static void ApplyInput(Native.TextBox box, Native.TextBoxTextChangingEventArgs args)

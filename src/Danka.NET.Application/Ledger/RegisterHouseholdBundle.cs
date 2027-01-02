@@ -10,7 +10,7 @@ public sealed record InitialFamilyMember(PersonInput Person, string? Relationshi
 }
 
 public sealed record RegisterHouseholdBundle(Guid OperationId, Guid HouseholdId, HouseholdInput Input,
-    InitialFamilyMember Representative, IReadOnlyList<InitialFamilyMember> Family) : ICommand<HouseholdSaveResult>
+    InitialFamilyMember Representative, IReadOnlyList<InitialFamilyMember> Family, bool GeneratedCode = false) : ICommand<HouseholdSaveResult>
 {
     public override string ToString() => nameof(RegisterHouseholdBundle);
 }

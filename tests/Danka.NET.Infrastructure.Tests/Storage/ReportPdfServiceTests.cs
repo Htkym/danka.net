@@ -38,7 +38,7 @@ public sealed class ReportPdfServiceTests : IDisposable
             "架空院釋明信", "かくういん", new() { RawText = "明治三年春", BasisNoteRaw = "寺務用の日付根拠" }, "父");
         var sequence = await trees.SaveAsync(new(Guid.NewGuid(), tree.ContentChangeSequence,
             [new(Guid.NewGuid(), 0, new(parent.Id, Assert.Single(tree.Members).Id, KinshipKind.ParentChild, NoteRaw: "続柄の備考"))],
-            "続柄を確認", parent));
+            parent));
 
         var renderer = new FamilyRenderer();
         var reports = new ReportPdfService(workspace.Transactions, workspace.Session, renderer, new OutputFileStore(), workspace.Clock);
@@ -93,7 +93,7 @@ public sealed class ReportPdfServiceTests : IDisposable
         await workspace.SignInAsync();
         var service = new MemorialService(workspace.Transactions, workspace.Session, workspace.Clock);
         Assert.Null(await service.GetDayRuleAsync());
-        var command = new ConfirmDayRule(Guid.NewGuid(), 0, new(true, 8, 13, true), "寺院の暦を確認");
+        var command = new ConfirmDayRule(Guid.NewGuid(), 0, new(true, 8, 13, true));
         var rule = await service.ConfirmDayRuleAsync(command);
         Assert.Equal(rule, await service.ConfirmDayRuleAsync(command));
         Assert.Equal(rule, await service.GetDayRuleAsync());
@@ -124,7 +124,7 @@ public sealed class ReportPdfServiceTests : IDisposable
         Assert.Contains("2025年8月13日", text);
         Assert.DoesNotContain("秘密の備考", text);
         await workspace.SignInAsync();
-        await service.ConfirmDayRuleAsync(new(Guid.NewGuid(), 1, new(false, 7, 13, false), "起算日を変更"));
+        await service.ConfirmDayRuleAsync(new(Guid.NewGuid(), 1, new(false, 7, 13, false)));
         var stale = export with { Destination = Path.Combine(directory, "stale.pdf") };
         var error = await Assert.ThrowsAsync<UseCaseException>(() => reports.ExportAsync(stale).AsTask());
         Assert.Equal("REPORT_SOURCE_CHANGED", error.Code);
@@ -221,10 +221,8 @@ public sealed class ReportPdfServiceTests : IDisposable
         await workspace.SignInAsync();
         var rules = new MemorialService(workspace.Transactions, workspace.Session, workspace.Clock);
         var rule = Guid.NewGuid();
-        var item = Guid.NewGuid();
-        var draft = await rules.SaveAsync(new(Guid.NewGuid(), rule, 0, "fixture", 1, "架空規則", 2026, 2026, LeapDayPolicy.NeedsReview,
-            [new(item, "third", "三回忌", 2, 0, true)]));
-        await rules.SetStatusAsync(new(Guid.NewGuid(), rule, draft.Revision, RuleSetStatus.Confirmed, "確認済み"));
+        await rules.SaveAsync(new(Guid.NewGuid(), rule, 0, LeapDayPolicy.NeedsReview, [3]));
+        var item = (await rules.ListAsync()).Single().Snapshot.Items.Single().Id;
         var people = new PersonService(workspace.Transactions, workspace.Session, workspace.Clock);
         var representative = Guid.NewGuid();
         await people.SaveAsync(new(Guid.NewGuid(), representative, 0, new("架空代表者")));

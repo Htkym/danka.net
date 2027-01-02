@@ -21,8 +21,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     private bool ready;
     private bool? showTree, stacked;
     private bool Stacked => stacked ?? CompactComparison;
-    private bool TreeVisible => showTree ?? (surface != Surface.Compare &&
-        (InMap ? !mapInspector : draft is null));
+    private bool TreeVisible => showTree ?? (!InMap && draft is null);
     private Guid? SiteId => catalog.Site?.Id;
     private Guid? SelectedSpaceId { get; set; }
     private IReadOnlyList<BurialSpaceListRow> Spaces => catalog.Spaces;
@@ -30,7 +29,6 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     private PublishedMapTargets? targets;
     private BurialForm? draft;
     private BurialForm? baseline;
-    private string reason = "";
     private bool pending;
     private string? addHolder;
     private string? addContact;
@@ -40,7 +38,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     protected override bool Dirty => InMap ? MapDirty :
         draft is not null && (pending || draft != baseline || draft.Correction || draft.Consequential);
     protected override bool CanSave => InMap ? CanSaveMap :
-        draft is not null && Allowed(draft.Access) && draft.CanSubmit(baseline, reason) &&
+        draft is not null && Allowed(draft.Access) && draft.CanSubmit(baseline) &&
         (draft is not Relinquish release || !ReturnBlocked(release));
 
     protected override async Task LoadAsync(CancellationToken ct)
@@ -95,7 +93,11 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
         var current = latest ?? catalog;
         var names = new Dictionary<Guid, string>(current.Names);
         foreach (var right in row.Rights) await ResolveRightAsync(right.Input, names, ct);
-        foreach (var id in row.Interments.Select(i => i.Input.DeceasedRecordId).Distinct())
+        if (row.Tablet?.Input.HouseholdId is { } household)
+            await ResolveRightAsync(new(row.Id, household), names, ct);
+        var people = row.Interments.Select(i => i.Input.DeceasedRecordId);
+        if (row.Tablet?.Input.DeceasedRecordId is { } person) people = people.Append(person);
+        foreach (var id in people.Distinct())
             names[id] = await Send(Permission.Read, (bus, t) => bus.SendAsync(new GetDeceased(id), t), ct) is { } deceased
                 ? NamePairText.Format(deceased.Input) : "削除済み故人";
         var published = row.IsDeleted ? null :
@@ -194,7 +196,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
         draft = baseline = form;
         historySelection = null;
         intermentHistory = [];
-        reason = "";
+        ResetAutoSave();
         pending = false;
         addHolder = addContact = null;
         CancelNewPerson();
@@ -209,8 +211,9 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
 
     private void Edit<T>(T shown, Func<T, T> change) where T : BurialForm
     {
-        if (pending || draft is not T latest || latest.Id != shown.Id || latest.Revision != shown.Revision || !Allowed(latest.Access)) return;
+        if (pending || draft is not T latest || latest.Id != shown.Id || latest.Revision < shown.Revision || !Allowed(latest.Access)) return;
         draft = change(latest);
+        NotifyDraftChanged();
         DetailChanged();
     }
 
@@ -235,7 +238,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
             Empty("墓所を読み込めませんでした。", Btn("RetryBurial", "再試行", () => Run(LoadAsync)));
         var empty = catalog.Site is null;
         var toolbar = Toolbar(
-            empty ? null : Switcher("BurialSurface", ["台帳", "区画図", "分割照合"], (int)surface, SwitchSurface),
+            empty ? null : Switcher("BurialSurface", ["台帳一覧", "図面", "分割照合"], (int)surface, SwitchSurface),
             !empty && surface == Surface.Compare ? Btn("ComparisonLayout", Stacked ? "左右に分割" : "上下に分割", () =>
             {
                 stacked = !Stacked;
@@ -243,6 +246,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
             }) : null,
             empty ? null : Choice("BurialSite", "施設", catalog.Sites, catalog.Site!, s => s.Input.NameRaw, ChangeSite)
                 .Header("").Width(148).ToolTip("施設"),
+            !empty && CanEdit ? Btn("BurialMapNewSite", "＋ 墓地・施設を追加", AddMapSite) : null,
             empty ? null : Btn("BurialTreeToggle", TreeVisible ? "階層を隠す" : "階層を表示", () => { showTree = !TreeVisible; Changed(); })
                 .ToolTip(catalog.Scope is { } node ? catalog.Tree.Path(node) : "全体"),
             empty ? null : Search("BurialSearch", catalog.Search, s => ApplyFilter(s, catalog.Filter), "区画・氏名・世帯・戒名・法名"),
@@ -257,7 +261,6 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     }
 
     private Element Editor() => Detail(FormTitle(draft!), Editor(draft!), Escape, pending ? "保存結果を再確認" : draft!.Action,
-        draft!.Revision > 0 ? reason : null, draft.Revision > 0 ? s => { if (!pending) { reason = s; DetailChanged(); } } : null,
         header: FormHeader());
 
     private Element WithTree(Element main)

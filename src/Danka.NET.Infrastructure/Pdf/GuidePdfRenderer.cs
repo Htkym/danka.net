@@ -55,6 +55,17 @@ public sealed class GuidePdfRenderer : IGuidePdfRenderer
             map.Plot(graphics, destination.Bounds, destination.RotationDegrees, destination.Polygon,
                 new XPen(XColors.Red, 2), new XSolidBrush(XColor.FromArgb(48, XColors.Red)));
             map.Reserve(map.Rectangle(destination.Bounds.VisualBounds(destination.RotationDegrees, destination.Polygon)));
+            var areaFont = GuidePdfFontResolver.Font(10);
+            foreach (var shape in snapshot.Shapes)
+            {
+                if (shape.Id == destination.Id || string.IsNullOrWhiteSpace(shape.AreaLabel)) continue;
+                var bounds = map.Rectangle(shape.Bounds.LabelBounds(shape.RotationDegrees, shape.Polygon));
+                var size = graphics.MeasureString(shape.AreaLabel, areaFont);
+                if (size.Width > bounds.Width || size.Height > bounds.Height) continue;
+                var caption = new XRect(bounds.X + (bounds.Width - size.Width) / 2, bounds.Y, size.Width, size.Height);
+                graphics.DrawString(shape.AreaLabel, areaFont, XBrushes.Black, caption, XStringFormats.TopCenter);
+                map.Reserve(caption);
+            }
             map.Facilities(graphics, regular, snapshot.Markers, snapshot.Entrance);
             if (snapshot.ArrowStart is { } start && snapshot.ArrowEnd is { } end)
                 DrawArrow(graphics, map.Position(start), map.Position(end));
@@ -96,6 +107,8 @@ public sealed class GuidePdfRenderer : IGuidePdfRenderer
             cancellationToken.ThrowIfCancellationRequested();
             if (shape is null || shape.Id == Guid.Empty || !identifiers.Add(shape.Id) || !shape.Bounds.Fits(guide.CanvasWidth, guide.CanvasHeight, shape.RotationDegrees, shape.Polygon))
                 throw new ArgumentException("The guide shape data is invalid.", nameof(guide));
+            if (shape.AreaLabel is { Length: > 256 } || shape.AreaLabel?.Any(char.IsControl) == true)
+                throw new ArgumentException("The area label is invalid.", nameof(guide));
             if (shape.Id == guide.SelectedShapeId) selectedCount++;
         }
         if (guide.SelectedShapeId == Guid.Empty || selectedCount != 1) throw new ArgumentException("The selected guide shape is invalid.", nameof(guide));

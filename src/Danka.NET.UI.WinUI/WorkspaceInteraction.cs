@@ -33,13 +33,15 @@ public sealed partial class WorkspaceInteraction(Func<XamlRoot?> getRoot, Func<I
         return file?.Path;
     }
 
-    public async ValueTask<UnsavedDecision> ConfirmUnsavedAsync(bool canSave, CancellationToken cancellationToken)
+    public async ValueTask<UnsavedDecision> ConfirmUnsavedAsync(bool canSave, CancellationToken cancellationToken, bool autoSaveBlocked = false)
     {
-        var dialog = Dialog("入力内容を保存しますか。", "現在の入力内容を保存または破棄してください。キャンセルすると編集を続けられます。");
-        dialog.PrimaryButtonText = "保存";
+        var dialog = autoSaveBlocked
+            ? Dialog("保存できていない変更があります", "このまま移動すると、保存していない変更は失われます。")
+            : Dialog("入力内容を保存しますか。", "現在の入力内容を保存または破棄してください。キャンセルすると編集を続けられます。");
+        if (!autoSaveBlocked) dialog.PrimaryButtonText = "保存";
         dialog.IsPrimaryButtonEnabled = canSave;
-        dialog.SecondaryButtonText = "破棄";
-        dialog.CloseButtonText = "キャンセル";
+        dialog.SecondaryButtonText = autoSaveBlocked ? "変更を破棄する" : "破棄";
+        dialog.CloseButtonText = autoSaveBlocked ? "戻って修正する" : "キャンセル";
         dialog.DefaultButton = canSave ? ContentDialogButton.Primary : ContentDialogButton.Close;
         var root = dialog.XamlRoot;
         var previous = FocusManager.GetFocusedElement(root) as Control;

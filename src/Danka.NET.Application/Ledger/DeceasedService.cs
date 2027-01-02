@@ -35,12 +35,11 @@ public sealed partial class DeceasedService
             transaction.People.ListDeceasedAsync(key, householdId, deleted, take, token), cancellationToken);
     }
 
-    private static void ValidateSave(SaveDeceased request)
+    public static void ValidateSave(SaveDeceased request)
     {
         ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(request.Input);
         var input = request.Input;
         ValidateInput(input);
-        InputValidation.Text(request.Reason, "変更理由", 2048, request.ExpectedRevision != 0);
         if (input.PersonId == Guid.Empty) throw LedgerRelations.Invalid();
         LedgerValidation.Relations(request.Households, value => value.HouseholdId);
         LedgerValidation.Relations(request.RelatedPeople, value => value.RelatedPersonId);
@@ -77,7 +76,7 @@ public sealed partial class DeceasedService
 
     public ValueTask<LedgerSaveResult> SetDeletedAsync(SetDeceasedDeleted request, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(request); InputValidation.Text(request.Reason, "削除・復元理由", 2048, true);
+        ArgumentNullException.ThrowIfNull(request);
         return executor.ExecuteAsync(request.OperationId, "Deceased.SetDeleted.v1", Permission.DeleteOrRestore, request, async (operation, input, token) =>
         {
             var repository = operation.Transaction.People;
@@ -85,11 +84,11 @@ public sealed partial class DeceasedService
             if (row is null || row.Revision != input.ExpectedRevision || input.ExpectedRevision < 1) throw LedgerValidation.Conflict();
             if (row.IsDeleted == input.Deleted) throw new UseCaseException("STATE_UNCHANGED", "すでに指定した状態です。");
             if (input.Deleted && await repository.HasDeceasedDependenciesAsync(row.Id, token).ConfigureAwait(false))
-                throw new UseCaseException("HAS_DEPENDENCIES", "有効な世帯・関係者・納骨先との関連があるため、この過去帳を削除できません。");
+                throw new UseCaseException("HAS_DEPENDENCIES", "有効な世帯・関係者・納骨先・位牌との関連があるため、この過去帳を削除できません。");
             if (!input.Deleted && (await repository.FindPersonAsync(row.PersonId, token).ConfigureAwait(false)) is not { IsDeleted: false }) throw LedgerRelations.Invalid();
-            operation.Audit(nameof(DeceasedRecord), row.Id, input.Deleted ? "Delete" : "Restore", input.Reason, new { before = row.IsDeleted, after = input.Deleted });
+            operation.Audit(nameof(DeceasedRecord), row.Id, input.Deleted ? "Delete" : "Restore", new { before = row.IsDeleted, after = input.Deleted });
             row.IsDeleted = input.Deleted; row.DeletedAtUtc = input.Deleted ? operation.Time : null;
-            row.DeletedByUserId = input.Deleted ? operation.ActorId : null; row.DeleteReason = input.Deleted ? input.Reason : null;
+            row.DeletedByUserId = input.Deleted ? operation.ActorId : null; row.DeleteReason = null;
             return new LedgerSaveResult(row.Id, checked(input.ExpectedRevision + 1), operation.ResultContentSequence);
         }, cancellationToken);
     }
@@ -107,7 +106,7 @@ public sealed partial class DeceasedService
         if (await repository.HasDeceasedAsync(input.PersonId, request.DeceasedId, token).ConfigureAwait(false))
             throw new UseCaseException("DECEASED_ALREADY_EXISTS", "この人物の過去帳はすでにあります。既存の記録を編集または復元してください。");
         var before = existing is null ? null : (await DetailsAsync(repository, [existing], token).ConfigureAwait(false))[0];
-        input = await DharmaNames.SaveDeceasedAsync(operation, input, existing is null, request.Reason, RequireRemoval, token).ConfigureAwait(false);
+        input = await DharmaNames.SaveDeceasedAsync(operation, input, existing is null, request.RecordNameHistory, RequireRemoval, token).ConfigureAwait(false);
         var row = existing ?? new DeceasedRecord { Id = request.DeceasedId, PersonId = input.PersonId };
         row.SecularNameRaw = input.SecularNameRaw; row.SecularReadingRaw = input.SecularReadingRaw;
         row.SecularSearchKey = SearchText.Normalize(input.SecularNameRaw) + "\n" + SearchText.Normalize(input.SecularReadingRaw);
@@ -118,13 +117,13 @@ public sealed partial class DeceasedService
             async (value, ct) => { if ((await operation.Transaction.Households.FindAsync(value.HouseholdId, ct).ConfigureAwait(false)) is not { IsDeleted: false }) throw LedgerRelations.Invalid(); },
             value => new DeceasedHouseholdLink { Id = value.Id, DeceasedRecordId = row.Id, HouseholdId = value.HouseholdId, RelationshipRaw = value.RelationshipRaw, NoteRaw = value.NoteRaw },
             (link, value) => { if (link.HouseholdId != value.HouseholdId) throw LedgerRelations.Invalid(); link.RelationshipRaw = value.RelationshipRaw; link.NoteRaw = value.NoteRaw; },
-            repository.Add, RequireRemoval, request.Reason, token).ConfigureAwait(false);
+            repository.Add, RequireRemoval, token).ConfigureAwait(false);
         await LedgerRelations.ApplyAsync(operation, request.RelatedPeople, await repository.DeceasedPeopleAsync([row.Id], token).ConfigureAwait(false), value => value.Id,
             async (value, ct) => { if ((await repository.FindPersonAsync(value.RelatedPersonId, ct).ConfigureAwait(false)) is not { IsDeleted: false }) throw LedgerRelations.Invalid(); },
             value => new DeceasedPersonLink { Id = value.Id, DeceasedRecordId = row.Id, RelatedPersonId = value.RelatedPersonId, RelationshipRaw = value.RelationshipRaw, RoleLabelRaw = value.RoleLabelRaw, NoteRaw = value.NoteRaw },
             (link, value) => { if (link.RelatedPersonId != value.RelatedPersonId) throw LedgerRelations.Invalid(); link.RelationshipRaw = value.RelationshipRaw; link.RoleLabelRaw = value.RoleLabelRaw; link.NoteRaw = value.NoteRaw; },
-            repository.Add, RequireRemoval, request.Reason, token).ConfigureAwait(false);
-        operation.Audit(nameof(DeceasedRecord), row.Id, existing is null ? "Create" : "Update", request.Reason, new { before = before?.Input, after = input with { DeathDate = row.DeathDate } });
+            repository.Add, RequireRemoval, token).ConfigureAwait(false);
+        operation.Audit(nameof(DeceasedRecord), row.Id, existing is null ? "Create" : "Update", new { before = before?.Input, after = input with { DeathDate = row.DeathDate } });
         return new(row.Id, checked(request.ExpectedRevision + 1), operation.ResultContentSequence);
     }
 

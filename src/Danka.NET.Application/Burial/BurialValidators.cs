@@ -7,7 +7,7 @@ using static Danka.NET.Application.Common.InputValidation;
 namespace Danka.NET.Application.Burial;
 
 [ZenValidator]
-internal sealed partial class BurialSiteInputValidator : Validator<BurialSiteInput>
+public sealed partial class BurialSiteInputValidator : Validator<BurialSiteInput>
 {
     protected override void DefineRules(RuleBuilder<BurialSiteInput> rules)
     {
@@ -20,7 +20,7 @@ internal sealed partial class BurialSiteInputValidator : Validator<BurialSiteInp
 }
 
 [ZenValidator]
-internal sealed partial class LocationInputValidator : Validator<LocationInput>
+public sealed partial class LocationInputValidator : Validator<LocationInput>
 {
     protected override void DefineRules(RuleBuilder<LocationInput> rules)
     {
@@ -34,7 +34,7 @@ internal sealed partial class LocationInputValidator : Validator<LocationInput>
 }
 
 [ZenValidator]
-internal sealed partial class BurialSpaceInputValidator : Validator<BurialSpaceInput>
+public sealed partial class BurialSpaceInputValidator : Validator<BurialSpaceInput>
 {
     protected override void DefineRules(RuleBuilder<BurialSpaceInput> rules)
     {
@@ -97,5 +97,20 @@ internal sealed partial class BurialSeriesValidator : Validator<BurialSeries>
             .WithErrorCode("BURIAL_SERIES_INVALID").WithMessage(Invalid);
         rules.For(x => x.Prefix).Must(value => value is not { Length: > 255 }).WithMessage(InvalidText)
             .Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("区画番号の接頭辞");
+    }
+}
+
+[ZenValidator]
+internal sealed partial class MemorialTabletInputValidator : Validator<MemorialTabletInput>
+{
+    protected override void DefineRules(RuleBuilder<MemorialTabletInput> rules)
+    {
+        rules.For(x => x.BurialSpaceId).NotEmpty().WithErrorCode("REFERENCE_INVALID").WithMessage(BurialService.InvalidMessage);
+        rules.For(x => x.InscriptionRaw).NotEmpty().WithMessage("故人・世帯・表書きのいずれかを指定してください。")
+            .When(x => x.HouseholdId == null && x.DeceasedRecordId == null);
+        rules.For(x => x.InscriptionRaw).MaxLength(256).WithMessage(InvalidText)
+            .Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("位牌の表書き");
+        rules.For(x => x.NoteRaw).MaxLength(2048).WithMessage(InvalidText)
+            .Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("位牌の備考");
     }
 }

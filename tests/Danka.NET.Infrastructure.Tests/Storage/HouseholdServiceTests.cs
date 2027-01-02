@@ -22,6 +22,9 @@ public sealed class HouseholdServiceTests : IDisposable
         using var db = fixture.Database.OpenContext();
         var household = Assert.Single(db.Set<Household>());
         Assert.Equal(command.HouseholdId, household.Id);
+        var home = Assert.Single(await Service.ListAsync("カクウハナコ"));
+        Assert.Equal("かくうはなこ", home.RepresentativeReading);
+        Assert.Matches("^H-[2-9A-HJKMNP-Z]{6}$", home.HouseholdCode);
         var members = db.Set<PersonHouseholdLink>().Join(db.Set<Person>(), l => l.PersonId, p => p.Id,
             (l, p) => new { l.HouseholdId, l.RelationshipRaw, p.Id, p.NameRaw, p.ReadingRaw }).ToArray();
         Assert.Equal(2, members.Length);
@@ -77,13 +80,13 @@ public sealed class HouseholdServiceTests : IDisposable
     {
         await fixture.SignInAsync("editor");
         var service = Service;
-        var original = new HouseholdInput("  辻\U000E0100家𠮷  ", "やまだ", AddressRaw: "一丁目\r\n二番", NoteRaw: "=記録");
+        var original = new HouseholdInput("  辻\U000E0100家𠮷  ", HouseholdCode: "H-123", AddressRaw: "一丁目\r\n二番", NoteRaw: "=記録");
         var create = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, original);
         var saved = await service.SaveAsync(create);
         Assert.Equal(1, saved.Revision);
-        var found = Assert.Single(await service.SearchAsync("ﾔﾏﾀﾞ"));
+        var found = Assert.Single(await service.SearchAsync("辻"));
         Assert.Equal(original, found.Input);
-        var edit = create with { OperationId = Guid.NewGuid(), ExpectedRevision = 1, Reason = "架空の訂正理由", Input = original with { PhoneRaw = "00-0000-0000" } };
+        var edit = create with { OperationId = Guid.NewGuid(), ExpectedRevision = 1, Input = original with { PhoneRaw = "00-0000-0000" } };
         var updated = await service.SaveAsync(edit);
         Assert.Equal(2, updated.Revision);
         Assert.Equal("CONFLICT", (await Assert.ThrowsAsync<UseCaseException>(() => service.SaveAsync(edit with { OperationId = Guid.NewGuid() }).AsTask())).Code);
@@ -115,9 +118,35 @@ public sealed class HouseholdServiceTests : IDisposable
         await service.SaveAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, matching with { DisplayNameRaw = "架空世帯B", CategoryId = null }));
         var saved = await service.SaveAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, matching));
         Assert.Equal(saved.HouseholdId, Assert.Single(await service.ListAsync("架空世帯", district, category, take: 1)).Id);
-        await service.SetDeletedAsync(new(Guid.NewGuid(), saved.HouseholdId, saved.Revision, true, "重複"));
+        await service.SetDeletedAsync(new(Guid.NewGuid(), saved.HouseholdId, saved.Revision, true));
         Assert.Empty(await service.ListAsync("架空世帯", district, category));
         Assert.Equal(saved.HouseholdId, Assert.Single(await service.SearchAsync("架空世帯", district, category, deleted: true)).Id);
+    }
+
+    [Fact]
+    public async Task AnnualFeeGraveAndCountAreValidatedAndGeneratedNumbersRetryCollisions()
+    {
+        await fixture.SignInAsync();
+        var request = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0,
+            new("甲家", HouseholdCode: "", MaintenanceFeeYen: 12345, GraveStatus: GraveStatus.HasGrave, BuddhaCountOverride: 4));
+        await Service.SaveAsync(request);
+        var first = (await Service.GetAsync(request.HouseholdId))!;
+        Assert.StartsWith("H-", first.Input.HouseholdCode);
+        Assert.Equal(12345, first.Input.MaintenanceFeeYen);
+        Assert.Equal(GraveStatus.HasGrave, first.Input.GraveStatus);
+        Assert.Equal(4, first.EffectiveBuddhaCount);
+        var second = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, new("乙家", HouseholdCode: first.Input.HouseholdCode), true);
+        await Service.SaveAsync(second);
+        var row = Assert.Single(await Service.ListAsync("乙家"));
+        Assert.NotEqual(first.Input.HouseholdCode, row.HouseholdCode);
+        foreach (var input in new[]
+        {
+            first.Input with { BuddhaCountOverride = -1 }, first.Input with { BuddhaCountOverride = 10000 },
+            first.Input with { MaintenanceFeeYen = -1 }, first.Input with { MaintenanceFeeYen = 100_000_000 },
+            first.Input with { GraveStatus = (GraveStatus)9 }
+        })
+            Assert.Equal("VALIDATION_FAILED", (await Assert.ThrowsAsync<UseCaseException>(() =>
+                Service.SaveAsync(new(Guid.NewGuid(), first.Id, first.Revision, input)).AsTask())).Code);
     }
 
     [Fact]
@@ -128,7 +157,7 @@ public sealed class HouseholdServiceTests : IDisposable
         var first = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, new("架空世帯", HouseholdCode: "Ａ-０１"));
         await service.SaveAsync(first);
         Assert.Equal("Ａ-０１", Assert.Single(await service.ListAsync("a-01")).HouseholdCode);
-        await service.SetDeletedAsync(new(Guid.NewGuid(), first.HouseholdId, 1, true, "仮削除"));
+        await service.SetDeletedAsync(new(Guid.NewGuid(), first.HouseholdId, 1, true));
         var duplicate = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, new("別の架空世帯", HouseholdCode: "a-01"));
         Assert.Equal("HOUSEHOLD_CODE_DUPLICATE",
             (await Assert.ThrowsAsync<UseCaseException>(() => service.SaveAsync(duplicate).AsTask())).Code);
@@ -161,7 +190,7 @@ public sealed class HouseholdServiceTests : IDisposable
         var service = Service;
         var create = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, new("架空世帯"));
         await service.SaveAsync(create);
-        var update = await service.SaveAsync(create with { OperationId = Guid.NewGuid(), ExpectedRevision = 1, Reason = "内容確認" });
+        var update = await service.SaveAsync(create with { OperationId = Guid.NewGuid(), ExpectedRevision = 1 });
         Assert.Equal(2, update.Revision);
         Assert.Equal(update.Revision, (await service.GetAsync(create.HouseholdId))!.Revision);
     }
@@ -187,7 +216,7 @@ public sealed class HouseholdServiceTests : IDisposable
             Assert.Equal(2, db.Set<AuditEvent>().Count());
             Assert.Equal(1, db.Set<DatasetMetadata>().Single().ContentChangeSequence);
         }
-        Assert.Equal("HAS_DEPENDENCIES", (await Assert.ThrowsAsync<UseCaseException>(() => service.SetDeletedAsync(new(Guid.NewGuid(), create.HouseholdId, 1, true, "試験削除")).AsTask())).Code);
+        Assert.Equal("HAS_DEPENDENCIES", (await Assert.ThrowsAsync<UseCaseException>(() => service.SetDeletedAsync(new(Guid.NewGuid(), create.HouseholdId, 1, true)).AsTask())).Code);
         Assert.Equal("REFERENCE_INVALID", (await Assert.ThrowsAsync<UseCaseException>(() => service.SaveAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, new("架空世帯", DistrictId: Guid.NewGuid()))).AsTask())).Code);
     }
 
@@ -199,12 +228,12 @@ public sealed class HouseholdServiceTests : IDisposable
         var id = Guid.NewGuid();
         await service.SaveAsync(new(Guid.NewGuid(), id, 0, new("架空世帯")));
         await fixture.SignInAsync("editor");
-        Assert.Equal("ACCESS_DENIED", (await Assert.ThrowsAsync<UseCaseException>(() => service.SetDeletedAsync(new(Guid.NewGuid(), id, 1, true, "架空理由")).AsTask())).Code);
+        Assert.Equal("ACCESS_DENIED", (await Assert.ThrowsAsync<UseCaseException>(() => service.SetDeletedAsync(new(Guid.NewGuid(), id, 1, true)).AsTask())).Code);
         await fixture.SignInAsync();
-        var deleted = await service.SetDeletedAsync(new(Guid.NewGuid(), id, 1, true, "誤登録"));
+        var deleted = await service.SetDeletedAsync(new(Guid.NewGuid(), id, 1, true));
         Assert.Null(await service.GetAsync(id)); Assert.Empty(await service.SearchAsync());
-        Assert.Equal("誤登録", Assert.Single(await service.SearchAsync(deleted: true)).DeleteReason);
-        var restored = await service.SetDeletedAsync(new(Guid.NewGuid(), id, deleted.Revision, false, "削除の訂正"));
+        Assert.Null(Assert.Single(await service.SearchAsync(deleted: true)).DeleteReason);
+        var restored = await service.SetDeletedAsync(new(Guid.NewGuid(), id, deleted.Revision, false));
         Assert.Equal(3, restored.Revision); Assert.False((await service.GetAsync(id))!.IsDeleted);
         await fixture.SignInAsync("viewer");
         Assert.Single(await service.SearchAsync());

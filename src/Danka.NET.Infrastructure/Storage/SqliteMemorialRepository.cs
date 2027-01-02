@@ -15,7 +15,8 @@ internal sealed class SqliteMemorialRepository(DankaDbContext db) : IMemorialRep
     public async ValueTask<MemorialRuleSet?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         await db.Set<MemorialRuleSet>().SingleOrDefaultAsync(value => value.Id == id, cancellationToken).ConfigureAwait(false);
     public async ValueTask<IReadOnlyList<MemorialRuleSet>> ListAsync(CancellationToken cancellationToken) =>
-        await db.Set<MemorialRuleSet>().AsNoTracking().OrderBy(value => value.RuleSetCode).ThenBy(value => value.Version).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+        await db.Set<MemorialRuleSet>().AsNoTracking().Where(value => value.Status == RuleSetStatus.Confirmed)
+            .OrderByDescending(value => value.ConfirmedAtUtc).ThenByDescending(value => value.Version).ThenBy(value => value.Id).ToArrayAsync(cancellationToken).ConfigureAwait(false);
     public async ValueTask<IReadOnlyList<MemorialRuleItem>> ItemsAsync(Guid ruleSetId, CancellationToken cancellationToken) =>
         await db.Set<MemorialRuleItem>().Where(value => value.RuleSetId == ruleSetId).OrderBy(value => value.SortOrder).ThenBy(value => value.ItemCode).ToArrayAsync(cancellationToken).ConfigureAwait(false);
     public async ValueTask<IReadOnlyList<MemorialInput>> ReadInputsAsync(int targetYear, IReadOnlyList<MemorialRuleItem> items, CancellationToken cancellationToken)
@@ -75,6 +76,5 @@ internal sealed class SqliteMemorialRepository(DankaDbContext db) : IMemorialRep
 
     public void Add(MemorialRuleSet value) => db.Add(value);
     public void Add(MemorialRuleItem value) => db.Add(value);
-    public void Remove(MemorialRuleItem value) => db.Remove(value);
     public void Update(MemorialRuleSet value) => db.Entry(value).Property(row => row.Revision).IsModified = true;
 }

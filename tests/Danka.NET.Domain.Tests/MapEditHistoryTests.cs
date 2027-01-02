@@ -1,4 +1,6 @@
+using CsCheck;
 using Danka.NET.Domain.Common;
+using Danka.NET.Domain.Records;
 using Danka.NET.Domain.Maps;
 
 namespace Danka.NET.Domain.Tests;
@@ -19,6 +21,70 @@ public sealed class MapEditHistoryTests
         Assert.True(history.Undo());
         Assert.Empty(history.Current);
         Assert.False(history.CanUndo);
+        history.AddGrid(1, 2, new MapRectangle(30, 20, 60, 40), null, rightToLeft: true, labels: ["A1", "A2"]);
+        Assert.Equal("A1", history.Current.MaxBy(s => s.Bounds.X)!.LabelRaw);
+        Assert.True(history.Undo());
+        Assert.Empty(history.Current);
+    }
+
+    [Fact]
+    public void GridKeepsEverySlotInsideTheRotatedFrameWithoutOverlap()
+    {
+        Gen.Select(Gen.Int[1, 8], Gen.Int[1, 16], Gen.Int[4, 400], Gen.Int[4, 400], Gen.Int[0, 359], Gen.Bool)
+            .Sample((rows, columns, width, height, angle, reverse) =>
+            {
+                var frame = new MapRectangle(300, 320, width, height);
+                var history = new MapEditHistory(1000, 1000, []);
+                history.AddGrid(rows, columns, frame, null, reverse, angle);
+                Assert.Equal(rows * columns, history.Current.Count);
+                var cells = new List<MapRectangle>();
+                foreach (var shape in history.Current)
+                {
+                    Assert.Equal(MapShapeRole.Slot, shape.Role);
+                    var corners = shape.Bounds.Outline(shape.RotationDegrees, null).Select(p => frame.Rotate(p, -angle)).ToArray();
+                    Assert.All(corners, p => Assert.True(frame.Contains(p)));
+                    var cell = new MapRectangle(corners.Min(p => p.X), corners.Min(p => p.Y), shape.Bounds.Width, shape.Bounds.Height);
+                    foreach (var prior in cells)
+                        Assert.True(cell.X > prior.X + prior.Width || prior.X > cell.X + cell.Width
+                            || cell.Y > prior.Y + prior.Height || prior.Y > cell.Y + cell.Height);
+                    cells.Add(cell);
+                }
+                if (columns > 1) Assert.Equal(reverse, cells[0].X > cells[1].X);
+            }, iter: 600);
+    }
+
+    [Fact]
+    public void LockedFrameRejectsRemovalAndMovementUntilExplicitlyUnlocked()
+    {
+        var frame = Shape(20) with { Role = MapShapeRole.Structure, IsLocked = true };
+        var history = new MapEditHistory(100, 100, [frame]);
+        Assert.Throws<DomainValidationException>(() => history.Apply([]));
+        Assert.Throws<DomainValidationException>(() => history.Apply([frame with { Bounds = new(30, 20, 50, 50), IsLocked = false }]));
+        Assert.False(history.CanUndo);
+        history.Apply([frame with { IsLocked = false }]);
+        history.Apply([]);
+        Assert.True(history.Undo());
+        Assert.True(history.Undo());
+        Assert.Equal(frame, Assert.Single(history.Current));
+    }
+
+    [Fact]
+    public void PasteAndSwapKeepAssignmentsUniqueAndUndoAsSingleEdits()
+    {
+        var a = Shape(10, Guid.NewGuid(), Guid.NewGuid()) with { LabelRaw = "A" };
+        var b = Shape(30, Guid.NewGuid(), Guid.NewGuid());
+        var history = new MapEditHistory(100, 100, [a, b]);
+        history.Swap(a.ShapeId, b.ShapeId);
+        Assert.Equal(b.Bounds, history.Current[0].Bounds);
+        Assert.Equal(a.BurialSpaceId, history.Current[0].BurialSpaceId);
+        Assert.Null(history.Current[1].VerificationRecordId);
+        var copies = history.Paste([a, b], new(0, 10));
+        Assert.Equal("A", copies[0].LabelRaw);
+        Assert.All(copies, shape => { Assert.Null(shape.BurialSpaceId); Assert.Null(shape.VerificationRecordId); });
+        Assert.True(history.Undo());
+        Assert.Equal(2, history.Current.Count);
+        Assert.True(history.Undo());
+        Assert.Equal([a, b], history.Current);
     }
 
     [Fact]
@@ -42,11 +108,16 @@ public sealed class MapEditHistoryTests
                 case MapAlignment.Top: Assert.All(bounds, box => Assert.Equal(15, box.Y, 8)); break;
                 case MapAlignment.Right: Assert.All(bounds, box => Assert.Equal(95, box.X + box.Width, 8)); break;
                 case MapAlignment.Bottom: Assert.All(bounds, box => Assert.Equal(90, box.Y + box.Height, 8)); break;
+                case MapAlignment.HorizontalCenter: Assert.All(bounds, box => Assert.Equal(50, box.X + box.Width / 2, 8)); break;
+                case MapAlignment.VerticalCenter: Assert.All(bounds, box => Assert.Equal(52.5, box.Y + box.Height / 2, 8)); break;
+                case MapAlignment.SameSize: Assert.All(history.Current, item => Assert.Equal(20, item.Bounds.Height)); break;
                 case MapAlignment.HorizontalSpacing: Assert.Equal(47.5, bounds[1].X, 8); break;
                 case MapAlignment.VerticalSpacing: Assert.Equal(45, bounds[1].Y, 8); break;
             }
             Assert.Null(history.Current[1].VerificationRecordId);
-            Assert.Contains(history.Current, item => item.VerificationRecordId is not null);
+            if (direction is MapAlignment.HorizontalCenter or MapAlignment.VerticalCenter)
+                Assert.All(history.Current, item => Assert.Null(item.VerificationRecordId));
+            else Assert.Contains(history.Current, item => item.VerificationRecordId is not null);
             Assert.True(history.Undo());
         }
     }

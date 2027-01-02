@@ -63,7 +63,7 @@ public sealed class VisitorGuideServiceTests
     [Fact]
     public async Task InternalMapIsAdminOnlyAndTheVisitorDocumentStillContainsNoPlotCodes()
     {
-        using var data = await GuideFixture.CreateAsync();
+        using var data = await GuideFixture.CreateAsync(includeLabels: true);
         var workspace = data.Workspace;
         var internalPath = Path.Combine(data.Directory, "internal.pdf");
         var revision = await new MapService(workspace.Transactions, workspace.Session, data.Assets, workspace.Clock).RevisionAsync(data.RevisionId);
@@ -78,12 +78,18 @@ public sealed class VisitorGuideServiceTests
         using var guide = UglyToad.PdfPig.PdfDocument.Open(data.Path);
         Assert.DoesNotContain("個人情報を含む内部番号", guide.GetPage(1).Text);
         Assert.DoesNotContain("内部専用の図名", guide.GetPage(1).Text);
+        Assert.DoesNotContain("山田家", guide.GetPage(1).Text);
+        Assert.DoesNotContain("位牌表書", guide.GetPage(1).Text);
+        Assert.DoesNotContain("内部目印", guide.GetPage(1).Text);
+        Assert.Contains("東区画", guide.GetPage(1).Text);
         await workspace.SignInAsync("admin");
         await reports.ExportAsync(request);
         using var map = UglyToad.PdfPig.PdfDocument.Open(internalPath);
         Assert.Contains("寺務内部用", map.GetPage(1).Text);
         Assert.Contains("内部専用の図名", map.GetPage(1).Text);
-        Assert.Contains("個人情報を含む内部番号", map.GetPage(1).Text);
+        Assert.Contains("山田家", map.GetPage(1).Text);
+        Assert.Contains("位牌表書", map.GetPage(1).Text);
+        Assert.Contains("内部目印", map.GetPage(1).Text);
     }
 
     [Fact, Trait("Acceptance", "T-PDF-01"), Trait("Acceptance", "T-PDF-02")]
@@ -167,7 +173,7 @@ public sealed class VisitorGuideServiceTests
         internal Guid ShapeId, RevisionId;
         internal string Directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Danka.NET.GuideTests", Guid.NewGuid().ToString("N"));
         internal string Path => System.IO.Path.Combine(Directory, "墓所案内.pdf");
-        internal static async Task<GuideFixture> CreateAsync()
+        internal static async Task<GuideFixture> CreateAsync(bool includeLabels = false)
         {
             var data = new GuideFixture();
             try
@@ -186,14 +192,24 @@ public sealed class VisitorGuideServiceTests
                     CheckStatus: VerificationStatus.Confirmed, CheckReasonRaw: "架空位置確認", RestrictionStatus: RestrictionStatus.None)));
                 var map = new MapService(data.Workspace.Transactions, data.Workspace.Session, data.Assets, data.Workspace.Clock);
                 data.RevisionId = Guid.NewGuid(); data.ShapeId = Guid.NewGuid();
+                List<MapShapeDraft> plots =
+                [
+                    new(data.ShapeId, new(10, 10, 20, 20), spaceId, null, 0, 20,
+                        new([new(0, 0), new(1, 0), new(1, 0.5), new(0.5, 0.5), new(0.5, 1), new(0, 1)]),
+                        LabelRaw: includeLabels ? "山田家" : null)
+                ];
+                if (includeLabels)
+                {
+                    plots.Add(new(Guid.NewGuid(), new(2, 2, 96, 96), null, null, -1, Role: MapShapeRole.Structure, LabelRaw: "東区画"));
+                    plots.Add(new(Guid.NewGuid(), new(40, 50, 20, 10), null, null, 1, Role: MapShapeRole.Annotation, LabelRaw: "位牌表書"));
+                }
                 var saved = await map.SaveDraftAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, data.RevisionId, 0, siteId, "内部専用の図名",
-                    new(100, 100, [new(data.ShapeId, new(10, 10, 20, 20), spaceId, null, 0, 20,
-                        new([new(0, 0), new(1, 0), new(1, 0.5), new(0.5, 0.5), new(0.5, 1), new(0, 1)]))],
-                        new(original.ImageAssetId, 100, 0, 0), new(visitor.ImageAssetId, 100, 0, 0),
-                        Markers: [new(Guid.NewGuid(), FacilityKind.Entrance, new(10, 40)), new(Guid.NewGuid(), FacilityKind.Parking, new(90, 90))])));
-                var verified = await map.VerifyShapeAsync(new(Guid.NewGuid(), data.RevisionId, saved.Revision, data.ShapeId, VerificationStatus.Confirmed, "架空位置確認"));
-                var approved = await map.ApproveVisitorBackgroundAsync(new(Guid.NewGuid(), data.RevisionId, verified.Revision, "架空の背景確認"));
-                await map.PublishAsync(new(Guid.NewGuid(), data.RevisionId, approved.Revision, "架空公開"));
+                    new(100, 100, plots, new(original.ImageAssetId, 100, 0, 0), new(visitor.ImageAssetId, 100, 0, 0),
+                        Markers: [new(Guid.NewGuid(), FacilityKind.Entrance, new(10, 40), includeLabels ? "内部目印" : null),
+                            new(Guid.NewGuid(), FacilityKind.Parking, new(90, 90))])));
+                var verified = await map.VerifyShapeAsync(new(Guid.NewGuid(), data.RevisionId, saved.Revision, data.ShapeId, VerificationStatus.Confirmed));
+                var approved = await map.ApproveVisitorBackgroundAsync(new(Guid.NewGuid(), data.RevisionId, verified.Revision));
+                await map.PublishAsync(new(Guid.NewGuid(), data.RevisionId, approved.Revision));
                 return data;
             }
             catch { data.Dispose(); throw; }

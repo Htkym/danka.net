@@ -80,8 +80,7 @@ internal static partial class DankaUI
                 Label(input.NameRaw, 15, true).AutomationId($"DharmaVersionName{index}"),
                 input.ReadingRaw is { Length: > 0 } reading ? Label(reading) : null,
                 input.GrantedOn is { } date ? Label("授与日　" + (date.RawText ?? DateInput.From(date).Preview)) : null,
-                input.NoteRaw is { Length: > 0 } note ? Label(note) : null,
-                version.ChangeReasonRaw is { Length: > 0 } reason ? Label("変更理由　" + reason, 12) : null).WithKey(version.Id.ToString("N"));
+                input.NoteRaw is { Length: > 0 } note ? Label(note) : null).WithKey(version.Id.ToString("N"));
         }
     }
 }

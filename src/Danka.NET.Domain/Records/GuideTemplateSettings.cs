@@ -11,7 +11,8 @@ public sealed class GuideTemplateSettings : Entity
         ["death-register-vertical"] = "A4-portrait",
         ["address-label"] = "postcard-portrait",
         ["day-schedule"] = "A4-portrait",
-        ["family-tree"] = "A4-landscape"
+        ["family-tree"] = "A4-landscape",
+        ["table-export"] = "dynamic"
     }.AsReadOnly();
 
     public static GuideTemplateSettings[] CreateDefaults() => Profiles.Select(profile => new GuideTemplateSettings

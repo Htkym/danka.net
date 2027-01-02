@@ -15,5 +15,10 @@ public sealed class MapShape
     public MapPolygon? Polygon { get; set; }
     public Guid? BurialSpaceId { get; set; }
     public Guid? VerificationRecordId { get; set; }
+    public MapShapeRole Role { get; set; } = MapShapeRole.Slot;
+    public Guid? LocationNodeId { get; set; }
+    public string? LabelRaw { get; set; }
+    public bool IsLocked { get; set; }
+    public MapShapeStyle StylePreset { get; set; }
     public int DisplayOrder { get; set; }
 }

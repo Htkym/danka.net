@@ -10,15 +10,17 @@ internal sealed partial class HouseholdInputValidator : Validator<HouseholdInput
 {
     protected override void DefineRules(RuleBuilder<HouseholdInput> rules)
     {
-        rules.For(x => x.HouseholdCode).NotEmpty().WithMessage(InvalidText).WithName("世帯番号").When(x => x.HouseholdCode != null);
         rules.For(x => x.HouseholdCode).MaxLength(128).WithMessage(InvalidText)
             .Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("世帯番号");
         rules.For(x => x.HouseholdCode).Must(code => code == null || !code.Any(char.IsControl))
             .WithMessage("世帯番号に改行や制御文字は使用できません。");
         rules.For(x => x.DisplayNameRaw).Cascade(CascadeMode.Stop).NotEmpty().WithMessage(InvalidText)
             .MaxLength(512).WithMessage(InvalidText).Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("世帯名");
-        rules.For(x => x.ReadingRaw).MaxLength(512).WithMessage(InvalidText)
-            .Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("読み");
+        rules.For(x => x.MaintenanceFeeYen).Must(fee => fee is null or >= 0 and <= 99_999_999)
+            .WithMessage("維持費は0〜99,999,999円の範囲で入力してください。");
+        rules.For(x => x.GraveStatus).Must(status => Enum.IsDefined(status)).WithMessage("墓の有無を選んでください。");
+        rules.For(x => x.BuddhaCountOverride).Must(count => count is null or >= 0 and <= 9999)
+            .WithMessage("仏数は0〜9999の範囲で入力してください。");
         rules.For(x => x.PostalCodeRaw).MaxLength(64).WithMessage(InvalidText)
             .Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("郵便番号");
         rules.For(x => x.AddressRaw).MaxLength(2048).WithMessage(InvalidText)

@@ -11,6 +11,5 @@ public sealed class AuditEvent
     public string EntityType { get; set; } = "";
     public Guid EntityId { get; set; }
     public string Action { get; set; } = "";
-    public string? Reason { get; set; }
     public string BeforeAfterJson { get; set; } = "{}";
 }

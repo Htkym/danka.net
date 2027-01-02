@@ -4,7 +4,7 @@ using Zendiator;
 namespace Danka.NET.Application.Maps;
 
 public sealed record VerifyMapShapes(Guid OperationId, Guid RevisionId, long ExpectedRevision, IReadOnlyList<Guid> ShapeIds,
-    VerificationStatus Result, string Reason) : ICommand<MapSaveResult>
+    VerificationStatus Result) : ICommand<MapSaveResult>
 {
     public override string ToString() => nameof(VerifyMapShapes);
 }

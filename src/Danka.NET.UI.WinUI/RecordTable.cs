@@ -24,10 +24,24 @@ internal static partial class DankaUI
 
     public static Element RecordTable<T>(string id, IReadOnlyList<T> rows, Func<T, string> key, Action<T> open,
         Func<T, Element>? expanded, params (string Header, double Width, Func<T, object?> Value)[] columns) =>
-        Memo(_ => Component<TableView<T>, TableProps<T>>(new(id, rows, key, open, expanded, columns)), rows).WithKey(id);
+        RecordTable(id, rows, key, open, expanded, columns.Select(c =>
+            new TableColumnDef<T>(c.Header, c.Header, c.Width, c.Value, SortKey: row => c.Value(row) switch
+            {
+                StatusCell status => status.Text,
+                IComparable value => value,
+                _ => null
+            })).ToArray());
+
+    public static Element RecordTable<T>(string id, IReadOnlyList<T> rows, Func<T, string> key, Action<T> open,
+        Func<T, Element>? expanded, TableColumnDef<T>[] visible)
+    {
+        var signature = string.Join(',', visible.Select(c => c.Key));
+        return Memo(_ => Component<TableView<T>, TableProps<T>>(new(id, rows, key, open, expanded, visible)),
+            (rows, signature)).WithKey($"{id}:{signature}");
+    }
 
     private sealed record TableProps<T>(string Id, IReadOnlyList<T> Rows, Func<T, string> Key, Action<T> Open,
-        Func<T, Element>? Expanded, (string Header, double Width, Func<T, object?> Value)[] Columns);
+        Func<T, Element>? Expanded, TableColumnDef<T>[] Columns);
 
     private sealed class TableView<T> : Component<TableProps<T>>
     {
@@ -40,8 +54,12 @@ internal static partial class DankaUI
             var id = Props.Id.StartsWith("Group", StringComparison.Ordinal) ? "HouseholdsGrid" : Props.Id;
             var layout = preferences?.Table(id) ?? new TableLayout();
             var source = UseMemo(() => new TableSource<T>(Props, layout), Props.Rows);
-            double Width(string title) => widths.GetValueOrDefault(title,
-                layout.Width(title, Props.Columns.First(c => c.Header == title).Width));
+            double Width(string title)
+            {
+                var definition = Props.Columns.First(c => c.Header == title);
+                return widths.GetValueOrDefault(title,
+                    layout.Width(definition.Key, layout.Width(title, definition.DefaultWidth)));
+            }
             var (view, mounted) = UseState<Native.ScrollViewer?>(null);
             UseEffect(() =>
             {
@@ -74,19 +92,20 @@ internal static partial class DankaUI
                 headerTemplate: header =>
                 {
                     var title = header.Column.Name;
+                    var key = Props.Columns.First(c => c.Header == title).Key;
                     var arrow = source.Column != title ? "" : source.Descending ? " ↓" : " ↑";
                     void Sort()
                     {
                         source.ToggleSort(title);
                         header.ToggleSort();
-                        preferences?.RememberSort(id, source.Column, source.Descending);
+                        preferences?.RememberSort(id, source.Column is null ? null : key, source.Descending);
                     }
                     void Resize(double value, bool save)
                     {
                         var width = Math.Clamp(value, 64, 2048);
                         widths[title] = width;
                         header.Resize(width);
-                        if (save) preferences?.RememberColumn(id, title, width);
+                        if (save) preferences?.RememberColumn(id, key, width);
                     }
                     var button = Btn(Props.Id + "-Sort-" + title, title + arrow, Sort)
                         .AutomationName(title + "を並べ替え" + arrow).SubtleButton().Padding(8, 4)
@@ -117,7 +136,7 @@ internal static partial class DankaUI
                         {
                             if (resizing?.Header != title) return;
                             resizing = null;
-                            preferences?.RememberColumn(id, title, Width(title));
+                            preferences?.RememberColumn(id, key, Width(title));
                         });
                     return Grid([GridSize.Star(), GridSize.Px(8)], [GridSize.Star()], button, grip.Grid(column: 1));
                 },
@@ -196,7 +215,7 @@ internal static partial class DankaUI
     private sealed class TableSource<T>(TableProps<T> props, TableLayout layout) : IDataSource<T>
     {
         private IReadOnlyList<T>? sorted;
-        public string? Column { get; private set; } = layout.Sort;
+        public string? Column { get; private set; } = props.Columns.FirstOrDefault(c => c.Key == layout.Sort || c.Header == layout.Sort)?.Header;
         public bool Descending { get; private set; } = layout.Descending;
         public Dictionary<string, T> ByKey { get; } = props.Rows.ToDictionary(props.Key);
         public DataSourceCapabilities Capabilities => DataSourceCapabilities.ServerSort | DataSourceCapabilities.ServerCount;
@@ -210,16 +229,9 @@ internal static partial class DankaUI
             sorted = null;
         }
 
-        private IReadOnlyList<T> Sort()
-        {
-            if (Column is null || props.Columns.FirstOrDefault(c => c.Header == Column).Value is not { } read) return props.Rows;
-            object? Key(T row) => read(row) switch
-            {
-                StatusCell status => status.Text,
-                var value => value
-            };
-            return (Descending ? props.Rows.OrderByDescending(Key) : props.Rows.OrderBy(Key)).ToArray();
-        }
+        private IReadOnlyList<T> Sort() => props.Columns.FirstOrDefault(c => c.Header == Column) is { } column
+            ? TableLayoutResolver.Sort(props.Rows, column, Descending)
+            : props.Rows;
 
         public Task<DataPage<T>> GetPageAsync(DataRequest request, CancellationToken cancellationToken = default)
         {

@@ -16,7 +16,7 @@ public sealed class ChangeOwnPasswordHandler(AdminSecurityService service) : ICo
         service.ChangeOwnPasswordAsync(request, cancellationToken);
 }
 
-public sealed record UnlockAppUser(Guid OperationId, Guid UserId, long ExpectedRevision, string Reason) : ICommand<AppUserDetails>
+public sealed record UnlockAppUser(Guid OperationId, Guid UserId, long ExpectedRevision) : ICommand<AppUserDetails>
 {
     public override string ToString() => nameof(UnlockAppUser);
 }

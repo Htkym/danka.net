@@ -12,6 +12,9 @@ internal sealed class BurialMappingProfile : Profile
         CreateMap<LocationNode, LocationInput>()
             .ForMember(d => d.ParentId, o => o.MapFrom(s => s.ParentId!.Value));
         CreateMap<BurialSpace, BurialSpaceInput>();
+        CreateMap<MemorialTabletRecord, MemorialTabletInput>();
+        CreateMap<MemorialTabletRecord, MemorialTabletDetails>()
+            .ForMember(d => d.Input, o => o.MapFrom(s => s));
         CreateMap<BurialRight, BurialRightInput>();
         CreateMap<BurialRight, BurialRightDetails>()
             .ForMember(d => d.Input, o => o.MapFrom(s => s));

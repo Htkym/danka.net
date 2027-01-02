@@ -11,6 +11,7 @@ public sealed partial class WorkspaceInteraction
     private static TextBox TreeField(string id, string title, int limit, string? value = null)
     {
         var box = new TextBox { Header = title, MaxLength = limit, Text = value ?? "" };
+        box.GotFocus += static (_, _) => JapaneseInput.SetOpen(true);
         AutomationProperties.SetAutomationId(box, id);
         AutomationProperties.SetName(box, title);
         return box;

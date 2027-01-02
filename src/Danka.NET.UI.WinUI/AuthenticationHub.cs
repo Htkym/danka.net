@@ -43,7 +43,7 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
         Element path = mode is Mode.Recent or Mode.Login or Mode.Upgrade or Mode.Recovery
             ? Label(directory).Foreground(Theme.SecondaryText)
             : Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto],
-                Field("WorkspaceDirectory", mode == Mode.Restore ? "復旧先フォルダー" : "保存先フォルダー", directory, s => this.directory = s),
+                Field("WorkspaceDirectory", mode == Mode.Restore ? "復旧先フォルダー" : "保存先フォルダー", directory, s => this.directory = s, japanese: false),
                 Btn("ChooseDirectory", "参照…", () => Run(async () =>
                     this.directory = await runtime.Interaction.ChooseDirectoryAsync(default) ?? this.directory))
                     .Grid(column: 1).Margin(8, 0, 0, 0).VAlign(VerticalAlignment.Bottom));
@@ -61,7 +61,7 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
             mode == Mode.Restore ? RestoreFields() : null,
             mode == Mode.Create ? Label("管理者の登録", 16, true) : null,
             mode is Mode.Create or Mode.Restore or Mode.Upgrade or Mode.Login ?
-                Field("LoginName", mode == Mode.Login ? "ログインID" : "管理者のログインID", login, s => login = s) : null,
+                Field("LoginName", mode == Mode.Login ? "ログインID" : "管理者のログインID", login, s => login = s, japanese: false) : null,
             mode == Mode.Create ? Field("AdministratorName", "画面に表示する名前", name, s => name = s, placeholder: "例: 住職・事務担当") : null,
             mode is Mode.Create or Mode.Restore or Mode.Upgrade or Mode.Login ?
                 Secret("Password", mode is Mode.Create or Mode.Restore ? "管理者パスワード（12文字以上）" : "パスワード",
@@ -97,11 +97,11 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
     }
 
     private Element RestoreFields() => VStack(12,
-        Field("Archive", "バックアップまたは移行用ファイル", archive, s => archive = s),
+        Field("Archive", "バックアップまたは移行用ファイル", archive, s => archive = s, japanese: false),
         Btn("ChooseArchive", "ファイルを選択…", () => Run(async () => archive = await runtime.Interaction.ChooseArchiveAsync(default) ?? archive)),
         Secret("RecoveryCode", "回復コード", recovery, s => recovery = s),
         Check("ReplaceExisting", "既存の保存先を置き換える", replace, b => { replace = b; refresh(); }),
-        replace ? Field("ExistingLogin", "現在の管理者のログインID", existingLogin, s => existingLogin = s) : null,
+        replace ? Field("ExistingLogin", "現在の管理者のログインID", existingLogin, s => existingLogin = s, japanese: false) : null,
         replace ? Secret("ExistingPassword", "現在の管理者パスワード", existingPassword, s => existingPassword = s) : null);
 
     private Element Link(string id, string label, Mode next) =>

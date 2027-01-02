@@ -50,6 +50,7 @@
     <PackageReference Include="PDFsharp" Version="6.2.4" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.1" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/DankaUI.cs" Link="UI/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Danka.NET.UI.WinUI/JapaneseInput.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/DisplayText.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/RecordTable.cs" Link="UI/%(Filename)%(Extension)" />
     <Compile Include="../../src/Danka.NET.UI.WinUI/Logic/TableLayoutResolver.cs" Link="UI/%(Filename)%(Extension)" />

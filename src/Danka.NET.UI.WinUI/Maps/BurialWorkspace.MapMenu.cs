@@ -87,6 +87,7 @@ internal sealed partial class BurialWorkspace
             Width = 240, MaxLength = 256, Header = "ラベル", PlaceholderText = "空欄で自動表示",
             Text = shape?.LabelRaw ?? marker?.LabelRaw ?? ""
         };
+        input.GotFocus += static (_, _) => JapaneseInput.SetOpen(true);
         AutomationProperties.SetAutomationId(input, "MapLabelEditor");
         AutomationProperties.SetName(input, "ラベル");
         var editor = MapFlyout("MapLabelFlyout", input);

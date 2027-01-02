@@ -32,6 +32,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
     private string? inlineName;
     private string inlineReading = "";
     protected WorkspaceRuntime Runtime { get; private set; } = null!;
+    protected Area WorkspaceArea { get; private set; }
     protected UserAccess User => owner.User;
     protected CancellationToken SessionToken => owner.CancellationToken;
     public bool Busy { get; private set; }
@@ -77,7 +78,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
 
     private void UseUnsavedGuard()
     {
-        visible = UseContext(WorkspaceRuntime.Visible);
+        (WorkspaceArea, visible) = UseContext(WorkspaceRuntime.Location);
         UseEffect(() =>
         {
             if (visible) Runtime.Guard.Current = this;
@@ -219,7 +220,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
             if (workspace.SessionToken.IsCancellationRequested || workspace.detailContent is not { } build) return Border(null);
             return build().Provide(WorkspaceRuntime.Lease, workspace.owner)
                 .Provide(WorkspaceRuntime.Context, workspace.Runtime)
-                .Provide(WorkspaceRuntime.Visible, workspace.visible)
+                .Provide(WorkspaceRuntime.Location, (workspace.WorkspaceArea, workspace.visible))
                 .Provide(TablePreferences, workspace.Runtime.Preferences);
         }
     }

@@ -80,7 +80,7 @@ internal sealed partial class MemorialWorkspace
                 Btn("JodoRuleItems", "浄土真宗（二十五回忌含む）", () => Edit(r => r with { Numbers = JodoPreset, OtherNumber = "" }))) : null,
             Toolbar(JodoPreset.Union(rule.Numbers).Order().Select(Option).ToArray()),
             editable ? Toolbar(
-                Field("OtherAnniversary", "回忌数（1～999）", rule.OtherNumber, text => Edit(r => r with { OtherNumber = text })).Width(172),
+                Field("OtherAnniversary", "回忌数（1～999）", rule.OtherNumber, text => Edit(r => r with { OtherNumber = text }), japanese: false).Width(172),
                 Btn("AddRuleItem", "＋ その他の年忌を追加", () => Edit(r => r with
                 {
                     Numbers = r.Numbers.Append(number).Order().ToArray(), OtherNumber = ""

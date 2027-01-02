@@ -23,7 +23,7 @@ internal sealed partial class MemorialWorkspace
             return Empty("年忌設定が見つかりません。", Btn("OpenRuleSettings", "年忌・忌日設定を開く", () => SelectSection(Section.Rules)));
         var conditions = Toolbar(
             RuleChoice(),
-            Field("CandidateYear", "対象年", year, x => { year = x; ClearResults(); Changed(); }, !Dirty).Width(100),
+            Field("CandidateYear", "対象年", year, x => { year = x; ClearResults(); Changed(); }, !Dirty, japanese: false).Width(100),
             Btn("CalculateCandidates", "候補を算定", () => Run(CalculateAsync), !Dirty && selectedRuleId != Guid.Empty, primary: true),
             Allowed(Permission.ExportLedgerPdf) ? Btn("CandidateYearTable", "年回表を出力…",
                 () => SelectSection(Section.Tables, Integer(year, "対象年")),

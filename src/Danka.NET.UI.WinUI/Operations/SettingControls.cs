@@ -19,6 +19,6 @@ internal static partial class DankaUI
             {
                 setCustom(true);
                 update(text);
-            }) : null);
+            }, japanese: false) : null);
     }
 }

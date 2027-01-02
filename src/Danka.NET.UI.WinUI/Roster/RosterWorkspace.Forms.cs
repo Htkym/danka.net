@@ -31,15 +31,15 @@ internal sealed partial class RosterWorkspace
             Grid([GridSize.Star(), GridSize.Px(8), GridSize.Star()], [GridSize.Auto],
                 Lookup("District", "地区", LookupKind.District, input.DistrictId, x => Update(i => i with { DistrictId = x }), enabled: editable),
                 Lookup("Category", "区分", LookupKind.HouseholdCategory, input.CategoryId, x => Update(i => i with { CategoryId = x }), enabled: editable).Grid(column: 2)),
-            Field("HouseholdPhone", "電話番号", input.PhoneRaw, x => Update(i => i with { PhoneRaw = Optional(x) }, textOnly: true), editable),
+            Field("HouseholdPhone", "電話番号", input.PhoneRaw, x => Update(i => i with { PhoneRaw = Optional(x) }, textOnly: true), editable, japanese: false),
             Field("HouseholdPostal", "郵便番号", input.PostalCodeRaw, x => Update(i => i with
             {
                 PostalCodeRaw = Optional(x), AddressRaw = PostalDirectory.Complete(x, i.AddressRaw)
-            }), editable),
+            }), editable, japanese: false),
             editable ? Addresses("Household", input.PostalCodeRaw, input.AddressRaw, address => Update(i => i with { AddressRaw = address })) : null,
             Field("HouseholdAddress", "住所", input.AddressRaw, x => Update(i => i with { AddressRaw = Optional(x) }), editable),
             Pair(Field("MaintenanceFee", "維持費（円）", draft.MaintenanceFee,
-                    text => Edit(draft, h => h with { MaintenanceFee = text }, textOnly: true), editable),
+                    text => Edit(draft, h => h with { MaintenanceFee = text }, textOnly: true), editable, japanese: false),
                 Choice("GraveStatus", "墓の有無", Enum.GetValues<GraveStatus>(), input.GraveStatus,
                     x => x == GraveStatus.Unknown ? "未設定" : DisplayText.Of(x), x => Update(i => i with { GraveStatus = x }), editable)),
             input.GraveStatus == GraveStatus.Unknown && draft.Value.ActiveBurialRightCount > 0
@@ -47,12 +47,12 @@ internal sealed partial class RosterWorkspace
                     editable ? Btn("MarkHasGrave", "墓ありに設定する", () => Update(i => i with { GraveStatus = GraveStatus.HasGrave })) : null) : null,
             Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto],
                 Field("BuddhaCount", "仏数", draft.BuddhaCount, text => Edit(draft, h => h with { BuddhaCount = text }), editable,
-                    placeholder: $"自動集計: {draft.Value.LinkedDeceasedCount}（過去帳より）"),
+                    placeholder: $"自動集計: {draft.Value.LinkedDeceasedCount}（過去帳より）", japanese: false),
                 editable && draft.BuddhaCount.Length > 0 ? Btn("ResetBuddhaCount", "自動に戻す",
                     () => Edit(draft, h => h with { BuddhaCount = "" })).Grid(column: 1).VAlign(Microsoft.UI.Xaml.VerticalAlignment.Bottom) : null),
             Label("管理情報", 16, true),
             Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto],
-                Field("HouseholdCode", "世帯番号", input.HouseholdCode, x => Edit(draft, h => h.SetCode(Optional(x), false)), editable),
+                Field("HouseholdCode", "世帯番号", input.HouseholdCode, x => Edit(draft, h => h.SetCode(Optional(x), false)), editable, japanese: false),
                 editable && draft.Revision == 0 ? Btn("RegenerateHouseholdCode", "再生成",
                     () => Edit(draft, h => h.SetCode(HouseholdCodeGenerator.Generate(), true)))
                     .Grid(column: 1).VAlign(Microsoft.UI.Xaml.VerticalAlignment.Bottom) : null),
@@ -127,7 +127,8 @@ internal sealed partial class RosterWorkspace
             DharmaNameHistory(person.DharmaNames),
             Label("所属世帯", 16, true),
             VStack(8, person.Households.Select(link => LinkForm(draft, link, editable).WithKey(link.Id.ToString())).ToArray()),
-            editable ? EntityLookupPicker("PersonHousehold", "世帯を追加", LookupKindTarget.Household, AddHousehold) : null,
+            editable ? EntityLookupPicker("PersonHousehold", "世帯を追加", LookupKindTarget.Household, AddHousehold,
+                includes: id => person.Households.Any(link => link.HouseholdId == id)) : null,
             HistoricalDateInput("BirthDate", "生年月日", draft.Birth, change => Edit(draft, member => member with { Birth = change(member.Birth) }), editable),
             draft.Birth.AgeOn(person.Death?.DeathDate, DateOnly.FromDateTime(DateTime.Now)) is { } age ?
                 Label(age).AutomationId("BirthAge") : null,
@@ -137,11 +138,11 @@ internal sealed partial class RosterWorkspace
             {
                 Value = member.Value with { Aliases = (SearchAliasInput[])[.. member.Value.Aliases, new(Guid.NewGuid(), AliasKind.SearchAlias, "")] }
             })) : null,
-            Field("PersonPhone", "電話番号", input.PhoneRaw, x => Update(i => i with { PhoneRaw = Optional(x) }, textOnly: true), editable),
+            Field("PersonPhone", "電話番号", input.PhoneRaw, x => Update(i => i with { PhoneRaw = Optional(x) }, textOnly: true), editable, japanese: false),
             Field("PersonPostal", "郵便番号", input.PostalCodeRaw, x => Update(i => i with
             {
                 PostalCodeRaw = Optional(x), AddressRaw = PostalDirectory.Complete(x, i.AddressRaw)
-            }), editable),
+            }), editable, japanese: false),
             editable ? Addresses("Person", input.PostalCodeRaw, input.AddressRaw, address => Update(i => i with { AddressRaw = address })) : null,
             Field("PersonAddress", "住所", input.AddressRaw, x => Update(i => i with { AddressRaw = Optional(x) }), editable),
             Field("PersonNote", "備考", input.NoteRaw, x => Update(i => i with { NoteRaw = Optional(x) }, textOnly: true), editable));

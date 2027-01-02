@@ -171,18 +171,18 @@ internal static partial class DankaUI
                 return people.Select(Person).ToArray();
             case LookupKindTarget.Household:
                 return (await bus.SendAsync(new GetHouseholdList(text, Take: 12), token))
-                    .Select(h => new LookupHit(h.Id, h.DisplayNameRaw, $"{h.ReadingRaw}　{h.AddressRaw}")).ToArray();
+                    .Select(h => new LookupHit(h.Id, h.DisplayNameRaw, $"{h.RepresentativeReading}　{h.AddressRaw}")).ToArray();
             case LookupKindTarget.Deceased:
                 return (await bus.SendAsync(new GetDeceasedList(text, Take: 12), token))
                     .Select(Deceased).ToArray();
             default:
-                return (await bus.SendAsync(new GetBurialSpaceList(Search: text, Take: 12), token))
+                return (await bus.SendAsync(new GetBurialSpaceList(Search: text, Take: 12, IntermentOnly: target == LookupKindTarget.Interment), token))
                     .Select(b => new LookupHit(b.Id, b.Input.CodeRaw, DisplayText.Of(b.Input.Kind))).ToArray();
         }
     }
 }
 
-internal enum LookupKindTarget { Person, Household, Deceased, Space, Relative, All }
+internal enum LookupKindTarget { Person, Household, Deceased, Space, Interment, Relative, All }
 internal sealed record LookupHit(Guid Id, string Name, string Detail, Area Target = Area.Roster,
     string? Kind = null, string? DharmaName = null, string? Reading = null, string? DharmaReading = null)
 {

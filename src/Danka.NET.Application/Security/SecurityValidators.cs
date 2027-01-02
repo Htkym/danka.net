@@ -20,8 +20,6 @@ internal sealed partial class SaveAppUserValidator : Validator<SaveAppUser>
             .MaxLength(128).WithMessage(InvalidText).Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("利用者名");
         rules.For(x => x.DisplayName).Cascade(CascadeMode.Stop).NotEmpty().WithMessage(InvalidText)
             .MaxLength(512).WithMessage(InvalidText).Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("表示名");
-        rules.For(x => x.Reason).Cascade(CascadeMode.Stop).NotEmpty().WithMessage(InvalidText)
-            .MaxLength(2048).WithMessage(InvalidText).Must(InputValidation.IsValidUtf8).WithMessage(InvalidUtf8).WithName("変更理由");
         rules.For(x => x.Password).NotNull().WithErrorCode("PASSWORD_POLICY")
             .WithMessage("新しい利用者にはパスワードを指定してください。").When(x => x.ExpectedRevision == 0);
     }

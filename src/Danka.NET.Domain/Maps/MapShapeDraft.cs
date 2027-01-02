@@ -1,10 +1,13 @@
 using System.Text.Json.Serialization;
+using Danka.NET.Domain.Records;
 
 namespace Danka.NET.Domain.Maps;
 
 public sealed record MapShapeDraft(Guid ShapeId, MapRectangle Bounds, Guid? BurialSpaceId, Guid? VerificationRecordId, int ZIndex,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double RotationDegrees = 0,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MapPolygon? Polygon = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MapPolygon? Polygon = null,
+    MapShapeRole Role = MapShapeRole.Slot, Guid? LocationNodeId = null, string? LabelRaw = null,
+    bool IsLocked = false, MapShapeStyle StylePreset = MapShapeStyle.Default)
 {
     public MapRectangle VisualBounds() => Bounds.VisualBounds(RotationDegrees, Polygon);
 

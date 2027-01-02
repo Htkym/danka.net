@@ -39,7 +39,7 @@ public sealed class WorkspaceBootstrapTests : IDisposable
         {
             snapshotPath = snapshot.DatabasePath;
             var sequence = snapshot.ContentSequence;
-            await service.SaveAsync(new(Guid.NewGuid(), id, 1, new("保存後の変更"), "保存時点の分離試験"));
+            await service.SaveAsync(new(Guid.NewGuid(), id, 1, new("保存後の変更")));
             using (var copy = snapshot.Database.OpenContext())
             {
                 Assert.Equal("保存時点の原文", copy.Set<Household>().Single().DisplayNameRaw);

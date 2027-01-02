@@ -76,7 +76,7 @@ public sealed partial class ReportPdfService(IWorkspaceTransactionFactory transa
                 token.ThrowIfCancellationRequested();
                 var result = new ReportPdfResult(report.TemplateId, report.RowCount, bytes.LongLength);
                 var operation = new WorkspaceOperation(final, lease.User.UserId, Guid.NewGuid(), clock.GetUtcNow());
-                operation.Audit(nameof(DatasetMetadata), dataset, "ExportPdf", null, new { sequence, result });
+                operation.Audit(nameof(DatasetMetadata), dataset, "ExportPdf", new { sequence, result });
                 file.Complete(() => final.CommitMaintenance(operation.Audits, CancellationToken.None));
                 return result;
             });
@@ -202,8 +202,13 @@ public sealed partial class ReportPdfService(IWorkspaceTransactionFactory transa
         var internalAsset = revision.InternalBackgroundAssetId is { } internalId ? await maps.FindAssetAsync(internalId, token).ConfigureAwait(false) : null;
         var visitorAsset = revision.VisitorBackgroundAssetId is { } visitorId ? await maps.FindAssetAsync(visitorId, token).ConfigureAwait(false) : null;
         if (revision.ContentDigest != MapContentDigest.Revision(content, internalAsset, visitorAsset)) throw Changed();
-        var spaces = await transaction.Burials.SpacesAsync(document.BurialSiteId, null, "", false, 0, int.MaxValue, token).ConfigureAwait(false);
-        var codes = spaces.ToDictionary(space => space.Id, space => space.CodeRaw);
+        var spaces = await transaction.Burials.ListBurialSpaceAsync(document.BurialSiteId, null, "", false, null, null, false, token).ConfigureAwait(false);
+        var codes = spaces.ToDictionary(space => space.Id, space =>
+            space.Input.Kind == BurialSpaceKind.MemorialTabletSlot && !string.IsNullOrWhiteSpace(space.CurrentHolders)
+                ? space.CurrentHolders : space.Input.CodeRaw);
+        var locations = content.Shapes.Any(shape => shape.LocationNodeId.HasValue)
+            ? (await transaction.Burials.LocationsAsync(document.BurialSiteId, token).ConfigureAwait(false)).ToDictionary(row => row.Id, row => row.NameRaw)
+            : null;
         MapRectangle? area = null;
         if (selection.FocusShapeId is { } focus)
         {
@@ -216,8 +221,15 @@ public sealed partial class ReportPdfService(IWorkspaceTransactionFactory transa
                 var box = shape.VisualBounds();
                 return area.Value.Contains(new(box.X + box.Width / 2, box.Y + box.Height / 2));
             })
-            .Select(shape => new NumberedPlot(shape.Bounds, shape.BurialSpaceId is not { } id
-                ? "未紐付け" : codes.GetValueOrDefault(id) ?? throw Changed(), shape.RotationDegrees, shape.Polygon)).ToArray();
+            .OrderByDescending(shape => shape.Role == MapShapeRole.Structure)
+            .Select(shape =>
+            {
+                var label = shape.BurialSpaceId is { } id ? codes.GetValueOrDefault(id) ?? throw Changed()
+                    : shape.LocationNodeId is { } location ? locations!.GetValueOrDefault(location) ?? throw Changed()
+                    : shape.Role == MapShapeRole.Slot ? "未紐付け" : "";
+                return new NumberedPlot(shape.Bounds, string.IsNullOrWhiteSpace(shape.LabelRaw) ? label : shape.LabelRaw,
+                    shape.RotationDegrees, shape.Polygon, shape.Role == MapShapeRole.Structure);
+            }).ToArray();
         InternalMapBackground? background = null;
         StoredAsset? image = null;
         if (selection.IncludeInternalBackground)
@@ -228,8 +240,9 @@ public sealed partial class ReportPdfService(IWorkspaceTransactionFactory transa
                 internalAsset.StoredLength, internalAsset.PlaintextSha256, internalAsset.CiphertextSha256);
             background = new([], placement.Scale, new(placement.OffsetX, placement.OffsetY));
         }
+        var markers = content.Markers?.Select(marker => new InternalMapMarker(marker.Kind, marker.Position, marker.LabelRaw)).ToArray();
         return new InternalMapPdf(document.InternalNameRaw, revision.Version, revision.Status == MapRevisionStatus.Draft,
-            content.CanvasWidth, content.CanvasHeight, plots, FacilityMarker.From(content.Markers), area, background) { Image = image };
+            content.CanvasWidth, content.CanvasHeight, plots, markers, area, background) { Image = image };
     }
 
     private static UseCaseException Changed() => new("REPORT_SOURCE_CHANGED", "出力対象が変わりました。一覧や図面を開き直して内容を確認してください。");

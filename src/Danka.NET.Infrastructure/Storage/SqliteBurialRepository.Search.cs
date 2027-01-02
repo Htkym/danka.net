@@ -25,7 +25,7 @@ internal sealed partial class SqliteBurialRepository
             .OrderBy(b => b.CodeKey).ThenBy(b => b.BurialSiteId).ThenBy(b => b.NumberingScopeNodeId).ThenBy(b => b.Id)
             .Skip(skip).Take(take).ToArrayAsync(token).ConfigureAwait(false);
 
-    private static FormattableString Filter(Guid? siteId, Guid? locationId, string key, bool deleted, Guid? householdId, bool catalog, int? take = null)
+    private static FormattableString Filter(Guid? siteId, Guid? locationId, string key, bool deleted, Guid? householdId, bool catalog, int? take = null, bool intermentOnly = false)
     {
         var scope = ZenPredicator.Filter.For<BurialSpace>().Equal(row => row.IsDeleted, deleted);
         var criteria = ZenPredicator.Filter.For<BurialSpace>()
@@ -39,6 +39,7 @@ internal sealed partial class SqliteBurialRepository
             parameters.Add(new SqliteParameter("@site", (object?)siteId ?? DBNull.Value));
             sql += " AND BurialSiteId IN chosen";
         }
+        if (intermentOnly) sql += " AND Kind <> 'MemorialTabletSlot'";
         if (householdId.HasValue)
         {
             parameters.Add(new SqliteParameter("@home", householdId.Value));
@@ -46,6 +47,13 @@ internal sealed partial class SqliteBurialRepository
                  AND EXISTS (SELECT 1 FROM Household WHERE Id = @home AND NOT IsDeleted)
                  AND Id IN (
                     SELECT BurialSpaceId FROM BurialRight WHERE HouseholdId = @home AND Status = 'Current'
+                    UNION ALL
+                    SELECT BurialSpaceId FROM MemorialTabletRecord WHERE HouseholdId = @home AND NOT IsDeleted
+                    UNION ALL
+                    SELECT t.BurialSpaceId FROM DeceasedHouseholdLink l
+                    JOIN DeceasedRecord d ON d.Id = l.DeceasedRecordId AND NOT d.IsDeleted
+                    JOIN MemorialTabletRecord t ON t.DeceasedRecordId = d.Id AND NOT t.IsDeleted
+                    WHERE l.HouseholdId = @home AND NOT l.IsDeleted
                     UNION ALL
                     SELECT i.BurialSpaceId FROM DeceasedHouseholdLink l
                     JOIN DeceasedRecord d ON d.Id = l.DeceasedRecordId AND NOT d.IsDeleted
@@ -66,8 +74,8 @@ internal sealed partial class SqliteBurialRepository
         ReadAsync(Filter(siteId, null, key, deleted, null, true), deleted, true, token);
 
     public async ValueTask<IReadOnlyList<BurialSpaceListRow>> ListBurialSpaceAsync(Guid? siteId, Guid? locationId, string key,
-        bool deleted, Guid? householdId, int? take, CancellationToken token) =>
-        (await ReadAsync(Filter(siteId, locationId, key, deleted, householdId, false, take), deleted, false, token)
+        bool deleted, Guid? householdId, int? take, bool intermentOnly, CancellationToken token) =>
+        (await ReadAsync(Filter(siteId, locationId, key, deleted, householdId, false, take, intermentOnly), deleted, false, token)
             .ConfigureAwait(false)).Spaces;
 
     private async ValueTask<BurialCatalog> ReadAsync(FormattableString filter, bool deleted, bool catalog, CancellationToken token)
@@ -87,9 +95,16 @@ internal sealed partial class SqliteBurialRepository
 
             SELECT 2 AS Section, b.Id AS RecordId, b.Revision, b.CodeRaw, b.Kind, b.NoteRaw, b.BurialSiteId AS Site, b.NumberingScopeNodeId AS Scope,
                    b.UsageStatus, b.CheckStatus, b.CheckReasonRaw, b.RestrictionStatus, b.RestrictionNoteRaw,
-                   group_concat(concat_ws(' ・ ',
+                   CASE WHEN b.Kind = 'MemorialTabletSlot' THEN (
+                       SELECT COALESCE(NULLIF(trim(t.InscriptionRaw), ''), dh.NameRaw, d.SecularNameRaw, home.DisplayNameRaw)
+                         FROM MemorialTabletRecord t
+                         LEFT JOIN Household home ON home.Id = t.HouseholdId AND NOT home.IsDeleted
+                         LEFT JOIN DeceasedRecord d ON d.Id = t.DeceasedRecordId AND NOT d.IsDeleted
+                         LEFT JOIN DharmaNameRecord dh ON dh.PersonId = d.PersonId AND dh.Status = 'Current'
+                        WHERE t.BurialSpaceId = b.Id AND NOT t.IsDeleted)
+                   ELSE group_concat(concat_ws(' ・ ',
                        CASE WHEN r.HouseholdId IS NOT NULL THEN COALESCE(h.DisplayNameRaw, '削除済み世帯') END,
-                       CASE WHEN r.HolderPersonId IS NOT NULL THEN COALESCE(p.NameRaw, '削除済み人物') END), '、' ORDER BY r.CreatedAtUtc DESC, r.Id),
+                       CASE WHEN r.HolderPersonId IS NOT NULL THEN COALESCE(p.NameRaw, '削除済み人物') END), '、' ORDER BY r.CreatedAtUtc DESC, r.Id) END,
                    0 AS Position, b.CodeKey AS SortKey
               FROM ({filter.Format}) b
               LEFT JOIN BurialRight r ON r.BurialSpaceId = b.Id AND r.Status = 'Current'

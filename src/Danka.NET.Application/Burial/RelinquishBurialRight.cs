@@ -6,7 +6,7 @@ using Zendiator;
 namespace Danka.NET.Application.Burial;
 
 public sealed record RelinquishBurialRight(Guid OperationId, Guid RecordId, Guid PredecessorId, long ExpectedRevision,
-    long ExpectedSpaceRevision, HistoricalDate Date, UsageStatus NewUsage, string Reason) : ICommand<LedgerSaveResult>
+    long ExpectedSpaceRevision, HistoricalDate Date, UsageStatus NewUsage) : ICommand<LedgerSaveResult>
 {
     public override string ToString() => nameof(RelinquishBurialRight);
 }

@@ -29,11 +29,11 @@ public sealed partial class BurialService
             }, cancellationToken);
     }
 
-    public ValueTask<IReadOnlyList<BurialSpaceListRow>> ListAsync(Guid? siteId = null, Guid? locationId = null, string? search = null, bool deleted = false, Guid? householdId = null, int? take = null, CancellationToken cancellationToken = default)
+    public ValueTask<IReadOnlyList<BurialSpaceListRow>> ListAsync(Guid? siteId = null, Guid? locationId = null, string? search = null, bool deleted = false, Guid? householdId = null, int? take = null, bool intermentOnly = false, CancellationToken cancellationToken = default)
     {
         var key = InputValidation.Search(search, take);
         return executor.ReadAsync(deleted ? Permission.DeleteOrRestore : Permission.Read, (transaction, token) =>
-            transaction.Burials.ListBurialSpaceAsync(siteId, locationId, key, deleted, householdId, take, token), cancellationToken);
+            transaction.Burials.ListBurialSpaceAsync(siteId, locationId, key, deleted, householdId, take, intermentOnly, token), cancellationToken);
     }
 
     public ValueTask<BurialSpaceDetails?> GetAsync(Guid id, CancellationToken cancellationToken = default, bool deleted = false) =>
@@ -60,10 +60,14 @@ public sealed partial class BurialService
         var ids = rows.Select(row => row.Id).ToArray();
         var rights = (await repository.RightsAsync(ids, token).ConfigureAwait(false)).ToLookup(r => r.BurialSpaceId);
         var interments = (await repository.IntermentsAsync(ids, token).ConfigureAwait(false)).ToLookup(r => r.BurialSpaceId);
+        var tablets = rows.Any(row => row.Kind == BurialSpaceKind.MemorialTabletSlot)
+            ? (await repository.TabletsAsync(ids, token).ConfigureAwait(false)).ToDictionary(row => row.BurialSpaceId)
+            : null;
         return rows.Select(row => new BurialSpaceDetails(row.Id, row.Revision, BurialMappingProfileMaps.MapToBurialSpaceInput(row),
             row.CheckedByUserId, row.CheckedAtUtc, row.IsDeleted,
             rights[row.Id].Select(BurialMappingProfileMaps.MapToBurialRightDetails).ToArray(),
-            interments[row.Id].Select(BurialMappingProfileMaps.MapToIntermentDetails).ToArray())).ToArray();
+            interments[row.Id].Select(BurialMappingProfileMaps.MapToIntermentDetails).ToArray(),
+            tablets?.GetValueOrDefault(row.Id) is { } tablet ? BurialMappingProfileMaps.MapToMemorialTabletDetails(tablet) : null)).ToArray();
     }
 
     internal const string InvalidMessage = "関連先・識別子・状態の組合せを確認してください。";

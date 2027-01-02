@@ -55,7 +55,7 @@ internal sealed class CsvWriter(WorkspaceOperation operation, CsvImportBatch bat
         var space = new BurialSpace { Id = Guid.NewGuid() };
         Track(space);
         operation.Transaction.Burials.Add(space);
-        BurialService.ApplySpace(operation, space, input, null, null);
+        BurialService.ApplySpace(operation, space, input, null);
         if (!home.HasValue) return;
         Add(new BurialRight
         {
@@ -77,7 +77,7 @@ internal sealed class CsvWriter(WorkspaceOperation operation, CsvImportBatch bat
     {
         Track(row);
         add(row);
-        operation.Audit(typeof(T).Name, row.Id, "CsvImport", null, new { row.ImportBatchId });
+        operation.Audit(typeof(T).Name, row.Id, "CsvImport", new { row.ImportBatchId });
     }
 
     private void Track(ICsvImportedRecord row)

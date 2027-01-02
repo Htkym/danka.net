@@ -81,8 +81,7 @@ internal sealed partial class BurialWorkspace
                 _ => MapShapePanel()
             });
         return Detail(MapVersionName(current), inspector,
-            HideMapInspector, MapActionLabel, MapReasonRequired ? mapReason : null,
-            MapReasonRequired && !mapPending ? value => { mapReason = value; DetailChanged(); } : null);
+            HideMapInspector, MapActionLabel);
     }
 
     private Element MapSectionTabs()

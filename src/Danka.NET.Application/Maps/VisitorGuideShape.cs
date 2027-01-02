@@ -2,7 +2,7 @@ using Danka.NET.Domain.Maps;
 
 namespace Danka.NET.Application.Maps;
 
-public sealed record VisitorGuideShape(Guid Id, MapRectangle Bounds, double RotationDegrees = 0, MapPolygon? Polygon = null);
+public sealed record VisitorGuideShape(Guid Id, MapRectangle Bounds, double RotationDegrees = 0, MapPolygon? Polygon = null, string? AreaLabel = null);
 
 public sealed record FacilityMarker(FacilityKind Kind, MapPoint Position)
 {

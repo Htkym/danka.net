@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Ledger;
 using Danka.NET.Application.Security;
@@ -51,7 +52,8 @@ internal sealed class SqliteWorkspaceTransaction(DankaDbContext db, SqliteTransa
         try
         {
             metadata.ContentChangeSequence = checked(metadata.ContentChangeSequence + 1);
-            db.AddRange(audits);
+            foreach (var audit in audits)
+                if (!MergeAutoSave(audit)) db.Add(audit);
             db.Add(receipt);
             db.SaveChanges();
             cancellationToken.ThrowIfCancellationRequested();
@@ -66,6 +68,26 @@ internal sealed class SqliteWorkspaceTransaction(DankaDbContext db, SqliteTransa
         {
             throw new UseCaseException("CONSTRAINT_FAILED", "関連する記録または入力の整合性を確認してください。変更は保存されていません。");
         }
+    }
+
+    private bool MergeAutoSave(AuditEvent audit)
+    {
+        if (!AutoSaveScope.IsActive || audit.Action != "Update") return false;
+        var last = db.Set<AuditEvent>().Where(e => e.EntityId == audit.EntityId && e.EntityType == audit.EntityType)
+            .OrderByDescending(e => e.Sequence).FirstOrDefault();
+        if (last is not { Action: "Update" } || last.ActorUserId != audit.ActorUserId ||
+            last.OccurredAtUtc > audit.OccurredAtUtc || audit.OccurredAtUtc - last.OccurredAtUtc > TimeSpan.FromSeconds(60))
+            return false;
+        if (JsonNode.Parse(last.BeforeAfterJson) is not JsonObject previous ||
+            previous["autoSave"]?.GetValueKind() != System.Text.Json.JsonValueKind.True ||
+            previous["changes"] is not JsonObject original || !original.ContainsKey("before") ||
+            JsonNode.Parse(audit.BeforeAfterJson) is not JsonObject latest ||
+            latest["changes"] is not JsonObject changes || !changes.ContainsKey("after"))
+            return false;
+        changes["before"] = original["before"]?.DeepClone();
+        last.BeforeAfterJson = latest.ToJsonString();
+        last.OccurredAtUtc = audit.OccurredAtUtc;
+        return true;
     }
 
     public async ValueTask DisposeAsync()

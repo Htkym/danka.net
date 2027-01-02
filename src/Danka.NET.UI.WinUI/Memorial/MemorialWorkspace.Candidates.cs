@@ -19,21 +19,10 @@ internal sealed partial class MemorialWorkspace
     private string year = DateTime.Today.Year.ToString();
     private Element Candidates()
     {
-        var confirmed = rules.Where(rule => rule.Snapshot.Status == RuleSetStatus.Confirmed).ToDictionary(r => r.Id);
-        if (confirmed.Count == 0)
-            return Empty("算定に使える確定済みの規則がありません。",
-                Btn("OpenRuleVersions", "年忌規則を開く", () => SelectSection(Section.Rules)));
+        if (rules.Count == 0)
+            return Empty("年忌設定が見つかりません。", Btn("OpenRuleSettings", "年忌・忌日設定を開く", () => SelectSection(Section.Rules)));
         var conditions = Toolbar(
-            Choice<Guid>("CandidateRule", "確定規則版", (Guid[])[Guid.Empty, .. confirmed.Keys], selectedRuleId,
-                id => id == Guid.Empty ? "版を選択" : $"{confirmed[id].NameRaw}　第{confirmed[id].Snapshot.Version}版（{confirmed[id].RuleSetCode}）",
-                id =>
-                {
-                    selectedRuleId = id;
-                    if (!Runtime.Preferences.RememberRule(id) && Error.Length == 0)
-                        Error = "選択した規則版を保存できませんでした。";
-                    ClearResults();
-                    Changed();
-                }, !Dirty).Width(232),
+            RuleChoice(),
             Field("CandidateYear", "対象年", year, x => { year = x; ClearResults(); Changed(); }, !Dirty).Width(100),
             Btn("CalculateCandidates", "候補を算定", () => Run(CalculateAsync), !Dirty && selectedRuleId != Guid.Empty, primary: true),
             Allowed(Permission.ExportMemorialCsv) ? Btn("ExportMemorialCsv", "確認一覧CSV…",
@@ -45,9 +34,9 @@ internal sealed partial class MemorialWorkspace
                 .ToolTip("確認済みで宛先が一つに決まる候補のみ") : null,
             CandidatePdfButton(false), CandidatePdfButton(true));
         if (batch is null)
-            return ListArea(conditions, Empty("確定規則版と対象年を指定して候補を算定してください。"));
+            return ListArea(conditions, Empty("対象年を指定して候補を算定してください。"));
 
-        var summary = $"第{batch.RuleVersion}版　連番 {batch.InputContentSequence}　候補 {batch.Candidates.Count}件　算定不能 {batch.UnresolvedRecords.Count}件";
+        var summary = $"候補 {batch.Candidates.Count}件　算定不能 {batch.UnresolvedRecords.Count}件";
         var toolbar = VStack(8, conditions, Toolbar(
             Search("CandidateSearch", filter.Search, x => FilterCandidates(filter with { Search = x }), "俗名・戒名（法名）・世帯・年忌"),
             Switcher("CandidateFilter", ["すべて", "要確認", "算定不能", "確認済み"], (int)filter.Review,
@@ -103,10 +92,10 @@ internal sealed partial class MemorialWorkspace
     private async Task CalculateAsync(CancellationToken ct)
     {
         var rule = rules.FirstOrDefault(r => r.Id == selectedRuleId && r.Snapshot.Status == RuleSetStatus.Confirmed)
-            ?? throw new UseCaseException("RULE_REQUIRED", "確定済みの年忌規則を選択してください。");
+            ?? throw new UseCaseException("RULE_REQUIRED", "年忌設定を選択してください。");
         var target = Integer(year, "対象年");
         if (target < rule.Snapshot.EffectiveFromTargetYear || target > (rule.Snapshot.EffectiveToTargetYear ?? 9999))
-            throw new UseCaseException("YEAR_OUT_OF_RANGE", "規則の適用期間内の対象年を入力してください。");
+            throw new UseCaseException("YEAR_OUT_OF_RANGE", "選択中の年忌設定で算定できる対象年を入力してください。");
 
         ClearResults();
         var request = new PrepareMemorialSheet(target, rule.Id);

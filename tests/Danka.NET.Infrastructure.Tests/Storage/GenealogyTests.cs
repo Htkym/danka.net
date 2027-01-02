@@ -23,7 +23,7 @@ public sealed class GenealogyTests : IDisposable
             "架空院釋明信", "かくういん", new() { RawText = "明治三年春" }, "父");
         var command = new SaveKinship(Guid.NewGuid(), home.ContentChangeSequence,
             [new(Guid.NewGuid(), 0, new(parent.Id, head, KinshipKind.ParentChild, RelationLabelRaw: "実父")),
-                Link(other, head, KinshipKind.Spouse)], "続柄を確認", parent);
+                Link(other, head, KinshipKind.Spouse)], parent);
         var sequence = await Trees.SaveAsync(command);
         Assert.Equal(sequence, await Trees.SaveAsync(command));
         var loaded = await Trees.GetAsync(new(null, parent.Id));
@@ -38,10 +38,10 @@ public sealed class GenealogyTests : IDisposable
         using var db = fixture.Database.OpenContext();
         Assert.Equal(2, await db.Set<AuditEvent>().CountAsync(e => e.OperationId == command.OperationId && e.EntityType == "KinshipLink"));
         Assert.Single(db.Set<OperationReceipt>().Where(r => r.OperationId == command.OperationId));
-        var duplicate = new SaveKinship(Guid.NewGuid(), sequence, [Link(head, other, KinshipKind.Spouse)], "確認");
+        var duplicate = new SaveKinship(Guid.NewGuid(), sequence, [Link(head, other, KinshipKind.Spouse)]);
         Assert.Equal("KINSHIP_DUPLICATE", (await Assert.ThrowsAsync<UseCaseException>(() => Trees.SaveAsync(duplicate).AsTask())).Code);
         var child = new NewRelative(Guid.NewGuid(), home.HouseholdId.Value, "架空 三郎", null, "架空釋心", null, null, "長男");
-        var cyclic = new SaveKinship(Guid.NewGuid(), sequence, [Link(head, child.Id), Link(child.Id, parent.Id)], "転記", child);
+        var cyclic = new SaveKinship(Guid.NewGuid(), sequence, [Link(head, child.Id), Link(child.Id, parent.Id)], child);
         Assert.Equal("KINSHIP_CYCLE", (await Assert.ThrowsAsync<UseCaseException>(() => Trees.SaveAsync(cyclic).AsTask())).Code);
         Assert.False(await db.Set<Person>().AnyAsync(p => p.Id == child.Id));
         Assert.False(await db.Set<AuditEvent>().AnyAsync(e => e.OperationId == cyclic.OperationId));
@@ -60,7 +60,7 @@ public sealed class GenealogyTests : IDisposable
         await new PersonService(fixture.Transactions, fixture.Session, fixture.Clock).SaveAsync(person);
         var family = await CreateFamilyAsync("架空本家");
         var parent = family.Members.Single(m => m.IsRepresentative);
-        await Trees.SaveAsync(new(Guid.NewGuid(), family.ContentChangeSequence, [Link(parent.Id, person.PersonId)], "原本照合"));
+        await Trees.SaveAsync(new(Guid.NewGuid(), family.ContentChangeSequence, [Link(parent.Id, person.PersonId)]));
         var query = new GetFamilyTree(null, person.PersonId);
         var local = await Trees.GetAsync(query);
         Assert.Equal(person.PersonId, Assert.Single(local.Members).Id);
@@ -79,7 +79,7 @@ public sealed class GenealogyTests : IDisposable
         var a = home.Members.First().Id;
         var b = branch.Members.First().Id;
         var c = branch.Members.Last().Id;
-        var command = new SaveKinship(Guid.NewGuid(), branch.ContentChangeSequence, [Link(a, b), Link(b, c)], "分家");
+        var command = new SaveKinship(Guid.NewGuid(), branch.ContentChangeSequence, [Link(a, b), Link(b, c)]);
         await Trees.SaveAsync(command);
         var query = new GetFamilyTree(home.HouseholdId);
         var local = await Trees.GetAsync(query);
@@ -90,16 +90,20 @@ public sealed class GenealogyTests : IDisposable
         Assert.Equal(2, full.Links.Count);
         var link = full.Links.Single(l => l.Input.FirstPersonId == a);
         var change = new KinshipChange(link.Id, link.Revision, link.Input with { SortOrder = 3, NoteRaw = "寺務用" });
-        var reorder = new SaveKinship(Guid.NewGuid(), full.ContentChangeSequence, [change], "順番を訂正");
+        var reorder = new SaveKinship(Guid.NewGuid(), full.ContentChangeSequence, [change]);
         var sequence = await Trees.SaveAsync(reorder);
         Assert.Equal("CONFLICT", (await Assert.ThrowsAsync<UseCaseException>(() =>
             Trees.SaveAsync(reorder with { OperationId = Guid.NewGuid() }).AsTask())).Code);
-        var remove = new SaveKinship(Guid.NewGuid(), sequence, [change with { ExpectedRevision = 2, Deleted = true }], "入力違い");
+        var remove = new SaveKinship(Guid.NewGuid(), sequence, [change with { ExpectedRevision = 2, Deleted = true }]);
         await Trees.SaveAsync(remove);
         Assert.Empty((await Trees.GetAsync(query with { IncludeRelatives = true })).Links);
         Assert.Equal(2, (await Trees.GetAsync(new(branch.HouseholdId))).Members.Count);
         using var db = fixture.Database.OpenContext();
-        Assert.Equal("入力違い", db.Set<KinshipLink>().Single(l => l.Id == link.Id).DeleteReason);
+        var removed = db.Set<KinshipLink>().Single(l => l.Id == link.Id);
+        Assert.True(removed.IsDeleted);
+        Assert.Null(removed.DeleteReason);
+        Assert.Equal(fixture.AdministratorId, removed.DeletedByUserId);
+        Assert.Contains(db.Set<AuditEvent>(), e => e.OperationId == remove.OperationId && e.EntityId == link.Id && e.Action == "Delete");
         fixture.Session.Lock();
         await fixture.SignInAsync("viewer");
         Assert.Equal(2, (await Trees.GetAsync(query)).Members.Count);

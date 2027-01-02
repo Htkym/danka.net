@@ -14,10 +14,9 @@ public sealed partial class MapService
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.RevisionId == Guid.Empty || request.ShapeId == Guid.Empty || request.ExpectedRevision < 1 || request.Result is not (VerificationStatus.Confirmed or VerificationStatus.NeedsReview)) throw Invalid();
-        InputValidation.Text(request.Reason, "照合理由", 4096, required: true);
         return executor.ExecuteAsync(request.OperationId, "MapShape.Verify.v1", Permission.EditDraftMap, request,
             (operation, input, token) => VerifyCoreAsync(operation, new(input.OperationId, input.RevisionId, input.ExpectedRevision,
-                [input.ShapeId], input.Result, input.Reason), token), cancellationToken);
+                [input.ShapeId], input.Result), token), cancellationToken);
     }
 
     public ValueTask<MapSaveResult> VerifyShapesAsync(VerifyMapShapes request, CancellationToken cancellationToken = default)
@@ -25,7 +24,6 @@ public sealed partial class MapService
         ArgumentNullException.ThrowIfNull(request);
         if (request.RevisionId == Guid.Empty || request.ExpectedRevision < 1 || request.ShapeIds is not { Count: >= 1 and <= 1000 } ||
             request.Result is not (VerificationStatus.Confirmed or VerificationStatus.NeedsReview)) throw Invalid();
-        InputValidation.Text(request.Reason, "照合理由", 4096, required: true);
         return executor.ExecuteAsync(request.OperationId, "MapShapes.Verify.v1", Permission.EditDraftMap,
             request with { ShapeIds = request.ShapeIds.ToArray() }, VerifyCoreAsync, cancellationToken);
     }
@@ -34,7 +32,6 @@ public sealed partial class MapService
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.RevisionId == Guid.Empty || request.ExpectedRevision < 1) throw Invalid();
-        InputValidation.Text(request.Reason, "公開理由", 2048);
         long verified = -1;
         return executor.ExecuteAsync(request.OperationId, "MapRevision.Publish.v1", Permission.PublishMap, request,
             (operation, input, ct) => operation.Transaction.ContentChangeSequence == verified
@@ -46,7 +43,6 @@ public sealed partial class MapService
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.RevisionId == Guid.Empty || request.ExpectedRevision < 1) throw Invalid();
-        InputValidation.Text(request.Reason, "背景承認理由", 2048, required: true);
         long verified = -1;
         return executor.ExecuteAsync(request.OperationId, "MapVisitorBackground.Approve.v1", Permission.ApproveVisitorBackground, request,
             (operation, input, ct) => operation.Transaction.ContentChangeSequence == verified
@@ -58,7 +54,6 @@ public sealed partial class MapService
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.ApprovalId == Guid.Empty || request.ExpectedRevision < 1) throw Invalid();
-        InputValidation.Text(request.Reason, "背景承認取消理由", 2048, required: true);
         return executor.ExecuteAsync(request.OperationId, "MapVisitorBackground.Revoke.v1", Permission.ApproveVisitorBackground, request, RevokeCoreAsync, cancellationToken);
     }
 
@@ -86,11 +81,11 @@ public sealed partial class MapService
             {
                 Id = Guid.NewGuid(), MapDocumentId = document.Id, SourceRevisionId = revision.Id, ShapeId = shape.ShapeId, BurialSpaceId = spaceId,
                 ContentDigest = MapContentDigest.Evidence(content, content.Shapes[index], internalAsset), Result = request.Result,
-                CheckedByUserId = operation.ActorId, CheckedAtUtc = operation.Time, ReasonRaw = request.Reason
+                CheckedByUserId = operation.ActorId, CheckedAtUtc = operation.Time
             };
             repository.Add(evidence);
             shape.VerificationRecordId = evidence.Id;
-            operation.Audit(nameof(MapVerificationRecord), evidence.Id, "Verify", request.Reason, new { revision.Id, shape.ShapeId, spaceId, request.Result, evidence.ContentDigest });
+            operation.Audit(nameof(MapVerificationRecord), evidence.Id, "Verify", new { revision.Id, shape.ShapeId, spaceId, request.Result, evidence.ContentDigest });
         }
         if (selected.Count != 0) throw new UseCaseException("MAP_SHAPE_UNLINKED", "対象の図形を確認してください。");
         repository.Update(revision);
@@ -112,21 +107,19 @@ public sealed partial class MapService
             throw new UseCaseException("MAP_DIGEST_INVALID", "地図の保存内容を確認できません。下書きを読み直してください。");
         await ValidateVisitorApprovalAsync(repository, document, revision, token).ConfigureAwait(false);
         var issues = await PublicationIssuesAsync(operation.Transaction, document, revision, token).ConfigureAwait(false);
-        if (issues.Count != 0 && string.IsNullOrWhiteSpace(request.Reason)) throw new UseCaseException("MAP_PUBLICATION_REASON_REQUIRED", "未紐付け・未確認・要確認の区画を含む公開には理由が必要です。");
 
         var old = document.PublishedRevisionId is { } publishedId ? await repository.FindRevisionAsync(publishedId, token).ConfigureAwait(false) : null;
         if (old is not null)
         {
             if (old.MapDocumentId != document.Id || old.Status != MapRevisionStatus.Published) throw new UseCaseException("MAP_PUBLICATION_INVALID", "現在の公開版を確認してください。");
             await repository.SupersedeAsync(old, token).ConfigureAwait(false);
-            operation.Audit(nameof(MapRevision), old.Id, "Supersede", request.Reason, new { before = MapRevisionStatus.Published, after = MapRevisionStatus.Superseded });
+            operation.Audit(nameof(MapRevision), old.Id, "Supersede", new { before = MapRevisionStatus.Published, after = MapRevisionStatus.Superseded });
         }
         revision.Status = MapRevisionStatus.Published; revision.PublishedByUserId = operation.ActorId; revision.PublishedAtUtc = operation.Time;
-        revision.PublicationNoteRaw = issues.Count == 0 ? null : request.Reason;
         document.PublishedRevisionId = revision.Id;
         repository.Update(revision); repository.Update(document);
-        operation.Audit(nameof(MapRevision), revision.Id, "Publish", request.Reason, new { issues, revision.PublicationNoteRaw });
-        operation.Audit(nameof(MapDocument), document.Id, "SetPublishedRevision", request.Reason, new { document.PublishedRevisionId });
+        operation.Audit(nameof(MapRevision), revision.Id, "Publish", new { issues });
+        operation.Audit(nameof(MapDocument), document.Id, "SetPublishedRevision", new { document.PublishedRevisionId });
         return new(document.Id, checked(document.Revision + 1), revision.Id, checked(request.ExpectedRevision + 1), operation.ResultContentSequence);
     }
 
@@ -145,12 +138,12 @@ public sealed partial class MapService
         {
             Id = Guid.NewGuid(), MapDocumentId = document.Id, AssetId = assetId, PlaintextSha256 = asset.PlaintextSha256,
             PlacementDigest = MapContentDigest.VisitorPlacement(background, asset.PlaintextSha256, revision.CanvasWidth, revision.CanvasHeight), Status = ApprovalStatus.Approved,
-            ApprovedByUserId = operation.ActorId, ApprovedAtUtc = operation.Time, ReviewNoteRaw = request.Reason
+            ApprovedByUserId = operation.ActorId, ApprovedAtUtc = operation.Time
         };
         repository.Add(approval);
         revision.VisitorBackgroundApprovalId = approval.Id;
         repository.Update(revision);
-        operation.Audit(nameof(VisitorBackgroundApproval), approval.Id, "Approve", request.Reason, new { revision.Id, approval.AssetId, approval.PlacementDigest });
+        operation.Audit(nameof(VisitorBackgroundApproval), approval.Id, "Approve", new { revision.Id, approval.AssetId, approval.PlacementDigest });
         return new(document.Id, document.Revision, revision.Id, checked(request.ExpectedRevision + 1), operation.ResultContentSequence);
     }
 
@@ -160,7 +153,7 @@ public sealed partial class MapService
         CheckRevision(request.ApprovalId, request.ExpectedRevision, approval);
         if (approval!.Status != ApprovalStatus.Approved) throw new UseCaseException("MAP_APPROVAL_REVOKED", "この背景承認はすでに取り消されています。");
         approval.Status = ApprovalStatus.Revoked;
-        operation.Audit(nameof(VisitorBackgroundApproval), approval.Id, "Revoke", request.Reason, new { before = ApprovalStatus.Approved, after = ApprovalStatus.Revoked });
+        operation.Audit(nameof(VisitorBackgroundApproval), approval.Id, "Revoke", new { before = ApprovalStatus.Approved, after = ApprovalStatus.Revoked });
         return new(approval.Id, checked(request.ExpectedRevision + 1), operation.ResultContentSequence);
     }
 
@@ -224,6 +217,7 @@ public sealed partial class MapService
         var linked = new HashSet<Guid>();
         foreach (var shape in content.Shapes)
         {
+            if (shape.Role != MapShapeRole.Slot) continue;
             if (shape.BurialSpaceId is not { } spaceId) { issues.Add(new("UnlinkedShape", "紐付け先がない図形です。", shape.ShapeId)); continue; }
             linked.Add(spaceId);
             if (!checks.TryGetValue(spaceId, out var status)) throw new UseCaseException("MAP_SPACE_INVALID", "紐付け先の区画を確認してください。");

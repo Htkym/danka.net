@@ -39,7 +39,7 @@ public sealed partial class AdminSecurityService(IWorkspaceTransactionFactory tr
         var metadata = JsonSerializer.SerializeToUtf8Bytes(new
         {
             request.Id, request.ExpectedRevision, request.LoginName, request.DisplayName,
-            request.Role, request.Status, request.Reason, hasPassword
+            request.Role, request.Status, hasPassword
         });
         string digest;
         try { digest = Convert.ToHexString(SHA256.HashData(metadata)); }

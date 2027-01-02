@@ -59,9 +59,7 @@ internal sealed partial class RosterWorkspace
             _ => null
         }, draft.Revision > 0 && Allowed(Permission.DeleteOrRestore) && !Dirty ?
             Btn("RosterDeleteRestore", action + "…", () => { deleting = true; Changed(); }) : null).WithKey(draft.Id.ToString());
-        var needsReason = Dirty && draft.Revision > 0;
-        return Detail(Title(draft), body, Escape, deleting ? action : "保存", needsReason ? reason : null,
-            needsReason ? text => { reason = text; DetailChanged(); } : null,
+        return Detail(Title(draft), body, Escape, deleting ? action : draft.Revision == 0 ? "登録する" : "保存",
             deleting ? Badge(action, true) : parent is { } id ? Btn("BackToHousehold", $"‹　{names[id]}", Escape).SubtleButton() : null);
     }
 
@@ -101,7 +99,7 @@ internal sealed partial class RosterWorkspace
         {
             if (h.Id != current?.Id) Navigate(ct => FamilyByIdAsync(h.Id, ct, h.IsDeleted));
         }, filter.Trash ? null : h => Component<RelatedRows, RelatedProps>(new(this, h.Id, generation)).WithKey(h.Id.ToString()),
-        ("世帯名", 156, h => h.DisplayNameRaw), ("世帯番号", 120, h => h.HouseholdCode), ("読み", 148, h => h.ReadingRaw),
+        ("世帯名", 156, h => h.DisplayNameRaw), ("世帯番号", 120, h => h.HouseholdCode), ("代表者よみ", 148, h => h.RepresentativeReading),
         ("地区", 112, h => LookupName(h.DistrictId)), ("区分", 108, h => LookupName(h.CategoryId)),
         ("代表者", 148, h => h.RepresentativeName ?? "未指定"), ("電話番号", 144, h => h.PhoneRaw), ("住所", 256, h => h.AddressRaw));
 

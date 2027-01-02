@@ -300,12 +300,16 @@ public sealed partial class ReportPdfRenderer : IReportPdfRenderer
             if (!bounds.Fits(map.Width, map.Height, plot.RotationDegrees, plot.Polygon))
                 throw new UseCaseException("MAP_SHAPE_INVALID", "図形の位置を確認してください。");
             layout.Plot(graphics, bounds, plot.RotationDegrees, plot.Polygon, pen, fill);
+            if (string.IsNullOrWhiteSpace(plot.Code)) continue;
             var frame = layout.Rectangle(bounds.LabelBounds(plot.RotationDegrees, plot.Polygon));
+            if (plot.IsStructure) frame = new(frame.X, frame.Y, frame.Width, Math.Min(18, frame.Height));
             var printedHeight = DrawPlotCode(graphics, plot.Code, frame);
             if (map.Markers is { Count: > 0 })
                 layout.Reserve(new XRect(frame.X, frame.Y + (frame.Height - printedHeight) / 2, frame.Width, printedHeight));
         }
-        layout.Facilities(graphics, Font(10), map.Markers);
+        var markerFont = Font(10);
+        foreach (var marker in map.Markers ?? [])
+            layout.Facility(graphics, markerFont, marker.Kind, marker.Position, marker.LabelRaw);
     }
 
     private static double DrawPlotCode(XGraphics graphics, string code, XRect bounds)

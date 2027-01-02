@@ -1,5 +1,6 @@
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Ledger;
+using Danka.NET.Application.Maps;
 using Danka.NET.Application.Security;
 using Danka.NET.Application.Storage;
 using Danka.NET.Domain.Dates;
@@ -13,7 +14,8 @@ public sealed partial class BurialService
     public ValueTask<LedgerSaveResult> SaveSiteAsync(SaveBurialSite request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(request.Input);
-        ValidateCatalogChange(BurialSiteInputValidator.ValidateFirst(request.Input), request.Reason, request.ExpectedRevision);
+        ValidationGuard.EnsureValid(BurialSiteInputValidator.ValidateFirst(request.Input));
+        if (request.CreateMap && request.ExpectedRevision != 0) throw Invalid();
         return executor.ExecuteAsync(request.OperationId, "BurialSite.Save.v1", Permission.EditLedger, request, async (operation, input, token) =>
         {
             var repository = operation.Transaction.Burials;
@@ -24,11 +26,25 @@ public sealed partial class BurialService
             {
                 row = new BurialSite { Id = input.SiteId }; repository.Add(row);
                 var root = new LocationNode { Id = Guid.NewGuid(), BurialSiteId = row.Id, Kind = LocationKind.Root, NameRaw = "全体" };
-                repository.Add(root); operation.Audit(nameof(LocationNode), root.Id, "Create", null, root);
+                repository.Add(root); operation.Audit(nameof(LocationNode), root.Id, "Create", root);
+                if (input.CreateMap)
+                {
+                    var map = new MapDocument { Id = Guid.NewGuid(), BurialSiteId = row.Id, InternalNameRaw = input.Input.NameRaw, Status = MapDocumentStatus.Active };
+                    var revision = new MapRevision
+                    {
+                        Id = Guid.NewGuid(), MapDocumentId = map.Id, SchemaVersion = MapRevision.CurrentSchemaVersion,
+                        Version = 1, Status = MapRevisionStatus.Draft, CoordinateUnit = CoordinateUnit.LocalUnit,
+                        CanvasWidth = 1000, CanvasHeight = 700, ContentDigest = MapContentDigest.Revision(new(1000, 700, []), null, null)
+                    };
+                    operation.Transaction.Maps.Add(map);
+                    operation.Transaction.Maps.Add(revision);
+                    operation.Audit(nameof(MapDocument), map.Id, "Create", map);
+                    operation.Audit(nameof(MapRevision), revision.Id, "CreateDraft", revision);
+                }
             }
             else repository.Update(row);
             row.NameRaw = input.Input.NameRaw; row.Kind = input.Input.Kind; row.NoteRaw = input.Input.NoteRaw;
-            operation.Audit(nameof(BurialSite), row.Id, before is null ? "Create" : "Update", input.Reason, new { before, after = input.Input });
+            operation.Audit(nameof(BurialSite), row.Id, before is null ? "Create" : "Update", new { before, after = input.Input });
             return new LedgerSaveResult(row.Id, checked(input.ExpectedRevision + 1), operation.ResultContentSequence);
         }, cancellationToken);
     }
@@ -36,7 +52,7 @@ public sealed partial class BurialService
     public ValueTask<LedgerSaveResult> SaveLocationAsync(SaveLocation request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(request.Input);
-        ValidateCatalogChange(LocationInputValidator.ValidateFirst(request.Input), request.Reason, request.ExpectedRevision);
+        ValidationGuard.EnsureValid(LocationInputValidator.ValidateFirst(request.Input));
         return executor.ExecuteAsync(request.OperationId, "Location.Save.v1", Permission.EditLedger, request, async (operation, input, token) =>
         {
             var repository = operation.Transaction.Burials;
@@ -50,7 +66,7 @@ public sealed partial class BurialService
             if (row is null) { row = new LocationNode { Id = input.LocationId, BurialSiteId = value.BurialSiteId, ParentId = value.ParentId, Kind = value.Kind }; repository.Add(row); }
             else repository.Update(row);
             row.NameRaw = value.NameRaw; row.CodeRaw = value.CodeRaw; row.SortOrder = value.SortOrder;
-            operation.Audit(nameof(LocationNode), row.Id, before is null ? "Create" : "Update", input.Reason, new { before, after = value });
+            operation.Audit(nameof(LocationNode), row.Id, before is null ? "Create" : "Update", new { before, after = value });
             return new LedgerSaveResult(row.Id, checked(input.ExpectedRevision + 1), operation.ResultContentSequence);
         }, cancellationToken);
     }
@@ -58,7 +74,7 @@ public sealed partial class BurialService
     public ValueTask<LedgerSaveResult> SaveSpaceAsync(SaveBurialSpace request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request); ArgumentNullException.ThrowIfNull(request.Input);
-        ValidateCatalogChange(BurialSpaceInputValidator.ValidateFirst(request.Input), request.Reason, request.ExpectedRevision);
+        ValidationGuard.EnsureValid(BurialSpaceInputValidator.ValidateFirst(request.Input));
         return executor.ExecuteAsync(request.OperationId, "BurialSpace.Save.v1", Permission.EditLedger, request, async (operation, input, token) =>
         {
             var repository = operation.Transaction.Burials;
@@ -67,13 +83,18 @@ public sealed partial class BurialService
             if (row?.IsDeleted == true) throw new UseCaseException("RECORD_DELETED", "この区画は削除されています。復元してから編集してください。");
             var data = input.Input;
             if ((await repository.FindLocationAsync(data.NumberingScopeNodeId, token).ConfigureAwait(false)) is not { } location || location.BurialSiteId != data.BurialSiteId) throw Invalid();
-            if (row is not null && (row.BurialSiteId != data.BurialSiteId || row.NumberingScopeNodeId != data.NumberingScopeNodeId))
-                throw new UseCaseException("SPACE_MOVE_UNSUPPORTED", "区画の施設・番号範囲は変更できません。");
-            if (data.UsageStatus is UsageStatus.Vacant or UsageStatus.UnderMaintenance && await repository.HasOccupantsAsync(input.SpaceId, token).ConfigureAwait(false))
-                throw new UseCaseException("SPACE_OCCUPIED", "現在使用者または納骨記録がある区画を空きや整備中にはできません。");
+            if (row is not null && row.BurialSiteId != data.BurialSiteId)
+                throw new UseCaseException("SPACE_MOVE_UNSUPPORTED", "別の施設には移動できません。");
+            if (row is not null && row.NumberingScopeNodeId != data.NumberingScopeNodeId &&
+                await repository.HasSpaceCodesAsync(data.NumberingScopeNodeId, [SearchText.Identity(data.CodeRaw)], token).ConfigureAwait(false))
+                throw new UseCaseException("SPACE_CODE_EXISTS", "移動先に同じ番号があります。ごみ箱も確認してください。");
+            if (row is not null && (data.UsageStatus is UsageStatus.Vacant or UsageStatus.UnderMaintenance ||
+                (row.Kind == BurialSpaceKind.MemorialTabletSlot) != (data.Kind == BurialSpaceKind.MemorialTabletSlot)) &&
+                await repository.HasOccupantsAsync(input.SpaceId, token).ConfigureAwait(false))
+                throw new UseCaseException("SPACE_OCCUPIED", "使用者・納骨・位牌の登録があるため、使用状況または種別を変更できません。");
             var before = row is null ? null : BurialMappingProfileMaps.MapToBurialSpaceInput(row);
             if (row is null) { row = new BurialSpace { Id = input.SpaceId }; repository.Add(row); } else repository.Update(row);
-            ApplySpace(operation, row, data, before, input.Reason);
+            ApplySpace(operation, row, data, before);
             return new LedgerSaveResult(row.Id, checked(input.ExpectedRevision + 1), operation.ResultContentSequence);
         }, cancellationToken);
     }
@@ -98,13 +119,13 @@ public sealed partial class BurialService
                 var data = new BurialSpaceInput(input.SiteId, input.ScopeId, codes[i], input.Kind,
                     CheckStatus: input.LocationEvidence is null ? VerificationStatus.Unverified : VerificationStatus.Confirmed,
                     CheckReasonRaw: input.LocationEvidence, RestrictionStatus: input.Restriction);
-                ApplySpace(operation, row, data, null, null);
+                ApplySpace(operation, row, data, null);
             }
             return new LedgerSaveResult(input.FirstSpaceId, 1, operation.ResultContentSequence);
         }, cancellationToken);
     }
 
-    internal static void ApplySpace(WorkspaceOperation operation, BurialSpace row, BurialSpaceInput data, BurialSpaceInput? before, string? reason)
+    internal static void ApplySpace(WorkspaceOperation operation, BurialSpace row, BurialSpaceInput data, BurialSpaceInput? before)
     {
         row.BurialSiteId = data.BurialSiteId; row.NumberingScopeNodeId = data.NumberingScopeNodeId;
         row.CodeRaw = data.CodeRaw; row.CodeKey = SearchText.Identity(data.CodeRaw); row.Kind = data.Kind; row.UsageStatus = data.UsageStatus;
@@ -115,12 +136,12 @@ public sealed partial class BurialService
         }
         row.CheckStatus = data.CheckStatus; row.CheckReasonRaw = data.CheckReasonRaw;
         row.RestrictionStatus = data.RestrictionStatus; row.RestrictionNoteRaw = data.RestrictionNoteRaw; row.NoteRaw = data.NoteRaw;
-        operation.Audit(nameof(BurialSpace), row.Id, before is null ? "Create" : "Update", reason, new { before, after = data, row.CheckedByUserId, row.CheckedAtUtc });
+        operation.Audit(nameof(BurialSpace), row.Id, before is null ? "Create" : "Update", new { before, after = data, row.CheckedByUserId, row.CheckedAtUtc });
     }
 
     public ValueTask<LedgerSaveResult> SetDeletedAsync(SetBurialSpaceDeleted request, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(request); InputValidation.Text(request.Reason, "削除・復元理由", 2048, true);
+        ArgumentNullException.ThrowIfNull(request);
         return executor.ExecuteAsync(request.OperationId, "BurialSpace.SetDeleted.v1", Permission.DeleteOrRestore, request, async (operation, input, token) =>
         {
             var repository = operation.Transaction.Burials;
@@ -128,18 +149,11 @@ public sealed partial class BurialService
             if (row is null || input.ExpectedRevision < 1 || row.Revision != input.ExpectedRevision) throw Conflict();
             if (row.IsDeleted == input.Deleted) throw new UseCaseException("STATE_UNCHANGED", "すでに指定した状態です。");
             if (input.Deleted && (await repository.HasOccupantsAsync(row.Id, token).ConfigureAwait(false) || await repository.HasMapLinksAsync(row.Id, token).ConfigureAwait(false)))
-                throw new UseCaseException("HAS_DEPENDENCIES", "使用者・納骨・保持中の地図版との関連があるため、この区画を削除できません。");
+                throw new UseCaseException("HAS_DEPENDENCIES", "使用者・納骨・位牌・図面との関連があるため、この区画を削除できません。");
             row.IsDeleted = input.Deleted; row.DeletedAtUtc = input.Deleted ? operation.Time : null;
-            row.DeletedByUserId = input.Deleted ? operation.ActorId : null; row.DeleteReason = input.Deleted ? input.Reason : null;
-            operation.Audit(nameof(BurialSpace), row.Id, input.Deleted ? "Delete" : "Restore", input.Reason, new { before = !input.Deleted, after = input.Deleted });
+            row.DeletedByUserId = input.Deleted ? operation.ActorId : null; row.DeleteReason = null;
+            operation.Audit(nameof(BurialSpace), row.Id, input.Deleted ? "Delete" : "Restore", new { before = !input.Deleted, after = input.Deleted });
             return new LedgerSaveResult(row.Id, checked(input.ExpectedRevision + 1), operation.ResultContentSequence);
         }, cancellationToken);
-    }
-
-    private static void ValidateCatalogChange(ZenValidation.ValidationResult result, string? reason, long revision)
-    {
-        if (result.IsValid || result[0].ErrorCode == "REFERENCE_INVALID")
-            InputValidation.Text(reason, "変更理由", 2048, revision != 0);
-        ValidationGuard.EnsureValid(result);
     }
 }

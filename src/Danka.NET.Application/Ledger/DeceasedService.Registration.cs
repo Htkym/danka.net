@@ -44,7 +44,7 @@ public sealed partial class DeceasedService
         if (request.ExpectedPersonRevision == 0)
         {
             if (person is not null) throw LedgerValidation.Conflict();
-            PersonService.Store(operation, personId, TranscribedPerson(record.Input), "過去帳から転記");
+            PersonService.Store(operation, personId, TranscribedPerson(record.Input));
         }
         else
         {
@@ -67,8 +67,7 @@ public sealed partial class DeceasedService
         if (request.Interment is { } destination)
         {
             if (destination.Date is { } date) BurialService.ValidateOrder(record.Input.DeathDate, date);
-            await BurialService.PlaceAsync(operation, Guid.NewGuid(), result.Id, destination, EntryKind.Baseline, null,
-                "逝去に伴う納骨", token).ConfigureAwait(false);
+            await BurialService.PlaceAsync(operation, Guid.NewGuid(), result.Id, destination, EntryKind.Baseline, null, token).ConfigureAwait(false);
         }
         return result;
     }
@@ -82,11 +81,10 @@ public sealed partial class DeceasedService
         if (change.PersonId == previous || !await homes.IsActivePersonAsync(change.PersonId, token).ConfigureAwait(false) ||
             await operation.Transaction.People.HasDeceasedAsync(change.PersonId, Guid.Empty, token).ConfigureAwait(false))
             throw new UseCaseException("SUCCESSOR_INVALID", "新代表者には存命の人物を指定してください。");
-        const string reason = "逝去に伴う代表者変更";
         home.RepresentativePersonId = change.PersonId;
         homes.Update(home);
-        await HouseholdService.EnsureRepresentativeLinkAsync(operation, home.Id, change.PersonId, reason, token).ConfigureAwait(false);
-        operation.Audit(nameof(Household), home.Id, "ChangeRepresentative", reason,
+        await HouseholdService.EnsureRepresentativeLinkAsync(operation, home.Id, change.PersonId, token).ConfigureAwait(false);
+        operation.Audit(nameof(Household), home.Id, "ChangeRepresentative",
             new { before = new { RepresentativePersonId = previous }, after = new { home.RepresentativePersonId } });
     }
 

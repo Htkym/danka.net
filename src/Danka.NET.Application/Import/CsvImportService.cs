@@ -61,7 +61,7 @@ public sealed class CsvImportService(IWorkspaceTransactionFactory transactions, 
             };
             transaction.Imports.Add(batch);
             inspection.Stage(new CsvWriter(operation, batch), token);
-            operation.Audit(nameof(CsvImportBatch), batch.Id, "ApproveCsvImport", null,
+            operation.Audit(nameof(CsvImportBatch), batch.Id, "ApproveCsvImport",
                 new { batch.Kind, batch.EncodingName, batch.RowCount, batch.RecordCount, input.Digest });
             return new CsvImportResult(batch.Id, rows.Length, false, operation.ResultContentSequence);
         }, cancellationToken);
@@ -75,7 +75,7 @@ public sealed class CsvImportService(IWorkspaceTransactionFactory transactions, 
         ArgumentNullException.ThrowIfNull(request);
         if (!request.Approved || request.BatchId == Guid.Empty)
             throw new UseCaseException("CSV_APPROVAL", "一括取消の対象を確認してください。");
-        InputValidation.Text(request.Reason, "取消理由", 2048, true);
+        InputValidation.Text(request.Note, "取消メモ", 2048);
         try
         {
             return await executor.ExecuteAsync(request.OperationId, "CsvImport.Undo.v1", Permission.DeleteOrRestore, request,
@@ -84,8 +84,8 @@ public sealed class CsvImportService(IWorkspaceTransactionFactory transactions, 
                     var batch = await operation.Transaction.Imports.StageUndoAsync(input.BatchId, token).ConfigureAwait(false);
                     batch.CancelledByUserId = operation.ActorId;
                     batch.CancelledAtUtc = operation.Time;
-                    batch.CancelReason = input.Reason;
-                    operation.Audit(nameof(CsvImportBatch), batch.Id, "UndoCsvImport", input.Reason,
+                    batch.CancelReason = input.Note;
+                    operation.Audit(nameof(CsvImportBatch), batch.Id, "UndoCsvImport",
                         new { batch.Kind, batch.RowCount, batch.RecordCount });
                     return new CsvImportResult(batch.Id, batch.RowCount, true, operation.ResultContentSequence);
                 }, cancellationToken).ConfigureAwait(false);

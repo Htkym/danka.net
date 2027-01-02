@@ -50,7 +50,7 @@ internal sealed class SqliteAdminRepository(DankaDbContext db) : IAdminRepositor
             .OrderByField(row => row.Sequence, SortDirection.Descending).Page(take: request.Limit);
         var events = await query.Apply(page).ToArrayAsync(cancellationToken).ConfigureAwait(false);
         return events.Select(value => new AuditEventDetails(value.Sequence, value.OccurredAtUtc, value.ActorKind,
-            value.ActorUserId, value.EntityType, value.EntityId, value.Action, null,
+            value.ActorUserId, value.EntityType, value.EntityId, value.Action,
             PortableTableCodec.RedactAuditJson(value.BeforeAfterJson))).ToArray();
     }
 

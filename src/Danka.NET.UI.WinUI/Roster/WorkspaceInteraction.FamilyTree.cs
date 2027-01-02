@@ -63,7 +63,7 @@ public sealed partial class WorkspaceInteraction
         static string? Optional(TextBox box) => Blank(box) ? null : box.Text;
     }
 
-    internal async ValueTask<(KinshipLinkInput Input, string Reason)?> EditKinshipAsync(string name, KinshipLinkInput input, string? labelFor, CancellationToken ct)
+    internal async ValueTask<KinshipLinkInput?> EditKinshipAsync(string name, KinshipLinkInput input, string? labelFor, CancellationToken ct)
     {
         var dialog = Dialog("つながりを訂正", "");
         var spouse = input.Kind == KinshipKind.Spouse;
@@ -71,30 +71,13 @@ public sealed partial class WorkspaceInteraction
         AutomationProperties.SetAutomationId(special, "EditTreeLineage");
         var label = TreeField("EditTreeLabel", labelFor is null ? "続柄の表記" : $"{labelFor}の枠に添える続柄", 128, input.RelationLabelRaw);
         var note = TreeField("EditTreeNote", "備考（寺務用）", 4096, input.NoteRaw);
-        var reason = TreeField("EditTreeReason", "変更理由（必須）", 2048);
         dialog.Content = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = name, TextWrapping = TextWrapping.Wrap },
-            special, label, note, reason } };
-        if (!await ConfirmKinshipAsync(dialog, reason, "訂正する", ct)) return null;
-        var lineage = special.IsChecked != true ? LineageKind.Standard : spouse ? LineageKind.FormerSpouse : LineageKind.Adopted;
-        return (input with { LineageKind = lineage, RelationLabelRaw = label.Text.Length == 0 ? null : label.Text,
-            NoteRaw = note.Text.Length == 0 ? null : note.Text }, reason.Text);
-    }
-
-    internal async ValueTask<string?> RemoveKinshipAsync(string name, CancellationToken ct)
-    {
-        var dialog = Dialog("家系図のつながりを解除しますか。", "");
-        var reason = TreeField("RemoveTreeReason", "解除理由（必須）", 2048);
-        dialog.Content = new StackPanel { Spacing = 12, Children =
-            { new TextBlock { Text = $"{name}との線を外します。名簿と過去帳の記録は残ります。", TextWrapping = TextWrapping.Wrap }, reason } };
-        return await ConfirmKinshipAsync(dialog, reason, "解除する", ct) ? reason.Text : null;
-    }
-
-    private static ValueTask<bool> ConfirmKinshipAsync(ContentDialog dialog, TextBox reason, string action, CancellationToken ct)
-    {
-        dialog.PrimaryButtonText = action;
-        dialog.IsPrimaryButtonEnabled = false;
-        reason.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(reason.Text);
+            special, label, note } };
         dialog.CloseButtonText = "キャンセル";
-        return ShowAsync(dialog, answer => answer == ContentDialogResult.Primary, ct);
+        dialog.PrimaryButtonText = "訂正する";
+        if (!await ShowAsync(dialog, answer => answer == ContentDialogResult.Primary, ct)) return null;
+        var lineage = special.IsChecked != true ? LineageKind.Standard : spouse ? LineageKind.FormerSpouse : LineageKind.Adopted;
+        return input with { LineageKind = lineage, RelationLabelRaw = label.Text.Length == 0 ? null : label.Text,
+            NoteRaw = note.Text.Length == 0 ? null : note.Text };
     }
 }

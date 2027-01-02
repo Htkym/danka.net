@@ -15,6 +15,5 @@ public interface IMemorialRepository
     ValueTask<IReadOnlyDictionary<Guid, RegisterEntry>> ReadRegisterAsync(IReadOnlyCollection<Guid> ids, CancellationToken token);
     void Add(MemorialRuleSet value);
     void Add(MemorialRuleItem value);
-    void Remove(MemorialRuleItem value);
     void Update(MemorialRuleSet value);
 }

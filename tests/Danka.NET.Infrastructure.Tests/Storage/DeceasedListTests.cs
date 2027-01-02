@@ -47,10 +47,10 @@ public sealed class DeceasedListTests
         Assert.Null(rows[2].RecordedAgeText);
         await service.SaveAsync(earlier with
         {
-            OperationId = Guid.NewGuid(), ExpectedRevision = 1, Reason = "原本照合", Households = [links[1]],
+            OperationId = Guid.NewGuid(), ExpectedRevision = 1, Households = [links[1]],
             Input = earlier.Input with { DharmaNameRaw = "照合後の法名" }
         });
-        await service.SetDeletedAsync(new(Guid.NewGuid(), second, 1, true, "原本照合"));
+        await service.SetDeletedAsync(new(Guid.NewGuid(), second, 1, true));
         await fixture.SignInAsync("viewer");
         var changed = await service.ListAsync();
         Assert.Equal([extra, first], changed.Select(x => x.Id));

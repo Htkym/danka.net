@@ -31,7 +31,7 @@ public sealed class SearchDirectoryHandler(IWorkspaceTransactionFactory transact
                 await transaction.Households.ListHouseholdAsync(key, null, null, false, Limit, token).ConfigureAwait(false),
                 await transaction.People.ListPersonAsync(key, null, false, Limit, token).ConfigureAwait(false),
                 await transaction.People.ListDeceasedAsync(key, null, false, Limit, token).ConfigureAwait(false),
-                await transaction.Burials.ListBurialSpaceAsync(null, null, key, false, null, Limit, token).ConfigureAwait(false));
+                await transaction.Burials.ListBurialSpaceAsync(null, null, key, false, null, Limit, false, token).ConfigureAwait(false));
         }, cancellationToken);
     }
 }

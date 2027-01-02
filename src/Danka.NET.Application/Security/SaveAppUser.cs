@@ -7,7 +7,7 @@ namespace Danka.NET.Application.Security;
 /// <summary>The password must only be passed to AdminSecurityService, never WorkspaceExecutor.</summary>
 [Common.UseCaseErrors, ZenValidation.Zendiator.ValidateOrThrow(FailFast = true)]
 public sealed class SaveAppUser(Guid operationId, Guid id, long expectedRevision, string loginName,
-    string displayName, UserRole role, UserStatus status, string? password, string reason) : ICommand<AppUserDetails>
+    string displayName, UserRole role, UserStatus status, string? password) : ICommand<AppUserDetails>
 {
     public Guid OperationId { get; } = operationId;
     public Guid Id { get; } = id;
@@ -18,6 +18,5 @@ public sealed class SaveAppUser(Guid operationId, Guid id, long expectedRevision
     public UserStatus Status { get; } = status;
     [JsonIgnore]
     public string? Password { get; } = password;
-    public string Reason { get; } = reason;
     public override string ToString() => nameof(SaveAppUser);
 }

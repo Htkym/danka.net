@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Danka.NET.Application.Common;
+using Danka.NET.Application.Ledger;
+using Danka.NET.Application.Storage;
 using Danka.NET.Application.Security;
 using Danka.NET.Domain.Records;
 using Danka.NET.Infrastructure.Security;
@@ -78,7 +80,7 @@ public sealed class AdminSecurityServiceTests
         await fixture.SignInAsync();
         var target = Assert.Single(await service.GetUsersAsync(), u => u.Id == fixture.ViewerId);
         Assert.True(target.LockoutUntilUtc > fixture.Clock.GetUtcNow());
-        var restore = new UnlockAppUser(Guid.NewGuid(), target.Id, target.Revision, "本人確認済み");
+        var restore = new UnlockAppUser(Guid.NewGuid(), target.Id, target.Revision);
         await fixture.SignInAsync("editor");
         await Assert.ThrowsAsync<UseCaseException>(() => service.UnlockAsync(restore).AsTask());
         await fixture.SignInAsync();
@@ -88,6 +90,45 @@ public sealed class AdminSecurityServiceTests
         Assert.Equal(target.Id, (await gateway.AuthenticateAsync("viewer", Password, default))!.UserId);
         using var db = fixture.Database.OpenContext();
         Assert.Single(db.Set<AuditEvent>().Where(e => e.Action == "Unlock"));
+    }
+
+    [Fact]
+    public async Task AutoSavePreservesOriginalAndFinalValuesAcrossRetriesAndSeparatesManualAndOtherEditors()
+    {
+        using var fixture = new WorkspaceFixture();
+        await fixture.SignInAsync();
+        var service = new PersonService(fixture.Transactions, fixture.Session, fixture.Clock);
+        var id = Guid.NewGuid();
+        var saved = await service.SaveAsync(new(Guid.NewGuid(), id, 0, new("原本")));
+        async Task Edit(string name)
+        {
+            var request = new SavePerson(Guid.NewGuid(), id, saved.Revision, new(name));
+            saved = await service.SaveAsync(request);
+            Assert.Equal(saved, await service.SaveAsync(request));
+        }
+
+        using (AutoSaveScope.Enter())
+        {
+            await Edit("途中");
+            fixture.Clock.Advance(TimeSpan.FromSeconds(60));
+            await Edit("確定");
+            fixture.Clock.Advance(TimeSpan.FromSeconds(61));
+            await Edit("別の編集");
+            await fixture.SignInAsync("editor");
+            await Edit("担当交代");
+        }
+        await Edit("手動");
+        using (AutoSaveScope.Enter()) await Edit("再開");
+        using var db = fixture.Database.OpenContext();
+        var edits = await db.Set<AuditEvent>().Where(e => e.EntityId == id && e.Action == "Update")
+            .OrderBy(e => e.Sequence).ToArrayAsync();
+        Assert.Equal(5, edits.Length);
+        using var json = JsonDocument.Parse(edits[0].BeforeAfterJson);
+        var delta = json.RootElement.GetProperty("changes");
+        Assert.Equal("原本", delta.GetProperty("before").GetProperty("NameRaw").GetString());
+        Assert.Equal("確定", delta.GetProperty("after").GetProperty("NameRaw").GetString());
+        Assert.Equal(fixture.EditorId, edits[2].ActorUserId);
+        Assert.Equal("再開", (await service.GetAsync(id))!.Input.NameRaw);
     }
 
     [Fact]
@@ -180,15 +221,15 @@ public sealed class AdminSecurityServiceTests
         var service = new AdminSecurityService(fixture.Transactions, fixture.Session, new PasswordCredentials(), fixture.Clock);
         var administrator = Assert.Single(await service.GetUsersAsync(), value => value.Id == fixture.AdministratorId);
         var rejected = new SaveAppUser(Guid.NewGuid(), administrator.Id, administrator.Revision, administrator.LoginName,
-            administrator.DisplayName, UserRole.Viewer, UserStatus.Active, null, "管理者引継ぎ");
+            administrator.DisplayName, UserRole.Viewer, UserStatus.Active, null);
         Assert.Equal("LAST_ADMINISTRATOR", (await Assert.ThrowsAsync<UseCaseException>(() => service.SaveUserAsync(rejected).AsTask())).Code);
         Assert.Equal("LAST_ADMINISTRATOR", (await Assert.ThrowsAsync<UseCaseException>(() => service.SaveUserAsync(
             new SaveAppUser(Guid.NewGuid(), administrator.Id, administrator.Revision, administrator.LoginName,
-                administrator.DisplayName, UserRole.Administrator, UserStatus.Disabled, null, "管理者引継ぎ")).AsTask())).Code);
+                administrator.DisplayName, UserRole.Administrator, UserStatus.Disabled, null)).AsTask())).Code);
 
         var successorId = Guid.NewGuid();
         await service.SaveUserAsync(new SaveAppUser(Guid.NewGuid(), successorId, 0, "successor", "後任管理者",
-            UserRole.Administrator, UserStatus.Active, Password, "管理者引継ぎ"));
+            UserRole.Administrator, UserStatus.Active, Password));
         var changed = await service.SaveUserAsync(rejected);
         Assert.Equal(UserRole.Viewer, changed.Role);
         Assert.Null(fixture.Session.Current);
@@ -205,17 +246,17 @@ public sealed class AdminSecurityServiceTests
         var service = new AdminSecurityService(fixture.Transactions, fixture.Session, new PasswordCredentials(), fixture.Clock);
         var id = Guid.NewGuid();
         var operationId = Guid.NewGuid();
-        var create = new SaveAppUser(operationId, id, 0, "test-user", "試験利用者", UserRole.Editor, UserStatus.Active, Password, "新規登録");
+        var create = new SaveAppUser(operationId, id, 0, "test-user", "試験利用者", UserRole.Editor, UserStatus.Active, Password);
         var first = await service.SaveUserAsync(create);
         Assert.Equal(first, await service.SaveUserAsync(create));
         Assert.Equal("OPERATION_MISMATCH", (await Assert.ThrowsAsync<UseCaseException>(() => service.SaveUserAsync(
             new SaveAppUser(operationId, id, 0, "test-user", "試験利用者", UserRole.Editor, UserStatus.Active,
-                "Different-password-456!", "新規登録")).AsTask())).Code);
+                "Different-password-456!")).AsTask())).Code);
 
         var second = await service.SaveUserAsync(new SaveAppUser(Guid.NewGuid(), id, first.Revision, "test-user", "別表示名",
-            UserRole.Editor, UserStatus.Active, null, "改名"));
+            UserRole.Editor, UserStatus.Active, null));
         var third = await service.SaveUserAsync(new SaveAppUser(Guid.NewGuid(), id, second.Revision, "test-user", "試験利用者",
-            UserRole.Editor, UserStatus.Active, null, "再改名"));
+            UserRole.Editor, UserStatus.Active, null));
         Assert.Equal(first.DisplayName, third.DisplayName);
         Assert.Equal("USER_STATE_CHANGED", (await Assert.ThrowsAsync<UseCaseException>(() => service.SaveUserAsync(create).AsTask())).Code);
 
@@ -232,7 +273,7 @@ public sealed class AdminSecurityServiceTests
         Assert.DoesNotContain(Password, create.ToString());
         Assert.Equal("VALIDATION_FAILED", (await Assert.ThrowsAsync<UseCaseException>(() => service.SaveUserAsync(
             new SaveAppUser(Guid.NewGuid(), Guid.NewGuid(), 0, "invalid", "不正", (UserRole)99,
-                UserStatus.Active, Password, "検証")).AsTask())).Code);
+                UserStatus.Active, Password)).AsTask())).Code);
     }
 
     [Fact]
@@ -242,7 +283,7 @@ public sealed class AdminSecurityServiceTests
         await fixture.SignInAsync();
         var service = new AdminSecurityService(fixture.Transactions, fixture.Session, new PasswordCredentials(), fixture.Clock);
         var create = new SaveAppUser(Guid.NewGuid(), Guid.NewGuid(), 0, "audit-user", "監査対象",
-            UserRole.Viewer, UserStatus.Active, Password, "登録");
+            UserRole.Viewer, UserStatus.Active, Password);
         await service.SaveUserAsync(create);
         Assert.NotEmpty(await service.GetAuditEventsAsync(new GetAuditEvents()));
         using (var db = fixture.Database.OpenContext())

@@ -44,7 +44,10 @@ public sealed class LocalAppPreferencesTests
             var second = new LocalAppPreferences(path);
             Assert.True(first.TrySetSkipSignIn(false));
             Assert.True(second.RememberPlacement([1, 2, 3]));
+            Assert.True(first.AutoSaveEnabled);
             Assert.True(first.RememberPane(620));
+            Assert.True(second.TrySetAutoSaveEnabled(false));
+            Assert.True(first.RememberColumnLayout("households", ["Address", "DisplayName"], ["Phone"]));
             Assert.True(second.RememberSort("people", "読み", true));
             Assert.True(first.RememberColumn("people", "氏名", 224));
             Assert.False(first.RememberColumn("people", "氏名", double.NaN));
@@ -58,6 +61,9 @@ public sealed class LocalAppPreferencesTests
             Assert.Equal("架空寺", reopened.LastWorkspaceDirectory);
             Assert.Equal(new byte[] { 1, 2, 3 }, reopened.Placement);
             Assert.Equal(620, reopened.PaneWidth);
+            Assert.False(reopened.AutoSaveEnabled);
+            Assert.Equal(new[] { "Address", "DisplayName" }, reopened.Table("households").ColumnOrder);
+            Assert.Equal(new[] { "Phone" }, reopened.Table("households").HiddenColumns);
             Assert.Equal(rule, reopened.MemorialRuleId);
             var people = reopened.Table("people");
             Assert.Equal("読み", people.Sort);

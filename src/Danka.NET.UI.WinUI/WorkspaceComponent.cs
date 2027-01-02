@@ -236,7 +236,7 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
         args.Cancel = detailContent is not null && Active;
 
     protected Element Detail(string title, Element body, Action close, string saveLabel = "保存",
-        string? reason = null, Action<string>? setReason = null, Element? header = null, Element? footer = null)
+        Element? header = null, Element? footer = null)
     {
         var content = Grid([GridSize.Star(), GridSize.Auto], [GridSize.Auto, GridSize.Star(), GridSize.Auto],
             VStack(8, header, Label(title, 20, true).TextTrimming(TextTrimming.CharacterEllipsis)
@@ -244,7 +244,6 @@ internal abstract partial class WorkspaceComponent : Component, IWorkspaceGuard
             Btn("ClosePane", "閉じる", close).SubtleButton().ToolTip("Esc").Grid(column: 1).Margin(8),
             FormScroll(body).Grid(row: 1, columnSpan: 2).Padding(16, 4),
             VStack(8, Feedback(), footer,
-                Dirty && reason is not null && setReason is not null ? Field("ChangeReason", "変更理由（必須）", reason, setReason) : null,
                 Toolbar(Badge("未保存", true),
                     Btn("Save", saveLabel, Save, Dirty && CanSave && !HasNewPersonChanges, true).ToolTip("Ctrl+S"),
                     Btn("CancelEdit", "取消", Reset)).IsVisible(Dirty))

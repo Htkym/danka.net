@@ -104,7 +104,7 @@ internal sealed class Measurements(Temple temple, string directory, string works
                 await MeasureBurials(phase, reader, queries);
                 await Measure(phase + "household.list", () => households.ListAsync().AsTask(), rows =>
                 {
-                    Require(rows.Count == temple.Households && rows.All(h => h.RepresentativeName is not null), "Households");
+                    Require(rows.Count == temple.Households && rows.All(h => h.RepresentativeName is not null && h.RepresentativeReading == "かくう たろう" && h.LinkedDeceasedCount == 5), "Households");
                     return (rows.Count, 0);
                 }, queries);
                 await Measure(phase + "household.search", () => households.ListAsync("架空山田").AsTask(), rows =>
@@ -167,7 +167,7 @@ internal sealed class Measurements(Temple temple, string directory, string works
                 return (issues.Count, 0);
             });
             var publication = await Measure(phase + "map.publish", () => maps.PublishAsync(new(Guid.NewGuid(), saved.RevisionId,
-                saved.Revision, "照合待ちの架空区画")).AsTask(), published =>
+                saved.Revision)).AsTask(), published =>
             {
                 Require(published.Revision > saved.Revision && published.RevisionId == saved.RevisionId, "Published revision");
                 return (plots.Length, 0);

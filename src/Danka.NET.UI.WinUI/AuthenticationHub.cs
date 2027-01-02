@@ -62,7 +62,7 @@ internal sealed class AuthenticationHub : Component, IWorkspaceGuard
             mode == Mode.Create ? Label("管理者の登録", 16, true) : null,
             mode is Mode.Create or Mode.Restore or Mode.Upgrade or Mode.Login ?
                 Field("LoginName", mode == Mode.Login ? "ログインID" : "管理者のログインID", login, s => login = s) : null,
-            mode == Mode.Create ? Field("AdministratorName", "画面に表示する名前", name, s => name = s) : null,
+            mode == Mode.Create ? Field("AdministratorName", "画面に表示する名前", name, s => name = s, placeholder: "例: 住職・事務担当") : null,
             mode is Mode.Create or Mode.Restore or Mode.Upgrade or Mode.Login ?
                 Secret("Password", mode is Mode.Create or Mode.Restore ? "管理者パスワード（12文字以上）" : "パスワード",
                     password, s => password = s).OnKeyDown((_, e) =>

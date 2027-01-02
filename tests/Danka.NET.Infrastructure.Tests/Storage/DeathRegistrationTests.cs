@@ -71,7 +71,7 @@ public sealed class DeathRegistrationTests : IDisposable
         Assert.Equal(profile.DharmaNameRaw, deceased.Input.DharmaNameRaw);
         Assert.Equal(replacement, (await homes.GetAsync(home))!.Input.RepresentativePersonId);
         Assert.Equal("SUCCESSOR_INVALID", (await Assert.ThrowsAsync<UseCaseException>(() => homes.SaveAsync(
-            new(Guid.NewGuid(), home, 2, new("架空世帯", RepresentativePersonId: subject), "故人を再指定")).AsTask())).Code);
+            new(Guid.NewGuid(), home, 2, new("架空世帯", RepresentativePersonId: subject))).AsTask())).Code);
         Assert.Equal(home, Assert.Single((await people.GetAsync(replacement))!.Households).HouseholdId);
         var burial = await places.GetAsync(space);
         Assert.Equal(UsageStatus.InUse, burial!.Input.UsageStatus);
@@ -120,7 +120,7 @@ public sealed class DeathRegistrationTests : IDisposable
         }
         var ledger = new DeceasedService(fixture.Transactions, fixture.Session);
         var existing = (await ledger.GetAsync(record))!;
-        var edit = new SaveDeceased(Guid.NewGuid(), record, existing.Revision, existing.Input with { NoteRaw = "原本と照合" }, "備考追記");
+        var edit = new SaveDeceased(Guid.NewGuid(), record, existing.Revision, existing.Input with { NoteRaw = "原本と照合" });
         await ledger.SaveAsync(edit);
         Assert.Equal("原本と照合", (await ledger.GetAsync(record))!.Input.NoteRaw);
         var family = await new HouseholdService(fixture.Transactions, fixture.Session).GetAsync(home);

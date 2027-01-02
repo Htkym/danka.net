@@ -20,7 +20,6 @@ public sealed partial class BurialService
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Successor);
-        InputValidation.Text(request.Reason, "承継理由", 2048, true);
         InputValidation.Text(request.Successor.ContactNoteRaw, "連絡先の備考", 4096);
         LedgerValidation.DateText(request.Successor.KnownSince);
         return executor.ExecuteAsync(request.OperationId, "BurialRight.Succeed.v1", Permission.EditLedger, request, async (operation, input, token) =>
@@ -32,7 +31,7 @@ public sealed partial class BurialService
             if (next.HouseholdId == prior.HouseholdId && next.HolderPersonId == prior.HolderPersonId)
                 throw new UseCaseException("RIGHT_UNCHANGED", "承継先の世帯または使用者を変更してください。");
             await RequireUsableSpaceAsync(repository, prior.BurialSpaceId, token).ConfigureAwait(false);
-            await RequireHolderAsync(operation.Transaction, next, token).ConfigureAwait(false);
+            await RequireHolderAsync(operation, next, token).ConfigureAwait(false);
             var date = TransitionDate(next.KnownSince, prior.KnownSince, operation);
             var successor = new BurialRight
             {
@@ -40,14 +39,13 @@ public sealed partial class BurialService
                 ContactPersonId = next.ContactPersonId, ContactNoteRaw = next.ContactNoteRaw, KnownSince = date with { },
                 PredecessorId = prior.Id, EntryKind = EntryKind.Succession
             };
-            return EndRight(operation, prior, successor, date, input.Reason);
+            return EndRight(operation, prior, successor, date);
         }, cancellationToken);
     }
 
     public ValueTask<LedgerSaveResult> RelinquishRightAsync(RelinquishBurialRight request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        InputValidation.Text(request.Reason, "返還理由", 2048, true);
         LedgerValidation.DateText(request.Date);
         if (request.NewUsage is not (UsageStatus.Vacant or UsageStatus.UnderMaintenance)) throw Invalid();
         return executor.ExecuteAsync(request.OperationId, "BurialRight.Relinquish.v1", Permission.EditLedger, request, async (operation, input, token) =>
@@ -64,8 +62,8 @@ public sealed partial class BurialService
                 Id = input.RecordId, BurialSpaceId = space.Id, HouseholdId = prior.HouseholdId, HolderPersonId = prior.HolderPersonId,
                 PredecessorId = prior.Id, EntryKind = EntryKind.Relinquished, Status = CurrentRecordStatus.Historical, EndedOn = date with { }
             };
-            ChangeUsage(operation, space, input.NewUsage, input.Reason);
-            return EndRight(operation, prior, returned, date, input.Reason);
+            ChangeUsage(operation, space, input.NewUsage);
+            return EndRight(operation, prior, returned, date);
         }, cancellationToken);
     }
 
@@ -77,14 +75,14 @@ public sealed partial class BurialService
         return prior;
     }
 
-    private static LedgerSaveResult EndRight(WorkspaceOperation operation, BurialRight prior, BurialRight next, HistoricalDate date, string reason)
+    private static LedgerSaveResult EndRight(WorkspaceOperation operation, BurialRight prior, BurialRight next, HistoricalDate date)
     {
-        operation.Audit(nameof(BurialRight), prior.Id, "EndRight", reason,
+        operation.Audit(nameof(BurialRight), prior.Id, "EndRight",
             new { before = prior.Status, after = CurrentRecordStatus.Historical, EndedOn = date, successorId = next.Id });
         prior.Status = CurrentRecordStatus.Historical;
         prior.EndedOn = date;
         operation.Transaction.Burials.Add(next);
-        operation.Audit(nameof(BurialRight), next.Id, next.EntryKind.ToString(), reason, new { after = next });
+        operation.Audit(nameof(BurialRight), next.Id, next.EntryKind.ToString(), new { after = next });
         return new(next.Id, 1, operation.ResultContentSequence);
     }
 
@@ -93,7 +91,6 @@ public sealed partial class BurialService
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Destination);
         if (request.Action is not (EntryKind.Split or EntryKind.Reburial)) throw Invalid();
-        InputValidation.Text(request.Reason, "分骨・改葬の理由", 2048, true);
         ValidatePlacement(request.Destination);
         return executor.ExecuteAsync(request.OperationId, "Interment.Transfer.v1", Permission.EditLedger, request, async (operation, input, token) =>
         {
@@ -105,13 +102,13 @@ public sealed partial class BurialService
             var date = TransitionDate(input.Destination.Date, source.IntermentDate, operation);
             if (input.Action == EntryKind.Reburial)
             {
-                operation.Audit(nameof(IntermentRecord), source.Id, "EndInterment", input.Reason,
+                operation.Audit(nameof(IntermentRecord), source.Id, "EndInterment",
                     new { before = source.Status, after = CurrentRecordStatus.Historical, EndedOn = date, successorId = input.RecordId });
                 source.Status = CurrentRecordStatus.Historical;
                 source.EndedOn = date with { };
             }
             return await PlaceAsync(operation, input.RecordId, source.DeceasedRecordId, input.Destination with { Date = date },
-                input.Action, source, input.Reason, token).ConfigureAwait(false);
+                input.Action, source, token).ConfigureAwait(false);
         }, cancellationToken);
     }
 
@@ -123,16 +120,17 @@ public sealed partial class BurialService
     }
 
     internal static async ValueTask<LedgerSaveResult> PlaceAsync(WorkspaceOperation operation, Guid id, Guid deceasedId,
-        BurialPlacement destination, EntryKind entry, IntermentRecord? source, string reason, CancellationToken token)
+        BurialPlacement destination, EntryKind entry, IntermentRecord? source, CancellationToken token)
     {
         var repository = operation.Transaction.Burials;
         CheckRevision(id, 0, await repository.FindIntermentAsync(id, token).ConfigureAwait(false));
         var space = await repository.FindSpaceAsync(destination.SpaceId, token).ConfigureAwait(false);
         if (space is not { IsDeleted: false } || space.Revision != destination.ExpectedRevision) throw Conflict();
+        if (space.Kind == BurialSpaceKind.MemorialTabletSlot) throw Invalid();
         if (space.UsageStatus == UsageStatus.UnderMaintenance) throw UnderMaintenance();
         if (await repository.HasCurrentIntermentAsync(deceasedId, null, token, space.Id).ConfigureAwait(false))
             throw new UseCaseException("INTERMENT_ALREADY_EXISTS", "この区画には同じ故人の納骨記録があります。");
-        if (space.UsageStatus == UsageStatus.Vacant) ChangeUsage(operation, space, UsageStatus.InUse, reason);
+        if (space.UsageStatus == UsageStatus.Vacant) ChangeUsage(operation, space, UsageStatus.InUse);
         var item = new IntermentRecord
         {
             Id = id, BurialSpaceId = space.Id, DeceasedRecordId = deceasedId, EntryKind = entry, PredecessorId = source?.Id,
@@ -140,7 +138,7 @@ public sealed partial class BurialService
             IntermentDate = LedgerValidation.Date(destination.Date, null, operation), NoteRaw = destination.NoteRaw
         };
         repository.Add(item);
-        operation.Audit(nameof(IntermentRecord), id, entry.ToString(), reason, new { after = item });
+        operation.Audit(nameof(IntermentRecord), id, entry.ToString(), new { after = item });
         return new(id, 1, operation.ResultContentSequence);
     }
 
@@ -148,9 +146,9 @@ public sealed partial class BurialService
         source?.IntermentKind == IntermentKind.Split ? IntermentKind.Split :
         space.Kind == BurialSpaceKind.CollectiveSpace ? IntermentKind.Collective : IntermentKind.Main;
 
-    private static void ChangeUsage(WorkspaceOperation operation, BurialSpace space, UsageStatus usage, string reason)
+    private static void ChangeUsage(WorkspaceOperation operation, BurialSpace space, UsageStatus usage)
     {
-        operation.Audit(nameof(BurialSpace), space.Id, "ChangeUsage", reason, new { before = space.UsageStatus, after = usage });
+        operation.Audit(nameof(BurialSpace), space.Id, "ChangeUsage", new { before = space.UsageStatus, after = usage });
         space.UsageStatus = usage;
         operation.Transaction.Burials.Update(space);
     }

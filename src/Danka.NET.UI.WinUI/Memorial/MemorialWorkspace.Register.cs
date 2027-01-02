@@ -7,6 +7,9 @@ internal sealed partial class MemorialWorkspace
 {
     private sealed record RegisterDraft(DeceasedDetails Details, DateInput Death) : Draft(Details.Id, Details.Revision)
     {
+        public bool RecordNameHistory { get; init; }
+        public bool RemoveName { get; init; }
+        public bool ManualNameChange => RecordNameHistory || RemoveName;
         public DeathSubject? Subject { get; init; }
         public IReadOnlyList<RepresentativeChange> Replacements { get; init; } = [];
         public BurialTarget? Target { get; init; }
@@ -17,7 +20,8 @@ internal sealed partial class MemorialWorkspace
             Target?.Usage != UsageStatus.UnderMaintenance && !Death.IsEmpty && !string.IsNullOrWhiteSpace(Details.Input.SecularNameRaw) &&
             (Subject?.Memberships.Count(home => home.IsRepresentative) ?? 0) == Replacements.Count);
 
-        public bool Matches(RegisterDraft other) => Id == other.Id && Death == other.Death && Details.Input == other.Details.Input
+        public bool Matches(RegisterDraft other) => Id == other.Id && RecordNameHistory == other.RecordNameHistory
+            && RemoveName == other.RemoveName && Death == other.Death && Details.Input == other.Details.Input
             && Subject == other.Subject && Replacements.SequenceEqual(other.Replacements) && Target == other.Target
             && IntermentDate == other.IntermentDate && IntermentNote == other.IntermentNote
             && Details.Households.SequenceEqual(other.Details.Households) && Details.RelatedPeople.SequenceEqual(other.Details.RelatedPeople);
@@ -98,6 +102,14 @@ internal sealed partial class MemorialWorkspace
         SetDraft(new RegisterDraft(details, DateInput.From(details.Input.DeathDate)));
     }
 
+    private bool CanSaveName(RegisterDraft draft)
+    {
+        if (original is not RegisterDraft { Revision: > 0 } saved || string.IsNullOrWhiteSpace(saved.Details.Input.DharmaNameRaw)) return true;
+        if (draft.RemoveName) return Allowed(Permission.DeleteOrRestore);
+        var name = draft.Details.Input.DharmaNameRaw;
+        return !string.IsNullOrWhiteSpace(name) && (!draft.RecordNameHistory || name != saved.Details.Input.DharmaNameRaw);
+    }
+
     private Element RegisterEditor(RegisterDraft draft)
     {
         var details = draft.Details;
@@ -124,8 +136,26 @@ internal sealed partial class MemorialWorkspace
                 Field("SecularReading", "俗名の読み", input.SecularReadingRaw, x => Input(i => i with { SecularReadingRaw = OptionalText(x) }), editable)),
                 VStack(8,
                 NameField("DharmaName", "戒名・法名", input.DharmaNameRaw, x => Input(i => i with { DharmaNameRaw = OptionalText(x) }),
-                    suggest => Input(i => i with { DharmaReadingRaw = suggest(i.DharmaReadingRaw) }), editable),
-                Field("DharmaReading", "戒名・法名の読み", input.DharmaReadingRaw, x => Input(i => i with { DharmaReadingRaw = OptionalText(x) }), editable))),
+                    suggest => Input(i => i with { DharmaReadingRaw = suggest(i.DharmaReadingRaw) }), editable && !draft.RemoveName),
+                Field("DharmaReading", "戒名・法名の読み", input.DharmaReadingRaw, x => Input(i => i with { DharmaReadingRaw = OptionalText(x) }), editable && !draft.RemoveName))),
+            draft.RecordNameHistory ? Badge("前の戒名・法名を履歴に残します。改訂後の名前を入力してください。")
+                : editable && !Dirty && draft.Revision > 0 && !string.IsNullOrWhiteSpace(input.DharmaNameRaw)
+                    ? Btn("ReviseDharmaName", "新しい戒名として改訂（履歴を残す）", () =>
+                    {
+                        if (!Dirty) ChangeRegister(draft.Id, d => d with { RecordNameHistory = true });
+                    }) : null,
+            draft.RemoveName ? Badge("戒名・法名を取り消します。", true)
+                : editable && canRemove && !draft.RecordNameHistory &&
+                    original is RegisterDraft { Revision: > 0, Details.Input.DharmaNameRaw.Length: > 0 } &&
+                    (!Dirty || string.IsNullOrWhiteSpace(input.DharmaNameRaw))
+                    ? Btn("RemoveDeceasedName", "戒名・法名を取り消す…", () =>
+                    {
+                        ChangeRegister(draft.Id, d => d with
+                        {
+                            RemoveName = true,
+                            Details = d.Details with { Input = d.Details.Input with { DharmaNameRaw = null, DharmaReadingRaw = null } }
+                        });
+                    }) : null,
             DharmaNameHistory(details.DharmaNames),
             HistoricalDateInput("DeathDate", "没年月日（必須）", draft.Death,
                 change => ChangeRegister(draft.Id, d => d with { Death = change(d.Death) }), editable),
@@ -229,26 +259,15 @@ internal sealed partial class MemorialWorkspace
             Field(key + "Note", "関係の備考", link.NoteRaw, x => Edit(row => row with { NoteRaw = OptionalText(x) }), editable));
     }
 
-    private Task<LedgerSaveResult> SaveDeceasedAsync(RegisterDraft draft, Pending action, string why, Guid operation, CancellationToken ct)
+    private Task<LedgerSaveResult> SaveDeceasedAsync(RegisterDraft draft, Pending action, Guid operation, CancellationToken ct)
     {
         if (action is Pending.Delete or Pending.Restore)
         {
-            var change = new SetDeceasedDeleted(operation, draft.Id, draft.Revision, action == Pending.Delete, why);
+            var change = new SetDeceasedDeleted(operation, draft.Id, draft.Revision, action == Pending.Delete);
             return Send(Permission.DeleteOrRestore, (bus, token) => bus.SendAsync(change, token), ct);
         }
 
-        var details = draft.Details;
-        if (details.Input.PersonId == Guid.Empty)
-            throw new UseCaseException("REFERENCE_INVALID", "名簿から故人本人を選択してください。");
-        if (details.RelatedPeople.Any(p => p.RelatedPersonId == details.Input.PersonId))
-            throw new UseCaseException("REFERENCE_INVALID", "故人本人を関係者として追加することはできません。");
-        var deathDate = draft.Death.ToDate(User.UserId)
-            ?? throw new UseCaseException("DATE_REQUIRED", "没年月日の原記載か判明している日付を入力してください。");
-        var request = new SaveDeceased(operation, draft.Id, draft.Revision,
-            details.Input with { DeathDate = deathDate }, OptionalText(why))
-        {
-            Households = details.Households, RelatedPeople = details.RelatedPeople
-        };
+        var request = DeceasedCommand(draft, operation);
         if (draft.Revision == 0)
         {
             var register = new RegisterDeath(request, draft.Subject?.Revision ?? 0, draft.Replacements,
@@ -256,5 +275,50 @@ internal sealed partial class MemorialWorkspace
             return Send(Permission.EditLedger, (bus, token) => bus.SendAsync(register, token), ct);
         }
         return Send(Permission.EditLedger, (bus, token) => bus.SendAsync(request, token), ct);
+    }
+
+    private SaveDeceased DeceasedCommand(RegisterDraft draft, Guid operation)
+    {
+        var details = draft.Details;
+        if (details.Input.PersonId == Guid.Empty)
+            throw new UseCaseException("REFERENCE_INVALID", "名簿から故人本人を選択してください。");
+        if (details.RelatedPeople.Any(p => p.RelatedPersonId == details.Input.PersonId))
+            throw new UseCaseException("REFERENCE_INVALID", "故人本人を関係者として追加することはできません。");
+        var deathDate = draft.Death.ToDate(User.UserId)
+            ?? throw new UseCaseException("DATE_REQUIRED", "没年月日の原記載か判明している日付を入力してください。");
+        return new SaveDeceased(operation, draft.Id, draft.Revision,
+            details.Input with { DeathDate = deathDate }, draft.RecordNameHistory)
+        {
+            Households = details.Households, RelatedPeople = details.RelatedPeople
+        };
+    }
+
+    private void ApplyRegisterSave(RegisterDraft saved, DeceasedInput input, long revision)
+    {
+        if (current is not RegisterDraft latest || latest.Id != saved.Id || latest.Revision != saved.Revision) return;
+        var history = saved.Details.DharmaNames.Select(name =>
+            name.Status != CurrentRecordStatus.Current ? name :
+            input.DharmaNameRaw is not { } changed ? name with { Status = CurrentRecordStatus.Voided } :
+            name with { Input = name.Input with { NameRaw = changed, ReadingRaw = input.DharmaReadingRaw } }).ToArray();
+        RegisterDraft Rebase(RegisterDraft draft) => draft with
+        {
+            Revision = revision,
+            Details = draft.Details with
+            {
+                Revision = revision, DharmaNames = history,
+                Input = draft.Details.Input with { DeathDate = input.DeathDate }
+            }
+        };
+        original = Rebase(saved);
+        current = latest.Matches(saved) ? original : Rebase(latest);
+        records = records.Select(row => row.Id != saved.Id ? row : row with
+        {
+            Revision = revision, SecularNameRaw = input.SecularNameRaw, SecularReadingRaw = input.SecularReadingRaw,
+            DharmaNameRaw = input.DharmaNameRaw, DharmaReadingRaw = input.DharmaReadingRaw,
+            DeathYear = input.DeathDate.GregorianYear, DeathDateRaw = input.DeathDate.RawText,
+            VerificationStatus = input.DeathDate.VerificationStatus, RecordedAgeLabel = input.RecordedAgeLabel,
+            RecordedAgeText = input.RecordedAgeText, HouseholdCount = saved.Details.Households.Count
+        }).ToArray();
+        ClearResults();
     }
 }

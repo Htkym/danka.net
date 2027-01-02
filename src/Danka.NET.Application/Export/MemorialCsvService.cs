@@ -63,7 +63,7 @@ public sealed class MemorialCsvService(IWorkspaceTransactionFactory transactions
                 token.ThrowIfCancellationRequested();
                 var result = new MemorialCsvExportResult(matching.Count - unresolved, unresolved, batch.InputContentSequence, csv.LongLength);
                 var operation = new WorkspaceOperation(final, lease.User.UserId, Guid.NewGuid(), clock.GetUtcNow());
-                operation.Audit(nameof(DatasetMetadata), sheet.DatasetId, "ExportMemorialCsv", null,
+                operation.Audit(nameof(DatasetMetadata), sheet.DatasetId, "ExportMemorialCsv",
                     new { batch.RuleSetId, batch.TargetYear, kind = request.Kind.ToString(), filter.DistrictId,
                         status = filter.Review.ToString(), searched = filter.Search.Length > 0, result });
                 file.Complete(() => final.CommitMaintenance(operation.Audits, CancellationToken.None));

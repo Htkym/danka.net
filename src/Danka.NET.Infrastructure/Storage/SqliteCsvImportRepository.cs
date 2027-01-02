@@ -17,7 +17,7 @@ internal sealed class SqliteCsvImportRepository(DankaDbContext db) : ICsvImportR
         ImportLocation[] locations = [];
         ImportSpace[] spaces = [];
         if (kind == CsvImportKind.Household)
-            lookups = await db.Set<BasicLookup>().Where(l => l.IsActive).Select(l => new ImportLookup(l.Id, l.Kind, l.Code))
+            lookups = await db.Set<BasicLookup>().Where(l => l.IsActive).Select(l => new ImportLookup(l.Id, l.Kind, l.Code, l.LabelRaw))
                 .ToArrayAsync(token).ConfigureAwait(false);
         if (kind is CsvImportKind.Person or CsvImportKind.Deceased)
         {

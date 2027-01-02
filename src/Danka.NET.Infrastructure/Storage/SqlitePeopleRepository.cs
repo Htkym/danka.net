@@ -181,6 +181,7 @@ internal sealed class SqlitePeopleRepository(DankaDbContext db) : IPeopleReposit
         await db.Set<BurialRight>().AnyAsync(value => (value.HolderPersonId == personId || value.ContactPersonId == personId) && value.Status == CurrentRecordStatus.Current, token).ConfigureAwait(false);
 
     public async ValueTask<bool> HasDeceasedDependenciesAsync(Guid deceasedId, CancellationToken token) =>
+        await db.Set<MemorialTabletRecord>().AnyAsync(t => !t.IsDeleted && t.DeceasedRecordId == deceasedId, token).ConfigureAwait(false) ||
         await db.Set<DeceasedHouseholdLink>().AnyAsync(value => value.DeceasedRecordId == deceasedId && !value.IsDeleted, token).ConfigureAwait(false) ||
         await db.Set<DeceasedPersonLink>().AnyAsync(value => value.DeceasedRecordId == deceasedId && !value.IsDeleted, token).ConfigureAwait(false) ||
         await db.Set<IntermentRecord>().AnyAsync(value => value.DeceasedRecordId == deceasedId && value.Status == CurrentRecordStatus.Current, token).ConfigureAwait(false);

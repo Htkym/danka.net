@@ -39,7 +39,7 @@ public sealed class WorkspaceMaintenanceTests
         var configuration = (await fixture.Service.GetOverviewAsync()).Configuration;
         fixture.Clock.Advance(TimeSpan.FromMinutes(2));
         await fixture.Service.SaveConfigurationAsync(new(Guid.NewGuid(), configuration.Revision, null,
-            configuration.BackupIntervalMinutes, configuration.RetainedBackupCount, 1, "自動ロック時間の変更"));
+            configuration.BackupIntervalMinutes, configuration.RetainedBackupCount, 1));
         Assert.Null(fixture.Session.Current);
         await fixture.Session.SignInAsync("admin", Fixture.Password);
         fixture.Clock.Advance(TimeSpan.FromMinutes(1));
@@ -52,10 +52,10 @@ public sealed class WorkspaceMaintenanceTests
         await using var fixture = await Fixture.CreateAsync();
         var initial = (await fixture.Service.GetOverviewAsync()).Configuration;
         var old = new SaveProtectionConfiguration(Guid.NewGuid(), initial.Revision, null,
-            initial.BackupIntervalMinutes, initial.RetainedBackupCount, 60, "最初の設定");
+            initial.BackupIntervalMinutes, initial.RetainedBackupCount, 60);
         var first = await fixture.Service.SaveConfigurationAsync(old);
         await fixture.Service.SaveConfigurationAsync(new(Guid.NewGuid(), first.Revision, null,
-            first.BackupIntervalMinutes, first.RetainedBackupCount, 1, "短い設定"));
+            first.BackupIntervalMinutes, first.RetainedBackupCount, 1));
 
         Assert.Equal("CONFLICT", (await Assert.ThrowsAsync<UseCaseException>(() => fixture.Service.SaveConfigurationAsync(old).AsTask())).Code);
         fixture.Clock.Advance(TimeSpan.FromMinutes(1));
@@ -70,7 +70,7 @@ public sealed class WorkspaceMaintenanceTests
         var service = new WorkspaceProtectionService(new FailReadback(fixture.Manager), fixture.Session,
             fixture.Writer, fixture.Manager, fixture.Clock);
         await Assert.ThrowsAsync<IOException>(() => service.SaveConfigurationAsync(new(Guid.NewGuid(), initial.Revision, null,
-            initial.BackupIntervalMinutes, initial.RetainedBackupCount, 1, "自動ロックの短縮")).AsTask());
+            initial.BackupIntervalMinutes, initial.RetainedBackupCount, 1)).AsTask());
         Assert.Equal(1, (await fixture.Service.GetOverviewAsync()).Configuration.AutoLockMinutes);
         fixture.Clock.Advance(TimeSpan.FromMinutes(1));
         Assert.Null(fixture.Session.Current);
@@ -229,9 +229,41 @@ public sealed class WorkspaceMaintenanceTests
         }, default);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AutomaticBackupAllowsConcurrentLockChangesButRejectsAnOutdatedDestination(bool changeDestination)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.ConfigureAsync();
+        var previous = (await fixture.Service.GetOverviewAsync()).Configuration;
+        fixture.Writer.BeforeStage = async () =>
+        {
+            if (changeDestination)
+            {
+                var other = new WorkspaceProtectionService(fixture.Manager, fixture.Session, fixture.Writer, fixture.Manager, fixture.Clock);
+                await other.SaveConfigurationAsync(new(Guid.NewGuid(), previous.Revision, null, 1, 1, previous.AutoLockMinutes));
+            }
+            else
+            {
+                var service = new Application.Settings.DirectorySettingsService(fixture.Manager, fixture.Session, fixture.Clock);
+                var settings = await service.GetAsync();
+                await service.SaveTempleNameAsync(new(Guid.NewGuid(), settings.ContentChangeSequence, settings.TempleNameRaw, 15));
+            }
+        };
+
+        var result = await fixture.Service.RunDueBackupAsync(MaintenanceTrigger.Startup);
+        var current = (await fixture.Service.GetOverviewAsync()).Configuration;
+        Assert.Equal(changeDestination ? AutomaticBackupState.Failed : AutomaticBackupState.Succeeded, result.State);
+        Assert.Equal(changeDestination ? previous.AutoLockMinutes : 15, current.AutoLockMinutes);
+        Assert.Equal(changeDestination ? null : previous.BackupDirectory, current.BackupDirectory);
+        Assert.Equal(changeDestination ? 0 : 1, Directory.GetFiles(fixture.Output, "*.dankabackup").Length);
+    }
+
     private sealed class FaultWriter(IWorkspaceArchiveWriter inner) : IWorkspaceArchiveWriter
     {
         internal bool Fail, FailPersistence;
+        internal Func<Task>? BeforeStage;
         internal int BackupCalls;
         public ValueTask<bool> IsBackupDirectoryAvailableAsync(string directory, CancellationToken token) =>
             inner.IsBackupDirectoryAvailableAsync(directory, token);
@@ -239,6 +271,7 @@ public sealed class WorkspaceMaintenanceTests
         public async ValueTask<IStagedWorkspaceArchive> StageBackupAsync(string destination, CancellationToken token)
         {
             BackupCalls++;
+            if (BeforeStage is not null) await BeforeStage();
             if (Fail) throw new IOException("fixture-storage-unavailable");
             var staged = await inner.StageBackupAsync(destination, token);
             return FailPersistence ? new FailingPersistence(staged) : staged;
@@ -298,7 +331,7 @@ public sealed class WorkspaceMaintenanceTests
         internal async Task ConfigureAsync()
         {
             var current = (await Service.GetOverviewAsync()).Configuration;
-            await Service.SaveConfigurationAsync(new(Guid.NewGuid(), current.Revision, Output, 1, 1, current.AutoLockMinutes, "試験用の保全設定"));
+            await Service.SaveConfigurationAsync(new(Guid.NewGuid(), current.Revision, Output, 1, 1, current.AutoLockMinutes));
         }
         internal async Task<long> SequenceAsync()
         {

@@ -1,3 +1,4 @@
+using Danka.NET.Application.Storage;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Ledger;
 using Danka.NET.Domain.Dates;
@@ -21,6 +22,39 @@ public sealed class LivingNameTests : IDisposable
     };
 
     [Fact]
+    public async Task EditingTheCurrentDharmaNameKeepsItsIdentityUntilExplicitRevision()
+    {
+        await fixture.SignInAsync();
+        var saved = await People.SaveAsync(initial);
+        var old = Assert.Single((await People.GetAsync(initial.PersonId))!.DharmaNames);
+        var request = new SaveDeceased(Guid.NewGuid(), Guid.NewGuid(), 0, new(initial.PersonId, "架空 光子", new()));
+        var result = await Deaths.RegisterDeathAsync(new(request, saved.Revision, []));
+        async Task Edit(string name, bool revise = false)
+        {
+            result = await Deaths.SaveAsync(request with
+            {
+                OperationId = Guid.NewGuid(), ExpectedRevision = result.Revision, RecordNameHistory = revise,
+                Input = request.Input with { DharmaNameRaw = name }
+            });
+        }
+        using (AutoSaveScope.Enter())
+        {
+            await Edit("釋明");
+            await Edit("釋明心");
+        }
+        var correction = Assert.Single((await Deaths.GetAsync(request.DeceasedId))!.DharmaNames);
+        Assert.Equal(old.Id, correction.Id);
+        Assert.Equal(old.Input.NoteRaw, correction.Input.NoteRaw);
+        Assert.Equal("釋明心", correction.Input.NameRaw);
+        Assert.Single(await Deaths.ListAsync("釋明心"));
+        await Edit("釋浄信", revise: true);
+        var history = (await Deaths.GetAsync(request.DeceasedId))!.DharmaNames;
+        Assert.Equal(2, history.Count);
+        Assert.Equal(old.Id, history[0].CorrectionOfId);
+        Assert.Equal(correction.Input, history[1].Input);
+    }
+
+    [Fact]
     public async Task SearchFindsOnlyTheCurrentNameAndBothLedgersRetainTheOriginals()
     {
         await fixture.SignInAsync();
@@ -41,7 +75,7 @@ public sealed class LivingNameTests : IDisposable
         Assert.Empty(matches.Deceased);
         var edit = initial with
         {
-            OperationId = Guid.NewGuid(), ExpectedRevision = result.Revision, Reason = "授与台帳訂正",
+            OperationId = Guid.NewGuid(), ExpectedRevision = result.Revision,
             LivingName = new(first.Id, first.Input with { Kind = DharmaNameKind.Gyakushu, NameRaw = "釋明心", ReadingRaw = "しゃくみょうしん" })
         };
         var updated = await People.SaveAsync(edit);
@@ -53,7 +87,7 @@ public sealed class LivingNameTests : IDisposable
         var newest = member.DharmaNames[0];
         Assert.Equal(first.Id, newest.CorrectionOfId);
         Assert.Equal(first with { Status = CurrentRecordStatus.Historical }, member.DharmaNames[1]);
-        Assert.Equal("授与台帳訂正", newest.ChangeReasonRaw);
+        Assert.Null(newest.ChangeReasonRaw);
         var death = new SaveDeceased(Guid.NewGuid(), Guid.NewGuid(), 0, new(member.Id, member.Input.NameRaw, new() { RawText = "令和元年頃" }));
         var registered = await Deaths.RegisterDeathAsync(new(death, member.Revision, []));
         var record = (await Deaths.GetAsync(death.DeceasedId))!;
@@ -62,7 +96,7 @@ public sealed class LivingNameTests : IDisposable
         Assert.Equal(member.DharmaNames, record.DharmaNames);
         var after = death with
         {
-            OperationId = Guid.NewGuid(), ExpectedRevision = registered.Revision, Reason = "過去帳で改訂",
+            OperationId = Guid.NewGuid(), ExpectedRevision = registered.Revision, RecordNameHistory = true,
             Input = record.Input with { DharmaNameRaw = "釋浄信", DharmaReadingRaw = "しゃくじょうしん" }
         };
         await Deaths.SaveAsync(after);
@@ -95,7 +129,7 @@ public sealed class LivingNameTests : IDisposable
         var name = Assert.Single((await People.GetAsync(initial.PersonId))!.DharmaNames);
         var edit = initial with
         {
-            OperationId = Guid.NewGuid(), ExpectedRevision = saved.Revision, Reason = "再確認",
+            OperationId = Guid.NewGuid(), ExpectedRevision = saved.Revision,
             LivingName = new(name.Id, new("訂正後"))
         };
         var stale = edit with { LivingName = new(Guid.NewGuid(), new("競合")) };

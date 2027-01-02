@@ -23,7 +23,6 @@ internal sealed partial class BurialWorkspace
     private MapEditHistory mapHistory = new(1000, 700, []);
     private MapDraftInput mapContent = new(1000, 700, []);
     private string mapName = "";
-    private string mapReason = "";
     private Guid? mapSelection;
     private HashSet<Guid> mapSelected = [];
     private MapAction mapAction;
@@ -44,11 +43,10 @@ internal sealed partial class BurialWorkspace
         source.Version.Revision == 0 || mapName != source.Document.InternalNameRaw || mapContent != source.Version.Content ||
         !mapHistory.Current.SequenceEqual(source.Version.Content.Shapes) ||
         !mapHistory.Markers.SequenceEqual(source.Version.Content.Markers ?? []));
-    private bool MapReasonRequired => MapDirty && mapSource?.Version.Revision > 0;
     private bool MapEditable => mapSource?.Version.Status == MapRevisionStatus.Draft && Allowed(Permission.EditDraftMap)
         && mapAction == MapAction.Draft && !mapPending;
     private bool CanSaveMap => MapDirty && mapSource?.Document.BurialSiteId == SiteId && !string.IsNullOrWhiteSpace(mapName)
-        && (!MapReasonRequired || !string.IsNullOrWhiteSpace(mapReason)) && Allowed(MapPermission);
+        && Allowed(MapPermission);
     private Permission MapPermission => mapAction switch
     {
         MapAction.Publish => Permission.PublishMap,
@@ -147,7 +145,6 @@ internal sealed partial class BurialWorkspace
         mapName = source?.Document.InternalNameRaw ?? "";
         mapContent = source?.Version.Content ?? new(1000, 700, []);
         mapHistory = new(mapContent.CanvasWidth, mapContent.CanvasHeight, mapContent.Shapes, mapContent.Markers);
-        mapReason = "";
         mapPending = false;
         mapAction = MapAction.Draft;
         mapSelection = null;
@@ -200,17 +197,15 @@ internal sealed partial class BurialWorkspace
         mapAction = action;
         mapInspector = true;
         mapTool = MapTool.Select;
-        mapReason = "";
         Changed();
     }
 
     private async Task SaveMapAsync(CancellationToken ct)
     {
         if (mapSource is not { } source || !CanSaveMap)
-            throw new UseCaseException("MAP_SAVE_INVALID", "地図名と変更理由、選択中の版を確認してください。");
+            throw new UseCaseException("MAP_SAVE_INVALID", "図面の名前と選択中の版を確認してください。");
         var (document, version, _, _) = source;
         var content = CurrentMap;
-        var reason = MapReasonRequired ? mapReason : null;
         var selected = mapSelected;
         var name = mapName;
         var action = mapAction;
@@ -224,14 +219,13 @@ internal sealed partial class BurialWorkspace
                 return;
             else if (action is MapAction.Publish or MapAction.Revoke &&
                 !await Runtime.Interaction.ConfirmAsync(MapActionLabel, action == MapAction.Publish
-                    ? $"「{mapName}」第{version.Version}版を公開します。診断結果と変更理由を確認しましたか。"
+                    ? $"「{mapName}」第{version.Version}版を公開します。診断結果を確認しましたか。"
                     : "この承認を共有する版でも背景付きの案内PDFを出力できなくなります。", ct))
                 throw new UseCaseException("MAP_CANCELLED", "処理を中止しました。");
         }
         EnsureActive(ct);
-        if (source != mapSource || name != mapName || selected != mapSelected || action != mapAction || content != CurrentMap ||
-            reason != (MapReasonRequired ? mapReason : null)) throw MapChanged();
-        var operation = Operation((action, document.Id, document.Revision, version.Id, version.Revision, name, content, selected, reason));
+        if (source != mapSource || name != mapName || selected != mapSelected || action != mapAction || content != CurrentMap) throw MapChanged();
+        var operation = Operation((action, document.Id, document.Revision, version.Id, version.Revision, name, content, selected));
         var retry = mapPending;
         mapPending = true;
         try
@@ -239,24 +233,24 @@ internal sealed partial class BurialWorkspace
             switch (action)
             {
                 case MapAction.Approve:
-                    await Send(MapPermission, (bus, t) => bus.SendAsync(new ApproveVisitorBackground(operation, version.Id, version.Revision, reason!), t), ct);
+                    await Send(MapPermission, (bus, t) => bus.SendAsync(new ApproveVisitorBackground(operation, version.Id, version.Revision), t), ct);
                     break;
                 case MapAction.Revoke:
                     var approval = content.VisitorBackgroundApprovalId ?? throw MapChanged();
                     var revision = version.ActiveApprovalRevision ?? throw MapChanged();
-                    await Send(MapPermission, (bus, t) => bus.SendAsync(new RevokeVisitorBackground(operation, approval, revision, reason!), t), ct);
+                    await Send(MapPermission, (bus, t) => bus.SendAsync(new RevokeVisitorBackground(operation, approval, revision), t), ct);
                     break;
                 case MapAction.Publish:
-                    await Send(MapPermission, (bus, t) => bus.SendAsync(new PublishMap(operation, version.Id, version.Revision, reason!), t), ct);
+                    await Send(MapPermission, (bus, t) => bus.SendAsync(new PublishMap(operation, version.Id, version.Revision), t), ct);
                     break;
                 case MapAction.ConfirmShape or MapAction.FlagShape:
                     var result = action == MapAction.ConfirmShape ? VerificationStatus.Confirmed : VerificationStatus.NeedsReview;
                     await Send(MapPermission, (bus, t) => bus.SendAsync(new VerifyMapShapes(operation, version.Id, version.Revision,
-                        selected.Order().ToArray(), result, reason!), t), ct);
+                        selected.Order().ToArray(), result), t), ct);
                     break;
                 default:
                     var draft = new SaveMapDraft(operation, document.Id, document.Revision, version.Id, version.Revision,
-                        document.BurialSiteId, name, content, version.BaseRevisionId, reason);
+                        document.BurialSiteId, name, content, version.BaseRevisionId);
                     await Send(MapPermission, (bus, t) => bus.SendAsync(draft, t), ct);
                     break;
             }

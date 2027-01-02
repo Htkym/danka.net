@@ -12,8 +12,8 @@ public sealed record CsvLayout(ImmutableArray<string> Required, ImmutableArray<s
 
     public static CsvLayout For(CsvImportKind kind) => kind switch
     {
-        CsvImportKind.Household => new(["世帯番号", "世帯名"],
-            ["読み", "郵便番号", "住所", "電話番号", "地区コード", "区分コード", "代表者氏名", "代表者読み", "備考"]),
+        CsvImportKind.Household => new(["世帯名"],
+            ["世帯番号", "郵便番号", "住所", "電話番号", "地区", "区分", "代表者氏名", "代表者読み", "維持費", "墓の有無", "仏数", "備考"]),
         CsvImportKind.Person => new(["世帯番号", "氏名"],
             ["読み", "続柄", "生年月日", "日付精度", "郵便番号", "住所", "電話番号", "生前戒名・法名", "戒名・法名読み", "備考"]),
         CsvImportKind.Deceased => new(["世帯番号", "俗名", "没年月日"],
@@ -44,6 +44,7 @@ public sealed class CsvPreview
     public ImmutableArray<string> Headers => Document.Headers;
     public ImmutableArray<CsvPreviewRow> Rows { get; }
     public int InvalidCount { get; }
+    public bool IgnoredHouseholdReading => Document.IgnoredHouseholdReading;
     public bool CanApprove => Rows.Length > 0 && InvalidCount == 0;
     internal CsvDocument Document { get; }
     internal Guid SessionId { get; }
@@ -73,7 +74,7 @@ public sealed class CsvPreview
 }
 
 public sealed record ApproveCsvImport(CsvPreview Preview, bool Approved) : ICommand<CsvImportResult>;
-public sealed record UndoCsvImport(Guid OperationId, Guid BatchId, string Reason, bool Approved) : ICommand<CsvImportResult>
+public sealed record UndoCsvImport(Guid OperationId, Guid BatchId, bool Approved, string? Note = null) : ICommand<CsvImportResult>
 {
     public override string ToString() => nameof(UndoCsvImport);
 }

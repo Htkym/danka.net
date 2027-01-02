@@ -15,40 +15,39 @@ public sealed class BurialFormTests
         var initial = new Series(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), BurialSpaceKind.GravePlot);
         var series = initial with { Prefix = "東-A-", First = "１", Digits = "２", Count = "５０" };
         Assert.Equal("東-A-01 ～ 東-A-50　50件", series.Preview);
-        Assert.True(series.CanSubmit(initial, ""));
-        Assert.False((series with { Confirmed = true }).CanSubmit(initial, ""));
+        Assert.True(series.CanSubmit(initial));
+        Assert.False((series with { Confirmed = true }).CanSubmit(initial));
         Assert.Null((series with { Evidence = "未確定" }).Command(Guid.NewGuid()).LocationEvidence);
         Assert.Equal(RestrictionStatus.Unknown, series.Command(Guid.NewGuid()).Restriction);
         Assert.False(RolePermissions.Allows(UserRole.Viewer, series.Access));
     }
 
     [Fact]
-    public void CorrectionsRequireAChangedRecordAndAnAdministratorReason()
+    public void CorrectionsRequireAChangedRecordAndAdministratorAccess()
     {
         var space = Guid.NewGuid();
         var holder = Guid.NewGuid();
         var baseline = new Right(Guid.NewGuid(), null, 0, new(space), new());
         var first = baseline with { Input = baseline.Input with { HolderPersonId = holder } };
-        Assert.False(baseline.CanSubmit(null, ""));
-        Assert.True(first.CanSubmit(baseline, ""));
+        Assert.False(baseline.CanSubmit(null));
+        Assert.True(first.CanSubmit(baseline));
         Assert.True(RolePermissions.Allows(UserRole.Editor, first.Access));
 
         var correction = first with { Id = Guid.NewGuid(), PriorId = first.Id, Revision = 1 };
         var edited = correction with { Input = correction.Input with { ContactNoteRaw = "原本照合" } };
-        Assert.False(correction.CanSubmit(correction, "訂正"));
-        Assert.False(edited.CanSubmit(correction, "　"));
-        Assert.True(edited.CanSubmit(correction, "転記誤り"));
+        Assert.False(correction.CanSubmit(correction));
+        Assert.True(edited.CanSubmit(correction));
         Assert.False(RolePermissions.Allows(UserRole.Editor, edited.Access));
         Assert.True(RolePermissions.Allows(UserRole.Administrator, edited.Access));
 
         var item = new Interment(Guid.NewGuid(), first.Id, 2, new(Guid.NewGuid(), space), new());
         Assert.False(RolePermissions.Allows(UserRole.Editor, item.Access));
-        Assert.False(item.CanSubmit(item, "転記誤り"));
-        Assert.True((item with { Date = DateInput.Parse("2020年") }).CanSubmit(item, "転記誤り"));
+        Assert.False(item.CanSubmit(item));
+        Assert.True((item with { Date = DateInput.Parse("2020年") }).CanSubmit(item));
     }
 
     [Fact]
-    public void OperationalHistoryRequiresAnEditorDateReasonAndUsableDestination()
+    public void OperationalHistoryRequiresAnEditorDateAndUsableDestination()
     {
         var id = Guid.NewGuid();
         var space = Guid.NewGuid();
@@ -66,12 +65,11 @@ public sealed class BurialFormTests
             Assert.False(RolePermissions.Allows(UserRole.Viewer, entry.Access));
             Assert.True(entry.Consequential);
             Assert.False(entry.Correction);
-            Assert.False(entry.CanSubmit(null, "　"));
-            Assert.True(entry.CanSubmit(null, "原本照合"));
+            Assert.True(entry.CanSubmit(null));
         });
-        Assert.False((move with { Target = null }).CanSubmit(null, "原本照合"));
-        Assert.False((move with { Date = new() }).CanSubmit(null, "原本照合"));
-        Assert.False((move with { Target = target with { Usage = UsageStatus.UnderMaintenance } }).CanSubmit(null, "原本照合"));
+        Assert.False((move with { Target = null }).CanSubmit(null));
+        Assert.False((move with { Date = new() }).CanSubmit(null));
+        Assert.False((move with { Target = target with { Usage = UsageStatus.UnderMaintenance } }).CanSubmit(null));
     }
 
     [Fact]
@@ -82,8 +80,7 @@ public sealed class BurialFormTests
         Assert.All(actions, action =>
         {
             Assert.False(RolePermissions.Allows(UserRole.Editor, action.Access));
-            Assert.False(action.CanSubmit(action, ""));
-            Assert.True(action.CanSubmit(action, "原本に記載なし"));
+            Assert.True(action.CanSubmit(action));
         });
     }
 
@@ -92,10 +89,9 @@ public sealed class BurialFormTests
     {
         var space = new Space(Guid.NewGuid(), 1, new(Guid.NewGuid(), Guid.NewGuid(), "A-01", BurialSpaceKind.GravePlot));
         var confirmed = space with { Input = space.Input with { CheckStatus = VerificationStatus.Confirmed } };
-        Assert.False(confirmed.CanSubmit(space, "現地照合"));
+        Assert.False(confirmed.CanSubmit(space));
         var documented = confirmed with { Input = confirmed.Input with { CheckReasonRaw = "区画標と台帳が一致" } };
-        Assert.True(documented.CanSubmit(space, "現地照合"));
-        Assert.False(documented.CanSubmit(space, ""));
+        Assert.True(documented.CanSubmit(space));
     }
 
     [Fact]

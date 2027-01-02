@@ -20,12 +20,11 @@ internal sealed partial class BurialWorkspace
             _ = series.Numbers.Codes();
             if (!await Runtime.Interaction.ConfirmAsync(series.Action, SeriesConfirmation(series), ct)) return;
         }
-        var explanation = form.Revision > 0 ? reason : null;
         if (!pending && form.Consequential &&
             !await Runtime.Interaction.ConfirmAsync(form.Action, Confirmation(form), ct)) return;
         EnsureActive(ct);
-        if (form != draft || explanation != (form.Revision > 0 ? reason : null) || !CanSave) throw Missing();
-        var operation = Operation((form, explanation));
+        if (form != draft || !CanSave) throw Missing();
+        var operation = Operation(form);
         var retry = pending;
         pending = true;
         LedgerSaveResult result;
@@ -33,23 +32,23 @@ internal sealed partial class BurialWorkspace
         {
             result = await Send(form.Access, (bus, token) => form switch
             {
-                Site s => bus.SendAsync(new SaveBurialSite(operation, s.Id, s.Revision, s.Input, explanation), token),
-                Node n => bus.SendAsync(new SaveLocation(operation, n.Id, n.Revision, n.Value, explanation), token),
-                Space s => bus.SendAsync(new SaveBurialSpace(operation, s.Id, s.Revision, s.Input, explanation), token),
+                Site s => bus.SendAsync(new SaveBurialSite(operation, s.Id, s.Revision, s.Input), token),
+                Node n => bus.SendAsync(new SaveLocation(operation, n.Id, n.Revision, n.Value), token),
+                Space s => bus.SendAsync(new SaveBurialSpace(operation, s.Id, s.Revision, s.Input), token),
                 Right { Succession: true, PriorId: { } prior } r => bus.SendAsync(new SucceedBurialRight(operation, r.Id,
-                    prior, r.Revision, r.Input with { KnownSince = r.Date.ToDate(User.UserId) }, explanation!), token),
+                    prior, r.Revision, r.Input with { KnownSince = r.Date.ToDate(User.UserId) }), token),
                 Relinquish r => bus.SendAsync(new RelinquishBurialRight(operation, r.Id, r.PriorId, r.Revision,
-                    r.SpaceRevision, r.Date.ToDate(User.UserId) ?? throw Missing(), r.After, explanation!), token),
+                    r.SpaceRevision, r.Date.ToDate(User.UserId) ?? throw Missing(), r.After), token),
                 Transfer { Target: { } target } move => bus.SendAsync(new TransferInterment(operation, move.Id, move.PriorId,
-                    move.Revision, move.Kind, target.Placement(move.Date, User.UserId, move.Note), explanation!), token),
+                    move.Revision, move.Kind, target.Placement(move.Date, User.UserId, move.Note)), token),
                 Series s => bus.SendAsync(s.Command(operation), token),
                 Right r => bus.SendAsync(new RecordBurialRight(operation, r.Id,
-                    r.Input with { KnownSince = r.Date.ToDate(User.UserId) }, r.PriorId, r.Revision, explanation), token),
+                    r.Input with { KnownSince = r.Date.ToDate(User.UserId) }, r.PriorId, r.Revision), token),
                 Interment i => bus.SendAsync(new RecordInterment(operation, i.Id,
-                    i.Input with { IntermentDate = i.Date.ToDate(User.UserId) }, i.PriorId, i.Revision, explanation), token),
-                DeleteSpace d => bus.SendAsync(new SetBurialSpaceDeleted(operation, d.Id, d.Revision, d.Delete, explanation!), token),
-                VoidRight r => bus.SendAsync(new VoidBurialRight(operation, r.Id, r.Revision, explanation!), token),
-                CancelInterment i => bus.SendAsync(new VoidInterment(operation, i.Id, i.Revision, explanation!), token),
+                    i.Input with { IntermentDate = i.Date.ToDate(User.UserId) }, i.PriorId, i.Revision), token),
+                DeleteSpace d => bus.SendAsync(new SetBurialSpaceDeleted(operation, d.Id, d.Revision, d.Delete), token),
+                VoidRight r => bus.SendAsync(new VoidBurialRight(operation, r.Id, r.Revision), token),
+                CancelInterment i => bus.SendAsync(new VoidInterment(operation, i.Id, i.Revision), token),
                 _ => throw Missing()
             }, ct);
         }

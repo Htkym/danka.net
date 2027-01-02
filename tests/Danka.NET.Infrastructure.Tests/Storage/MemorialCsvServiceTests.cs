@@ -120,9 +120,7 @@ public sealed class MemorialCsvServiceTests : IDisposable
         await fixture.SignInAsync();
         var ruleId = Guid.NewGuid();
         var rules = new MemorialService(fixture.Transactions, fixture.Session, fixture.Clock);
-        var created = await rules.SaveAsync(new(Guid.NewGuid(), ruleId, 0, "fixture", 1, "架空規則", 2020, 2030, LeapDayPolicy.NeedsReview,
-            [new(Guid.NewGuid(), "six", "六回忌", 6, 0, true)]));
-        await rules.SetStatusAsync(new(Guid.NewGuid(), ruleId, created.Revision, RuleSetStatus.Confirmed, "架空資料を確認"));
+        await rules.SaveAsync(new(Guid.NewGuid(), ruleId, 0, LeapDayPolicy.NeedsReview, [7]));
 
         var households = new HouseholdService(fixture.Transactions, fixture.Session, fixture.Clock);
         var firstHousehold = Guid.NewGuid(); var secondHousehold = Guid.NewGuid();

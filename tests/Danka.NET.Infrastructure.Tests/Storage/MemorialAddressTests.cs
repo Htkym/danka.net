@@ -25,7 +25,7 @@ public sealed class MemorialAddressTests
             .SaveAsync(new(Guid.NewGuid(), person, 0, new("架空代表者")));
         var households = new HouseholdService(workspace.Transactions, workspace.Session, workspace.Clock);
         await households.SaveAsync(new(Guid.NewGuid(), home, 0,
-            new("架空世帯", null, "123-4567", "架空町", "000", district.Id, category.Id, person)));
+            new("架空世帯", "123-4567", "架空町", "000", district.Id, category.Id, person)));
         await households.SaveAsync(new(Guid.NewGuid(), Guid.NewGuid(), 0, new("別世帯")));
         await using (var read = await workspace.Transactions.BeginAsync(default))
         {

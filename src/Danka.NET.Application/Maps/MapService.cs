@@ -45,11 +45,12 @@ public sealed partial class MapService
     internal static MapDraftInput ToContent(MapRevision revision, IReadOnlyList<MapShape> shapes) => new(
         revision.CanvasWidth, revision.CanvasHeight,
         shapes.Select(value => new MapShapeDraft(value.ShapeId, new(value.X, value.Y, value.Width, value.Height), value.BurialSpaceId,
-            value.VerificationRecordId, value.DisplayOrder, value.RotationDegrees, value.Polygon)).ToArray(),
+            value.VerificationRecordId, value.DisplayOrder, value.RotationDegrees, value.Polygon,
+            value.Role, value.LocationNodeId, value.LabelRaw, value.IsLocked, value.StylePreset)).ToArray(),
         revision.InternalBackgroundAssetId is { } internalId ? new(internalId, revision.InternalBackgroundScale, revision.InternalBackgroundOffsetX, revision.InternalBackgroundOffsetY) : null,
         revision.VisitorBackgroundAssetId is { } visitorId ? new(visitorId, revision.VisitorBackgroundScale, revision.VisitorBackgroundOffsetX, revision.VisitorBackgroundOffsetY) : null,
         revision.VisitorBackgroundApprovalId, revision.Facilities.Count == 0 ? null : revision.Facilities.OrderBy(value => value.MarkerId)
-            .Select(value => new MapMarkerDraft(value.MarkerId, value.Kind, new(value.X, value.Y))).ToArray());
+            .Select(value => new MapMarkerDraft(value.MarkerId, value.Kind, new(value.X, value.Y), value.LabelRaw)).ToArray());
 
     private static void CheckRevision(Guid id, long expected, Entity? value)
     {

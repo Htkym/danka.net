@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Globalization;
+using System.Text;
 using Danka.NET.Application.Burial;
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Ledger;
@@ -19,8 +21,9 @@ internal sealed class CsvInspection(CsvDocument document, CsvReferences referenc
         (p.HouseholdId, SearchText.Normalize(p.Name)));
     private readonly HashSet<(Guid, string)> deaths = references.Deaths.Select(d =>
         (d.HouseholdId, SearchText.Normalize(d.SecularName))).ToHashSet();
-    private readonly ILookup<(LookupKind, string), ImportLookup> lookups = references.Lookups.ToLookup(l =>
-        (l.Kind, SearchText.Identity(l.Code)));
+    private readonly ILookup<(LookupKind, string), ImportLookup> lookups = references.Lookups
+        .SelectMany(l => new[] { l.Code, l.Name }.Select(SearchText.Identity).Distinct().Select(key => (Lookup: l, Key: key)))
+        .ToLookup(pair => (pair.Lookup.Kind, pair.Key), pair => pair.Lookup);
     private readonly ILookup<(Guid?, string), ImportLocation> locations = references.Locations.ToLookup(l =>
         (l.ParentId, SearchText.Identity(l.ParentId.HasValue ? l.Name : l.Site)));
     private readonly HashSet<ImportSpace> spaces = references.Spaces.ToHashSet();
@@ -98,22 +101,61 @@ internal sealed class CsvInspection(CsvDocument document, CsvReferences referenc
 
     private void CheckHousehold()
     {
-        var code = SearchText.Identity(Value("世帯番号"));
-        Unique(code, "世帯番号");
-        if (codes.ContainsKey(code)) Error("世帯番号は登録済みです。削除済みの世帯も確認してください。");
+        var number = Optional("世帯番号");
+        if (string.IsNullOrWhiteSpace(number)) number = null;
+        else
+        {
+            var code = SearchText.Identity(number);
+            Unique(code, "世帯番号");
+            if (codes.ContainsKey(code)) Error("世帯番号は登録済みです。削除済みの世帯も確認してください。");
+        }
         var person = Optional("代表者氏名");
         var reading = Optional("代表者読み");
         if (person is null && reading is not null) Error("代表者読みには代表者氏名が必要です。");
-        var input = new HouseholdInput(Value("世帯名"), Optional("読み"), Optional("郵便番号"), Optional("住所"), Optional("電話番号"),
-            Lookup(LookupKind.District, "地区コード"), Lookup(LookupKind.HouseholdCategory, "区分コード"),
-            NoteRaw: Optional("備考"), HouseholdCode: Value("世帯番号"));
+        var status = Value("墓の有無").Normalize(NormalizationForm.FormKC).Trim().ToLowerInvariant() switch
+        {
+            "" or "未設定" => GraveStatus.Unknown,
+            "あり" or "有" or "1" or "true" => GraveStatus.HasGrave,
+            "なし" or "無" or "0" or "false" => GraveStatus.NoGrave,
+            _ => throw new UseCaseException("CSV_GRAVE_STATUS", "墓の有無は「あり」「なし」「未設定」で入力してください。")
+        };
+        var input = new HouseholdInput(Value("世帯名"), Optional("郵便番号"), Optional("住所"), Optional("電話番号"),
+            Lookup(LookupKind.District, "地区"), Lookup(LookupKind.HouseholdCategory, "区分"),
+            NoteRaw: Optional("備考"), HouseholdCode: number, MaintenanceFeeYen: Amount("維持費", "円"),
+            GraveStatus: status, BuddhaCountOverride: Amount("仏数", "体柱人"));
         var identity = HouseholdKey(input.DisplayNameRaw, input.AddressRaw, input.PhoneRaw);
         Unique(identity, "世帯名・住所・電話番号");
         if (households.Contains(identity)) Error("同じ世帯名・住所・電話番号の世帯が登録済みです。");
         HouseholdService.ValidateInput(input);
         var representative = person is null ? null : new PersonInput(person, reading);
         if (representative is not null) PersonService.ValidateInput(representative);
-        pending.Add(writer => writer.AddHousehold(input, representative));
+        pending.Add(writer => writer.AddHousehold(number is null ? input with { HouseholdCode = NextHouseholdCode() } : input, representative));
+    }
+
+    private string NextHouseholdCode()
+    {
+        for (var attempt = 0; attempt < 8; attempt++)
+        {
+            var code = HouseholdCodeGenerator.Generate();
+            var key = SearchText.Identity(code);
+            if (!codes.ContainsKey(key) && seen.TryAdd(key, -1)) return code;
+        }
+        throw HouseholdService.NumberUnavailable();
+    }
+
+    private int? Amount(string field, string suffixes)
+    {
+        var text = Value(field).Normalize(NormalizationForm.FormKC).Trim();
+        if (text.Length == 0) return null;
+        if (suffixes.Contains(text[^1])) text = text[..^1].TrimEnd();
+        if (field == "維持費" && text.Contains(','))
+        {
+            var groups = text.Split(',');
+            if (groups[0].Length is >= 1 and <= 3 && groups.Skip(1).All(group => group.Length == 3))
+                text = string.Concat(groups);
+        }
+        if (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var value)) return value;
+        throw new UseCaseException("CSV_NUMBER", $"{field}は整数で入力してください。");
     }
 
     private void CheckPerson()
@@ -196,16 +238,18 @@ internal sealed class CsvInspection(CsvDocument document, CsvReferences referenc
         {
             "墓所区画" or "墓地区画" or "墓所" => BurialSpaceKind.GravePlot,
             "納骨堂" or "納骨壇" => BurialSpaceKind.ColumbariumSlot,
+            "位牌位置" => BurialSpaceKind.MemorialTabletSlot,
             "合葬区画" or "合祀" or "合葬" => BurialSpaceKind.CollectiveSpace,
             _ => (BurialSpaceKind?)null
         };
-        if (!kind.HasValue) Error("種別は「墓所区画」「納骨壇」「合葬区画」のいずれかを指定してください。");
+        if (!kind.HasValue) Error("種別は「墓所区画」「納骨壇」「合葬区画」「位牌位置」のいずれかを指定してください。");
         var usage = Value("使用状況") switch
         {
             "不明" => UsageStatus.Unknown, "空き" => UsageStatus.Vacant, "使用中" => UsageStatus.InUse,
             "整備中" => UsageStatus.UnderMaintenance, _ => (UsageStatus?)null
         };
         if (!usage.HasValue) Error("使用状況は「不明」「空き」「使用中」「整備中」のいずれかを指定してください。");
+        if (home.HasValue && kind == BurialSpaceKind.MemorialTabletSlot) Error("位牌位置への割り当ては位牌の画面で行ってください。");
         if (home.HasValue && usage != UsageStatus.InUse) Error("世帯の使用権を登録する区画は「使用中」を指定してください。");
         var code = Value("区画番号");
         InputValidation.Text(code, "区画番号", 256, true);

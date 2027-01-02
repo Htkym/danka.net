@@ -17,7 +17,6 @@ public sealed partial class WorkspaceProtectionService
     public async ValueTask<ProtectionConfiguration> SaveConfigurationAsync(SaveProtectionConfiguration request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        InputValidation.Text(request.Reason, "変更理由", 2048, required: true);
         InputValidation.Text(request.BackupDirectory, "保存先", 2048);
         if (request.ExpectedRevision < 1 || request.BackupIntervalMinutes is < 1 or > 1440 || request.RetainedBackupCount is < 1 or > 1000 ||
             request.AutoLockMinutes is < 1 or > 1440 ||
@@ -37,7 +36,7 @@ public sealed partial class WorkspaceProtectionService
                     settings.BackupIntervalMinutes = frozen.BackupIntervalMinutes; settings.RetainedBackupCount = frozen.RetainedBackupCount;
                     settings.AutoLockMinutes = frozen.AutoLockMinutes;
                     settings.Revision = checked(settings.Revision + 1);
-                    operation.Audit(nameof(ProtectionSettings), settings.Id, "Configure", frozen.Reason, new { before, after = Configuration(settings) });
+                    operation.Audit(nameof(ProtectionSettings), settings.Id, "Configure", new { before, after = Configuration(settings) });
                     return Configuration(settings);
                 }, cancellationToken, committed => session.SetIdleTimeoutIfCurrent(lease, committed.Revision, committed.AutoLockMinutes)).ConfigureAwait(false);
             if (lease.CancellationToken.IsCancellationRequested) return saved;

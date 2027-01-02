@@ -1,9 +1,14 @@
+using Danka.NET.Domain.Records;
 using Zendiator;
 
 namespace Danka.NET.Application.Ledger;
 
-public sealed record HouseholdListRow(Guid Id, bool IsDeleted, string DisplayNameRaw, string? ReadingRaw, string? PhoneRaw, string? AddressRaw, Guid? DistrictId, Guid? CategoryId, string? RepresentativeName, string? HouseholdCode = null)
+public sealed record HouseholdListRow(Guid Id, bool IsDeleted, string DisplayNameRaw, string? RepresentativeReading,
+    string? PhoneRaw, string? AddressRaw, Guid? DistrictId, Guid? CategoryId, string? RepresentativeName, string? HouseholdCode = null,
+    int? MaintenanceFeeYen = null, GraveStatus GraveStatus = GraveStatus.Unknown, int? BuddhaCountOverride = null,
+    int LinkedDeceasedCount = 0, string? PostalCodeRaw = null, string? NoteRaw = null)
 {
+    public int EffectiveBuddhaCount => BuddhaCountOverride ?? LinkedDeceasedCount;
     public override string ToString() => nameof(HouseholdListRow);
 }
 

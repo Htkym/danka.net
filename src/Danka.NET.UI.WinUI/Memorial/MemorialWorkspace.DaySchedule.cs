@@ -8,42 +8,44 @@ internal sealed partial class MemorialWorkspace
 {
     private DayRuleDetails? dayRule;
 
-    private sealed record DayDraft(Guid Key, int PreviousVersion, bool Inclusive, string Month, string Day,
-        bool After, string Confirmation) : Draft(Key, 0)
-    {
-        public static DayDraft From(DayRuleDetails? rule) => new(Guid.NewGuid(), rule?.Version ?? 0,
-            rule?.Policy.IncludeDeathDay ?? true, rule?.Policy.ObonMonth.ToString() ?? "",
-            rule?.Policy.ObonDay.ToString() ?? "", rule?.Policy.ObonAfterFortyNine ?? true, "");
-    }
-
     private async Task ReadDayRuleAsync(CancellationToken ct) =>
         dayRule = await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetDayRule(), token), ct);
 
     private static string Describe(DaySchedulePolicy policy) =>
         $"{(policy.IncludeDeathDay ? "当日" : "翌日")}起算・初盆は{(policy.ObonAfterFortyNine ? "四十九日" : "命日")}を過ぎた最初の{policy.ObonMonth}月{policy.ObonDay}日";
 
-    private Element DayRuleEditor(DayDraft days)
+    private static Element DayRuleEditor(RuleDraft rule, Action<Func<RuleDraft, RuleDraft>> edit, bool editable)
     {
-        void Edit(Func<DayDraft, DayDraft> change)
-        {
-            if (!Busy && current is DayDraft active && active.Id == days.Id) Update(change(active));
-        }
-        return VStack(12,
-            dayRule is { } rule ? VStack(4, Label($"第{rule.Version}版　{rule.ConfirmedAtUtc.ToLocalTime():yyyy/MM/dd} 確定", bold: true),
-                Label(Describe(rule.Policy)), Label($"確認根拠　{rule.Confirmation}")) : null,
-            Choice("DayCountStart", "初七日から百ヶ日の起算日", new[] { true, false }, days.Inclusive,
-                inclusive => inclusive ? "命日を1日目とする" : "命日の翌日を1日目とする", value => Edit(d => d with { Inclusive = value })),
-            Choice("ObonThreshold", "初盆を迎える時期", new[] { true, false }, days.After,
-                after => after ? "四十九日を過ぎてから" : "命日を過ぎてから", value => Edit(d => d with { After = value })),
-            Pair(Field("ObonMonth", "初盆の月", days.Month, text => Edit(d => d with { Month = text })),
-                Field("ObonDay", "日", days.Day, text => Edit(d => d with { Day = text }))),
-            Field("DayRuleConfirmation", "寺院で確認した根拠（必須）", days.Confirmation, text => Edit(d => d with { Confirmation = text })));
+        var day = rule.Policy;
+        return VStack(10,
+            Label("忌日と初盆", 20, true),
+            Label("初七日から百ヶ日の数え方", bold: true),
+            Toolbar(
+                OptionRadio("DayCountStart0", "DayCountStart", "命日を1日目とする", day.IncludeDeathDay,
+                    () => edit(r => r with { Inclusive = true }), editable),
+                OptionRadio("DayCountStart1", "DayCountStart", "命日の翌日を1日目とする", !day.IncludeDeathDay,
+                    () => edit(r => r with { Inclusive = false }), editable)),
+            Label("お盆の基準日", bold: true),
+            Toolbar(
+                OptionRadio("ObonDate0", "ObonDate", "8月13日", day is { ObonMonth: 8, ObonDay: 13 },
+                    () => edit(r => r with { Month = "8", Day = "13" }), editable),
+                OptionRadio("ObonDate1", "ObonDate", "7月13日", day is { ObonMonth: 7, ObonDay: 13 },
+                    () => edit(r => r with { Month = "7", Day = "13" }), editable),
+                Field("ObonMonth", "月", rule.Month, text => edit(r => r with { Month = text }), editable).Width(80),
+                Field("ObonDay", "日", rule.Day, text => edit(r => r with { Day = text }), editable).Width(80)),
+            day.IsValid ? null : Badge("毎年存在する月日を指定してください。", true),
+            Label("初盆を迎える時期", bold: true),
+            Toolbar(
+                OptionRadio("ObonThreshold0", "ObonThreshold", "四十九日を過ぎてから", day.ObonAfterFortyNine,
+                    () => edit(r => r with { After = true }), editable),
+                OptionRadio("ObonThreshold1", "ObonThreshold", "命日を過ぎてから", !day.ObonAfterFortyNine,
+                    () => edit(r => r with { After = false }), editable)));
     }
 
     private Element DaySchedule(RegisterDraft draft)
     {
         if (Dirty) return Label("忌日表は保存後の没年月日から算定します。", 12);
-        if (dayRule is not { } rule) return Label("「年忌規則」で忌日・初盆の設定を確定すると忌日表を表示できます。", 12);
+        if (dayRule is not { } rule) return Label("「年忌・忌日設定」を確認してください。", 12);
         var dates = rule.Policy.Calculate(draft.Details.Input.DeathDate);
         if (dates is null) return Label("忌日表には確認済みの没年月日が必要です。", 12);
         var names = NamePairText.Format(draft.Details.Input);

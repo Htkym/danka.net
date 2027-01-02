@@ -11,7 +11,7 @@ public sealed record BurialPlacement(Guid SpaceId, long ExpectedRevision, Histor
 }
 
 public sealed record TransferInterment(Guid OperationId, Guid RecordId, Guid PredecessorId, long ExpectedRevision,
-    EntryKind Action, BurialPlacement Destination, string Reason) : ICommand<LedgerSaveResult>
+    EntryKind Action, BurialPlacement Destination) : ICommand<LedgerSaveResult>
 {
     public override string ToString() => nameof(TransferInterment);
 }

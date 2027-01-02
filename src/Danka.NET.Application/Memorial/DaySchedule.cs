@@ -1,21 +1,22 @@
 using Danka.NET.Application.Common;
 using Danka.NET.Application.Security;
+using Danka.NET.Application.Storage;
 using Danka.NET.Domain.Memorial;
 using Danka.NET.Domain.Records;
 using Zendiator;
 
 namespace Danka.NET.Application.Memorial;
 
-public sealed record DayRuleDetails(Guid Id, int Version, DaySchedulePolicy Policy, DateTimeOffset ConfirmedAtUtc, string Confirmation)
+public sealed record DayRuleDetails(Guid Id, int Version, DaySchedulePolicy Policy)
 {
     internal static DayRuleDetails From(DayScheduleRule rule) => new(rule.Id, rule.Version,
-        new(rule.IncludeDeathDay, rule.ObonMonth, rule.ObonDay, rule.ObonAfterFortyNine), rule.ConfirmedAtUtc, rule.ConfirmationNoteRaw ?? "");
+        new(rule.IncludeDeathDay, rule.ObonMonth, rule.ObonDay, rule.ObonAfterFortyNine));
     public override string ToString() => nameof(DayRuleDetails);
 }
 
 public sealed record GetDayRule : IQuery<DayRuleDetails?>;
 
-public sealed record ConfirmDayRule(Guid OperationId, int ExpectedVersion, DaySchedulePolicy Policy, string Confirmation)
+public sealed record ConfirmDayRule(Guid OperationId, int ExpectedVersion, DaySchedulePolicy Policy)
     : ICommand<DayRuleDetails>
 {
     public override string ToString() => nameof(ConfirmDayRule);
@@ -45,27 +46,27 @@ public sealed partial class MemorialService
     public ValueTask<DayRuleDetails> ConfirmDayRuleAsync(ConfirmDayRule request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.Policy is not { IsValid: true }) throw new UseCaseException("DATE_INVALID", "毎年存在する初盆の月日を入力してください。");
-        InputValidation.Text(request.Confirmation, "忌日の数え方の確認根拠", 2048, required: true);
-        return executor.ExecuteAsync<ConfirmDayRule, DayRuleDetails>(request.OperationId, "Memorial.ConfirmDayRule.v1",
-            Permission.ConfirmMemorialRules, request, async (operation, input, token) =>
-            {
-                var repository = operation.Transaction.Memorials;
-                var previous = await repository.LatestDayRuleAsync(token).ConfigureAwait(false);
-                if ((previous?.Version ?? 0) != input.ExpectedVersion)
-                    throw new UseCaseException("CONFLICT", "忌日の設定が更新されています。最新の版を確認してください。");
-                var rule = new DayScheduleRule
-                {
-                    Id = Guid.NewGuid(), Version = checked(input.ExpectedVersion + 1), ConfirmedByUserId = operation.ActorId,
-                    ConfirmedAtUtc = operation.Time, ConfirmationNoteRaw = input.Confirmation,
-                    IncludeDeathDay = input.Policy.IncludeDeathDay, ObonMonth = input.Policy.ObonMonth,
-                    ObonDay = input.Policy.ObonDay, ObonAfterFortyNine = input.Policy.ObonAfterFortyNine
-                };
-                repository.Add(rule);
-                var before = previous is null ? null : DayRuleDetails.From(previous);
-                var after = DayRuleDetails.From(rule);
-                operation.Audit(nameof(DayScheduleRule), rule.Id, "Confirm", input.Confirmation, new { before, after });
-                return after;
-            }, cancellationToken);
+        if (request.Policy is not { IsValid: true }) throw new UseCaseException("DATE_INVALID", "毎年存在するお盆の月日を入力してください。");
+        return executor.ExecuteAsync(request.OperationId, "Memorial.SaveDayRule.v2", Permission.EditLedger, request,
+            (operation, input, token) => SaveDayRuleAsync(operation, input.ExpectedVersion, input.Policy, token), cancellationToken);
+    }
+
+    private static async ValueTask<DayRuleDetails> SaveDayRuleAsync(WorkspaceOperation operation,
+        int expectedVersion, DaySchedulePolicy policy, CancellationToken token)
+    {
+        var repository = operation.Transaction.Memorials;
+        var previous = await repository.LatestDayRuleAsync(token).ConfigureAwait(false);
+        if ((previous?.Version ?? 0) != expectedVersion) throw Conflict();
+        var rule = new DayScheduleRule
+        {
+            Id = Guid.NewGuid(), Version = checked(expectedVersion + 1), ConfirmedByUserId = operation.ActorId,
+            ConfirmedAtUtc = operation.Time, IncludeDeathDay = policy.IncludeDeathDay, ObonMonth = policy.ObonMonth,
+            ObonDay = policy.ObonDay, ObonAfterFortyNine = policy.ObonAfterFortyNine
+        };
+        repository.Add(rule);
+        var before = previous is null ? null : DayRuleDetails.From(previous);
+        var after = DayRuleDetails.From(rule);
+        operation.Audit(nameof(DayScheduleRule), rule.Id, previous is null ? "Create" : "Update", new { before, after });
+        return after;
     }
 }

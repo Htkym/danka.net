@@ -110,7 +110,7 @@ public sealed class VisitorGuideService(IWorkspaceTransactionFactory transaction
         if (document is not { Status: MapDocumentStatus.Active } || document.PublishedRevisionId != revision.Id) throw Changed();
         var shapes = await repository.ShapesAsync(revision.Id, token).ConfigureAwait(false);
         var selected = shapes.SingleOrDefault(value => value.ShapeId == request.ShapeId);
-        if (selected?.BurialSpaceId is not { } spaceId || selected.VerificationRecordId is not { } evidenceId) throw Unverified();
+        if (selected?.Role != MapShapeRole.Slot || selected.BurialSpaceId is not { } spaceId || selected.VerificationRecordId is not { } evidenceId) throw Unverified();
         var space = await transaction.Burials.FindSpaceAsync(spaceId, token).ConfigureAwait(false);
         if (space is null || space.IsDeleted || space.BurialSiteId != document.BurialSiteId || space.CheckStatus != VerificationStatus.Confirmed) throw Unverified();
         if (space.RestrictionStatus != RestrictionStatus.None) throw new UseCaseException("GUIDE_RESTRICTED", "案内制限がないことを確認してから出力してください。");
@@ -139,11 +139,12 @@ public sealed class VisitorGuideService(IWorkspaceTransactionFactory transaction
         if (createGuide)
         {
             Guid selectedId = default;
-            var safeShapes = shapes.Select(shape =>
+            var safeShapes = shapes.Where(shape => shape.ShapeId == selected.ShapeId || shape.Role == MapShapeRole.Structure).Select(shape =>
             {
                 var id = Guid.NewGuid();
                 if (shape.ShapeId == selected.ShapeId) selectedId = id;
-                return new VisitorGuideShape(id, new(shape.X, shape.Y, shape.Width, shape.Height), shape.RotationDegrees, shape.Polygon);
+                return new VisitorGuideShape(id, new(shape.X, shape.Y, shape.Width, shape.Height), shape.RotationDegrees, shape.Polygon,
+                    shape.Role == MapShapeRole.Structure && shape.BurialSpaceId is null ? shape.LabelRaw : null);
             }).ToArray();
             guide = new(revision.CanvasWidth, revision.CanvasHeight, safeShapes, selectedId,
                 image is null ? null : new([], revision.VisitorBackgroundScale, new(revision.VisitorBackgroundOffsetX, revision.VisitorBackgroundOffsetY)),

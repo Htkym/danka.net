@@ -30,7 +30,6 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     private PublishedMapTargets? targets;
     private BurialForm? draft;
     private BurialForm? baseline;
-    private string reason = "";
     private bool pending;
     private string? addHolder;
     private string? addContact;
@@ -40,7 +39,7 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     protected override bool Dirty => InMap ? MapDirty :
         draft is not null && (pending || draft != baseline || draft.Correction || draft.Consequential);
     protected override bool CanSave => InMap ? CanSaveMap :
-        draft is not null && Allowed(draft.Access) && draft.CanSubmit(baseline, reason) &&
+        draft is not null && Allowed(draft.Access) && draft.CanSubmit(baseline) &&
         (draft is not Relinquish release || !ReturnBlocked(release));
 
     protected override async Task LoadAsync(CancellationToken ct)
@@ -194,7 +193,6 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
         draft = baseline = form;
         historySelection = null;
         intermentHistory = [];
-        reason = "";
         pending = false;
         addHolder = addContact = null;
         CancelNewPerson();
@@ -257,7 +255,6 @@ internal sealed partial class BurialWorkspace : WorkspaceComponent
     }
 
     private Element Editor() => Detail(FormTitle(draft!), Editor(draft!), Escape, pending ? "保存結果を再確認" : draft!.Action,
-        draft!.Revision > 0 ? reason : null, draft.Revision > 0 ? s => { if (!pending) { reason = s; DetailChanged(); } } : null,
         header: FormHeader());
 
     private Element WithTree(Element main)

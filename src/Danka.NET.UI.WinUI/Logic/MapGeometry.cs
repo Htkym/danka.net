@@ -78,17 +78,18 @@ internal sealed class MapShapeIndex
         return bounds with { X = bounds.X + box.X - shape.Bounds.X, Y = bounds.Y + box.Y - shape.Bounds.Y };
     }
 
-    public MapShapeDraft? Hit(MapCamera camera, Vector2 pointer)
+    public MapShapeDraft? Hit(MapCamera camera, Vector2 pointer, Func<MapShapeDraft, bool>? include = null, bool includeLocked = false)
     {
         var point = camera.World(pointer);
         var cell = cells[Cell(point.X, width), Cell(point.Y, height)];
         if (cell is null) return null;
         for (var i = ordered.Length - 1; i >= 0; i--)
-            if (cell[i] && ordered[i].Contains(new(point.X, point.Y))) return ordered[i];
+            if (cell[i] && (includeLocked || !ordered[i].IsLocked) && include?.Invoke(ordered[i]) != false
+                && ordered[i].Contains(new(point.X, point.Y))) return ordered[i];
         return null;
     }
 
-    public HashSet<Guid> Enclosed(MapCamera camera, Vector2 start, Vector2 end)
+    public HashSet<Guid> Enclosed(MapCamera camera, Vector2 start, Vector2 end, Func<MapShapeDraft, bool>? include = null)
     {
         var first = camera.World(Vector2.Min(start, end));
         var last = camera.World(Vector2.Max(start, end));
@@ -96,6 +97,7 @@ internal sealed class MapShapeIndex
         var matches = new HashSet<Guid>();
         foreach (var shape in ordered)
         {
+            if (shape.IsLocked || include?.Invoke(shape) == false) continue;
             var box = VisibleBounds(shape, shape.Bounds);
             if (range.Contains(new(box.X, box.Y)) && range.Contains(new(box.X + box.Width, box.Y + box.Height))) matches.Add(shape.ShapeId);
         }
@@ -125,7 +127,7 @@ internal sealed class MapShapeIndex
 }
 
 [Flags]
-internal enum MapHandle { Move = 0, Left = 1, Right = 2, Top = 4, Bottom = 8 }
+internal enum MapHandle { Move = 0, Left = 1, Right = 2, Top = 4, Bottom = 8, Rotate = 16 }
 
 internal readonly record struct MapPlacement(MapRectangle Bounds, double? GuideX = null, double? GuideY = null);
 
@@ -135,13 +137,15 @@ internal static class MapGeometry
     [
         MapHandle.Left | MapHandle.Top, MapHandle.Top, MapHandle.Right | MapHandle.Top,
         MapHandle.Right, MapHandle.Right | MapHandle.Bottom, MapHandle.Bottom,
-        MapHandle.Left | MapHandle.Bottom, MapHandle.Left
+        MapHandle.Left | MapHandle.Bottom, MapHandle.Left, MapHandle.Rotate
     ];
 
     public static Vector2 HandlePoint(MapCamera camera, MapRectangle box, MapHandle handle, double angle = 0)
     {
-        var point = box.Rotate(new(box.X + box.Width * Edge(handle, MapHandle.Left, MapHandle.Right),
-            box.Y + box.Height * Edge(handle, MapHandle.Top, MapHandle.Bottom)), angle);
+        var point = box.Rotate(handle == MapHandle.Rotate
+            ? new(box.X + box.Width / 2, box.Y - 20 / camera.Zoom)
+            : new(box.X + box.Width * Edge(handle, MapHandle.Left, MapHandle.Right),
+                box.Y + box.Height * Edge(handle, MapHandle.Top, MapHandle.Bottom)), angle);
         return camera.Screen(point.X, point.Y);
     }
 
@@ -160,6 +164,25 @@ internal static class MapGeometry
             nearest = handle;
         }
         return nearest;
+    }
+
+    public static double Rotation(MapCamera camera, MapRectangle box, Vector2 point, bool snap)
+    {
+        var delta = point - camera.Screen(box.X + box.Width / 2, box.Y + box.Height / 2);
+        var degrees = double.Atan2Pi(delta.X, -delta.Y) * 180;
+        if (snap) degrees = Math.Round(degrees / 15) * 15;
+        return (degrees + 360) % 360;
+    }
+
+    public static MapMarkerDraft? HitMarker(MapCamera camera, Vector2 point, IReadOnlyList<MapMarkerDraft> markers)
+    {
+        for (var i = markers.Count - 1; i >= 0; i--)
+        {
+            var marker = markers[i];
+            if (Vector2.DistanceSquared(camera.Screen(marker.Position.X, marker.Position.Y), point) <= 14 * 14)
+                return marker;
+        }
+        return null;
     }
 
     public static int HitVertex(MapCamera camera, MapShapeDraft shape, Vector2 point)
@@ -198,7 +221,74 @@ internal static class MapGeometry
     }
 
     public static MapPlacement Drag(MapShapeDraft shape, MapHandle handle, Vector2 delta, double width, double height,
-        double step = 0, double tolerance = 0)
+        double step = 0, double tolerance = 0, IReadOnlyList<MapShapeDraft>? neighbors = null, IReadOnlySet<Guid>? moving = null)
+    {
+        if (shape.IsLocked || handle == MapHandle.Rotate) return new(shape.Bounds);
+        if (neighbors is null || tolerance <= 0) return DragCore(shape, handle, delta, width, height, step, tolerance);
+
+        var raw = DragCore(shape, handle, delta, width, height, 0, 0);
+        var bounds = raw.Bounds.VisualBounds(shape.RotationDegrees, shape.Polygon);
+        var x = new Guide(bounds.X, bounds.Width, handle, MapHandle.Left, MapHandle.Right, tolerance);
+        var y = new Guide(bounds.Y, bounds.Height, handle, MapHandle.Top, MapHandle.Bottom, tolerance);
+        for (var i = 0; i < neighbors.Count; i++)
+        {
+            var other = neighbors[i];
+            if (other.ShapeId == shape.ShapeId || moving?.Contains(other.ShapeId) == true) continue;
+            var target = other.VisualBounds();
+            x.Consider(target.X, target.Width);
+            y.Consider(target.Y, target.Height);
+        }
+
+        var grid = DragCore(shape, handle, delta, width, height, step, tolerance);
+        if (x.Line is null && y.Line is null) return grid;
+        var snapped = DragCore(shape, handle, delta + new Vector2((float)x.Shift, (float)y.Shift), width, height, 0, 0);
+        var result = snapped.Bounds;
+        if (shape.RotationDegrees == 0)
+        {
+            if (x.Line is null) result = result with { X = grid.Bounds.X, Width = grid.Bounds.Width };
+            if (y.Line is null) result = result with { Y = grid.Bounds.Y, Height = grid.Bounds.Height };
+        }
+        var visual = result.VisualBounds(shape.RotationDegrees, shape.Polygon);
+        return new(result, x.Visible(visual.X, visual.Width, grid.GuideX), y.Visible(visual.Y, visual.Height, grid.GuideY));
+    }
+
+    private struct Guide(double start, double length, MapHandle handle, MapHandle near, MapHandle far, double tolerance)
+    {
+        public double? Line { get; private set; }
+        public double Shift { get; private set; }
+
+        public void Consider(double other, double size)
+        {
+            if (handle != MapHandle.Move && (handle & (near | far)) == 0) return;
+            Check(other);
+            Check(other + size / 2);
+            Check(other + size);
+        }
+
+        private void Check(double line)
+        {
+            if (handle == MapHandle.Move || (handle & near) != 0) Match(line, start);
+            if (handle == MapHandle.Move || (handle & far) != 0) Match(line, start + length);
+            if (handle == MapHandle.Move) Match(line, start + length / 2);
+        }
+
+        private void Match(double line, double edge)
+        {
+            var shift = line - edge;
+            if (Math.Abs(shift) <= tolerance && (Line is null || Math.Abs(shift) < Math.Abs(Shift)))
+                (Line, Shift) = (line, shift);
+        }
+
+        public readonly double? Visible(double position, double size, double? grid)
+        {
+            if ((Line ?? grid) is not { } line) return null;
+            return Math.Abs(line - position) < 0.001 || Math.Abs(line - position - size) < 0.001 ||
+                Math.Abs(line - position - size / 2) < 0.001 ? line : null;
+        }
+    }
+
+    private static MapPlacement DragCore(MapShapeDraft shape, MapHandle handle, Vector2 delta, double width, double height,
+        double step, double tolerance)
     {
         var box = shape.Bounds;
         if (shape.RotationDegrees == 0) return Drag(box, handle, delta, width, height, step, tolerance);

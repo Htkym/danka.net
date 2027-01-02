@@ -1,35 +1,36 @@
 using Danka.NET.Application.Common;
+using Danka.NET.Application.Ledger;
 using Danka.NET.Application.Memorial;
-using Danka.NET.Domain.Memorial;
 
 namespace Danka.NET.UI.WinUI;
 
 internal sealed partial class MemorialWorkspace : WorkspaceComponent
 {
     private enum Section { Register, Candidates, Rules }
-    private enum Pending { Edit, Delete, Restore, Confirm, Retire }
+    private enum Pending { Edit, Delete, Restore }
     private abstract record Draft(Guid Id, long Revision);
     private Section section;
     private Draft? current, original;
     private Pending pending;
-    private string reason = "";
     private IReadOnlyList<MemorialRuleDetails> rules = [];
 
-    private bool NeedsReason => current is { Revision: > 0 } && (pending != Pending.Edit || current != original);
-    protected override bool Dirty => pending != Pending.Edit || current != original || initialPersonName is not null || HasNewPersonChanges;
-    protected override bool CanSave => Dirty && initialPersonName is null && !HasNewPersonChanges && (!NeedsReason || !string.IsNullOrWhiteSpace(reason))
-        && (pending switch
+    protected override bool Dirty =>
+        pending != Pending.Edit || current != original || initialPersonName is not null || HasNewPersonChanges;
+    protected override bool CanSave =>
+        Dirty && initialPersonName is null && !HasNewPersonChanges && (pending switch
         {
             Pending.Delete or Pending.Restore => Allowed(Permission.DeleteOrRestore),
-            Pending.Confirm or Pending.Retire => Allowed(Permission.ConfirmMemorialRules),
-            _ => current switch
+            _ => Allowed(Permission.EditLedger) && current switch
             {
-                RegisterDraft register => !register.Details.IsDeleted && Allowed(Permission.EditLedger) && register.Ready,
-                DayDraft days => Allowed(Permission.ConfirmMemorialRules) && !string.IsNullOrWhiteSpace(days.Confirmation),
-                RuleDraft rule => rule.Status == RuleSetStatus.Draft && Allowed(Permission.ConfirmMemorialRules),
+                RegisterDraft register => !register.Details.IsDeleted && register.Ready && CanSaveName(register),
+                RuleDraft rule => rule.Numbers.Count != 0 && rule.OtherNumber.Length == 0 && rule.Policy.IsValid,
                 _ => false
             }
         });
+
+    private bool RemovesRelation(RegisterDraft draft) => original is RegisterDraft saved &&
+        (saved.Details.Households.Any(old => draft.Details.Households.All(link => link.Id != old.Id)) ||
+         saved.Details.RelatedPeople.Any(old => draft.Details.RelatedPeople.All(link => link.Id != old.Id)));
 
     protected override async Task LoadAsync(CancellationToken ct)
     {
@@ -48,48 +49,32 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
     {
         var main = section switch
         {
-            Section.Register => Register(),
-            Section.Candidates => Candidates(),
+            Section.Register => Split(Register(), current is null ? null : Editor),
+            Section.Candidates => Split(Candidates(), current is null ? null : Editor),
             _ => Rules()
         };
         return Grid([GridSize.Star()], [GridSize.Auto, GridSize.Star()],
-            Switcher("MemorialSections", ["過去帳", "年忌候補", "年忌規則"], (int)section, i => SelectSection((Section)i))
+            Switcher("MemorialSections", ["過去帳", "年忌候補", "年忌・忌日設定"], (int)section, i => SelectSection((Section)i))
                 .Margin(0, 0, 0, 12),
-            Split(main.WithKey(section.ToString()), current is null ? null : Editor).Grid(row: 1));
+            main.WithKey(section.ToString()).Grid(row: 1));
     }
 
     private Element Editor()
     {
-        var title = current switch
-        {
-            RegisterDraft d when d.Revision == 0 => "新しい故人",
-            RegisterDraft d => NamePairText.Format(d.Details.Input),
-            DayDraft => "忌日と初盆の設定",
-            RuleDraft r when r.Revision == 0 => r.NewVersion ? "新しい規則版" : "新しい年忌規則",
-            RuleDraft r => $"{r.Name}　第{r.Version}版",
-            _ => throw new InvalidOperationException()
-        };
-        var body = current switch
-        {
-            RegisterDraft d => RegisterEditor(d),
-            RuleDraft r => RuleEditor(r),
-            DayDraft days => DayRuleEditor(days),
-            _ => throw new InvalidOperationException()
-        };
+        var draft = (RegisterDraft)current!;
+        var title = draft.Revision == 0 ? "新しい故人" : NamePairText.Format(draft.Details.Input);
         var saveLabel = pending switch
         {
             Pending.Delete => "ごみ箱に移す",
             Pending.Restore => "復元する",
-            Pending.Confirm => "規則を確定",
-            Pending.Retire => "規則を廃止",
-            _ when current is DayDraft => "設定を確定",
-            _ when current is RegisterDraft { Revision: 0 } => "まとめて登録",
-            _ => current is RuleDraft ? "下書きを保存" : "保存"
+            _ when draft.Revision == 0 => "まとめて登録",
+            _ when draft.RecordNameHistory => "戒名を改訂",
+            _ when draft.RemoveName => "戒名・法名を取り消す",
+            _ => "保存"
         };
         var header = pending != Pending.Edit ? Badge(saveLabel, true)
             : section == Section.Candidates ? Btn("BackToCandidates", "年忌候補に戻る", Escape) : null;
-        return Detail(title, body.WithKey(current.Id.ToString("N")), Escape, saveLabel,
-            NeedsReason ? reason : null, NeedsReason ? value => { reason = value; DetailChanged(); } : null, header);
+        return Detail(title, RegisterEditor(draft).WithKey(draft.Id.ToString("N")), Escape, saveLabel, header);
     }
 
     private void SelectSection(Section next)
@@ -98,9 +83,10 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
         Navigate(async ct =>
         {
             if (next == Section.Register) records = await ReadDeceasedAsync(search, trash, ct);
-            else ReplaceRules(await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetMemorialRules(), token), ct));
+            else await ReadRulesAsync(ct);
             if (next == Section.Rules) await ReadDayRuleAsync(ct);
-            SetDraft(null);
+            EnsureActive(ct);
+            SetDraft(next == Section.Rules ? SelectedRule() : null);
             section = next;
         });
     }
@@ -109,7 +95,6 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
     {
         current = original = value;
         pending = Pending.Edit;
-        reason = "";
         initialPersonName = null;
         CancelNewPerson();
     }
@@ -118,8 +103,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
     {
         if (next.Id != current?.Id || pending != Pending.Edit) return;
         current = original is not null && SameDraft(next, original) ? original : next;
-        if (current == original) reason = "";
-        if (section == Section.Candidates) Changed();
+        if (section is Section.Candidates or Section.Rules) Changed();
         else DetailChanged();
     }
 
@@ -127,7 +111,6 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
     {
         (RegisterDraft a, RegisterDraft b) => a.Matches(b),
         (RuleDraft a, RuleDraft b) => a.Matches(b),
-        (DayDraft a, DayDraft b) => a == b,
         _ => false
     };
 
@@ -140,95 +123,82 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
 
     protected override void Escape()
     {
-        if (current is not null) Close(() => SetDraft(null));
+        if (section == Section.Rules) SelectSection(Section.Candidates);
+        else if (current is not null) Close(() => SetDraft(null));
     }
 
-    protected override void Discard() => SetDraft(original is { Revision: > 0 } ? original : null);
+    protected override void Discard()
+    {
+        SetDraft(original is { Revision: > 0 } ? original : null);
+    }
 
     protected override async Task SaveAsync(CancellationToken ct)
     {
         var draft = current;
         var action = pending;
-        var why = reason;
-        if (draft is null || !CanSave) throw new UseCaseException("INPUT_INCOMPLETE", "未完了の入力と変更理由を確認してください。");
-        if (action != Pending.Edit)
+        if (draft is null || !CanSave) throw new UseCaseException("INPUT_INCOMPLETE", "未完了の入力を確認してください。");
+        if (draft is RuleDraft rule)
         {
-            var message = (draft, action) switch
-            {
-                (RegisterDraft d, Pending.Delete) => $"「{NamePairText.Format(d.Details.Input)}」の過去帳をごみ箱に移します。",
-                (RegisterDraft d, Pending.Restore) => $"「{NamePairText.Format(d.Details.Input)}」の過去帳を復元します。",
-                (RuleDraft r, Pending.Confirm) => $"「{r.Name}」の第{r.Version}版を確定します。確定後は編集できません。",
-                (RuleDraft r, Pending.Retire) => $"「{r.Name}」の第{r.Version}版を廃止します。年忌候補の算定に使えなくなります。",
-                _ => throw new InvalidOperationException()
-            };
-            var confirmed = await Runtime.Interaction.ConfirmAsync("操作の確認", message, ct);
-            EnsureActive(ct);
-            if (!confirmed) throw new OperationCanceledException();
+            var apply = await CaptureRuleSave(rule)(Operation(rule, SameDraft), ct);
+            CheckSelection();
+            apply();
+            Status = "年忌・忌日設定を保存しました。";
+            return;
         }
 
-        else if (draft is RegisterDraft { Revision: 0 } registration &&
-            (registration.Replacements.Count > 0 || registration.Target is not null))
+        var deceased = (RegisterDraft)draft;
+        if (action == Pending.Edit && RemovesRelation(deceased))
         {
-            var confirmed = await Runtime.Interaction.ConfirmAsync("逝去の登録", RegistrationSummary(registration), ct);
-            EnsureActive(ct);
-            if (!confirmed) throw new OperationCanceledException();
+            if (!await Runtime.Interaction.ConfirmAsync("関係の解除",
+                $"「{deceased.Details.Input.SecularNameRaw}」の過去帳から、選んだ世帯や関係者とのつながりを解除します。", ct))
+                throw new OperationCanceledException();
+            CheckSelection();
+        }
+        if (action != Pending.Edit)
+        {
+            var name = NamePairText.Format(deceased.Details.Input);
+            var message = action == Pending.Delete ? $"「{name}」の過去帳をごみ箱に移します。" : $"「{name}」の過去帳を復元します。";
+            if (!await Runtime.Interaction.ConfirmAsync("操作の確認", message, ct)) throw new OperationCanceledException();
+        }
+        else if (deceased.RemoveName)
+        {
+            if (!await Runtime.Interaction.ConfirmAsync("戒名・法名の取消",
+                $"「{deceased.Details.Input.SecularNameRaw}」の戒名・法名を取り消します。", ct))
+                throw new OperationCanceledException();
+        }
+        else if (deceased.RecordNameHistory)
+        {
+            if (!await Runtime.Interaction.ConfirmAsync("戒名・法名の改訂",
+                $"これまでの戒名・法名を履歴に残して「{deceased.Details.Input.DharmaNameRaw}」に改訂します。", ct))
+                throw new OperationCanceledException();
+        }
+        else if (deceased.Revision == 0 && (deceased.Replacements.Count > 0 || deceased.Target is not null))
+        {
+            if (!await Runtime.Interaction.ConfirmAsync("逝去の登録", RegistrationSummary(deceased), ct))
+                throw new OperationCanceledException();
         }
 
         CheckSelection();
-        var operation = Operation((draft, action, why), static (a, b) =>
-            a.action == b.action && a.why == b.why && SameDraft(a.draft, b.draft));
-        if (draft is RegisterDraft deceased)
+        var operation = Operation((draft, action), static (a, b) => a.action == b.action && SameDraft(a.draft, b.draft));
+        var result = await SaveDeceasedAsync(deceased, action, operation, ct);
+        var updated = await ReadDeceasedAsync(search, trash, ct);
+        CheckSelection();
+        if (action == Pending.Edit) await OpenDeceasedAsync(result.Id, ct);
+        else SetDraft(null);
+        records = updated;
+        if (section == Section.Candidates && batch is not null) await CalculateAsync(ct);
+        else ClearResults();
+        Status = action switch
         {
-            var result = await SaveDeceasedAsync(deceased, action, why, operation, ct);
-            var updated = await ReadDeceasedAsync(search, trash, ct);
-            CheckSelection();
-            if (action == Pending.Edit) await OpenDeceasedAsync(result.Id, ct);
-            else SetDraft(null);
-            records = updated;
-            if (section == Section.Candidates && batch is not null) await CalculateAsync(ct);
-            else ClearResults();
-            Status = action switch
-            {
-                Pending.Delete => "過去帳をごみ箱に移しました。",
-                Pending.Restore => "過去帳を復元しました。",
-                _ => "過去帳を保存しました。"
-            };
-        }
-        else if (draft is DayDraft days)
-        {
-            var policy = new DaySchedulePolicy(days.Inclusive, Integer(days.Month, "初盆の月"), Integer(days.Day, "初盆の日"), days.After);
-            if (!policy.IsValid) throw new UseCaseException("DATE_INVALID", "毎年存在する月日を指定してください。");
-            if (!await Runtime.Interaction.ConfirmAsync("忌日の数え方を確定しますか。",
-                $"{Describe(policy)}。すべての過去帳の忌日表に適用します。", ct)) return;
-            CheckSelection();
-            var command = new ConfirmDayRule(operation, days.PreviousVersion, policy, days.Confirmation);
-            var result = await Send(Permission.ConfirmMemorialRules, (bus, token) => bus.SendAsync(command, token), ct);
-            CheckSelection();
-            dayRule = result;
-            SetDraft(null);
-            Status = $"忌日の設定を第{result.Version}版として確定しました。";
-        }
-        else if (draft is RuleDraft rule)
-        {
-            await SaveRuleAsync(rule, action, why, operation, ct);
-            var updated = await Send(Permission.Read, (bus, token) => bus.SendAsync(new GetMemorialRules(), token), ct);
-            var saved = updated.SingleOrDefault(r => r.Id == rule.Id)
-                ?? throw new UseCaseException("RULE_NOT_FOUND", "保存した規則版を確認できません。もう一度保存してください。");
-            CheckSelection();
-            ReplaceRules(updated);
-            SetDraft(RuleDraft.From(saved));
-            Status = action switch
-            {
-                Pending.Confirm => "年忌規則を確定しました。",
-                Pending.Retire => "年忌規則を廃止しました。",
-                _ => "年忌規則の下書きを保存しました。"
-            };
-        }
+            Pending.Delete => "過去帳をごみ箱に移しました。",
+            Pending.Restore => "過去帳を復元しました。",
+            _ => "過去帳を保存しました。"
+        };
 
         void CheckSelection()
         {
             EnsureActive(ct);
-            if (current != draft || pending != action || reason != why)
+            if (current != draft || pending != action)
                 throw new UseCaseException("SELECTION_CHANGED", "編集内容が変わりました。選択中の記録を確認してください。");
         }
     }

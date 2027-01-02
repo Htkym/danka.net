@@ -51,27 +51,29 @@ public sealed class PeopleServiceTests : IDisposable
         var id = Guid.NewGuid(); var alias = new SearchAliasInput(Guid.NewGuid(), AliasKind.SearchAlias, "旧記録");
         var create = new SavePerson(Guid.NewGuid(), id, 0, new("元の氏名")) { Aliases = [alias] };
         await People.SaveAsync(create);
-        var invalid = create with { OperationId = Guid.NewGuid(), ExpectedRevision = 1, Reason = "関係訂正", Input = new("保存されない氏名"), Households = [new(Guid.NewGuid(), Guid.NewGuid())] };
+        var invalid = create with { OperationId = Guid.NewGuid(), ExpectedRevision = 1, Input = new("保存されない氏名"), Households = [new(Guid.NewGuid(), Guid.NewGuid())] };
         Assert.Equal("REFERENCE_INVALID", (await Assert.ThrowsAsync<UseCaseException>(() => People.SaveAsync(invalid).AsTask())).Code);
         Assert.Equal(create.Input, (await People.GetAsync(id))!.Input);
         await fixture.SignInAsync("editor");
-        var remove = create with { OperationId = Guid.NewGuid(), ExpectedRevision = 1, Reason = "誤登録の別名解除", Aliases = [] };
+        var remove = create with { OperationId = Guid.NewGuid(), ExpectedRevision = 1, Aliases = [] };
         Assert.Equal("ACCESS_DENIED", (await Assert.ThrowsAsync<UseCaseException>(() => People.SaveAsync(remove).AsTask())).Code);
         Assert.Single((await People.GetAsync(id))!.Aliases);
         await fixture.SignInAsync();
+        using (Application.Storage.AutoSaveScope.Enter())
+            Assert.Equal("CONFIRMATION_REQUIRED", (await Assert.ThrowsAsync<UseCaseException>(() => People.SaveAsync(remove).AsTask())).Code);
         var updated = await People.SaveAsync(remove);
         Assert.Equal(2, updated.Revision);
         Assert.Equal("CONFLICT", (await Assert.ThrowsAsync<UseCaseException>(() => People.SaveAsync(remove with { OperationId = Guid.NewGuid() }).AsTask())).Code);
-        var deleted = await People.SetDeletedAsync(new(Guid.NewGuid(), id, updated.Revision, true, "誤登録"));
+        var deleted = await People.SetDeletedAsync(new(Guid.NewGuid(), id, updated.Revision, true));
         Assert.Null(await People.GetAsync(id));
         Assert.Single(await People.SearchAsync(deleted: true));
-        await People.SetDeletedAsync(new(Guid.NewGuid(), id, deleted.Revision, false, "復元"));
+        await People.SetDeletedAsync(new(Guid.NewGuid(), id, deleted.Revision, false));
         Assert.Empty((await People.GetAsync(id))!.Aliases);
         using var db = fixture.Database.OpenContext();
         Assert.True(db.Set<PersonSearchAlias>().Single().IsDeleted);
         Assert.Equal(4, db.Set<OperationReceipt>().Count());
         Assert.Equal(4, db.Set<DatasetMetadata>().Single().ContentChangeSequence);
-        Assert.Contains(db.Set<AuditEvent>(), row => row.Action == "RemoveRelation");
+        Assert.Contains(db.Set<AuditEvent>(), row => row.Action == "RemoveRelation" && row.EntityId == alias.Id && row.OperationId == remove.OperationId);
     }
 
     [Fact]
@@ -86,13 +88,13 @@ public sealed class PeopleServiceTests : IDisposable
         await db.SaveChangesAsync();
         foreach (var id in new[] { parent.Id, child.Id })
             Assert.Equal("HAS_DEPENDENCIES", (await Assert.ThrowsAsync<UseCaseException>(() =>
-                People.SetDeletedAsync(new(Guid.NewGuid(), id, 1, true, "誤登録")).AsTask())).Code);
+                People.SetDeletedAsync(new(Guid.NewGuid(), id, 1, true)).AsTask())).Code);
         link.IsDeleted = true;
         link.DeletedAtUtc = fixture.Clock.GetUtcNow();
         link.DeletedByUserId = fixture.AdministratorId;
         link.DeleteReason = "続柄の解除";
         await db.SaveChangesAsync();
-        await People.SetDeletedAsync(new(Guid.NewGuid(), child.Id, 1, true, "誤登録"));
+        await People.SetDeletedAsync(new(Guid.NewGuid(), child.Id, 1, true));
         Assert.Null(await People.GetAsync(child.Id));
     }
 

@@ -11,6 +11,10 @@ internal sealed partial class SqliteBurialRepository(DankaDbContext db) : IBuria
     public async ValueTask<BurialSpace?> FindSpaceAsync(Guid id, CancellationToken token) => await db.Set<BurialSpace>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
     public async ValueTask<bool> HasSpaceCodesAsync(Guid scopeId, string[] keys, CancellationToken token) =>
         await db.Set<BurialSpace>().AnyAsync(row => row.NumberingScopeNodeId == scopeId && keys.Contains(row.CodeKey), token).ConfigureAwait(false);
+    public async ValueTask<MemorialTabletRecord?> FindTabletAsync(Guid id, CancellationToken token) =>
+        await db.Set<MemorialTabletRecord>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
+    public async ValueTask<IReadOnlyList<MemorialTabletRecord>> TabletsAsync(IReadOnlyCollection<Guid> ids, CancellationToken token) =>
+        await db.Set<MemorialTabletRecord>().Where(value => ids.Contains(value.BurialSpaceId) && !value.IsDeleted).ToArrayAsync(token).ConfigureAwait(false);
     public async ValueTask<BurialRight?> FindRightAsync(Guid id, CancellationToken token) => await db.Set<BurialRight>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
     public async ValueTask<IntermentRecord?> FindIntermentAsync(Guid id, CancellationToken token) => await db.Set<IntermentRecord>().SingleOrDefaultAsync(value => value.Id == id, token).ConfigureAwait(false);
     public async ValueTask<IReadOnlyList<BurialSiteDetails>> SitesAsync(CancellationToken token) =>
@@ -35,6 +39,7 @@ internal sealed partial class SqliteBurialRepository(DankaDbContext db) : IBuria
             .ToArrayAsync(token).ConfigureAwait(false);
     public async ValueTask<bool> HasCurrentIntermentAsync(Guid deceasedId, Guid? exceptId, CancellationToken token, Guid? spaceId = null) => await db.Set<IntermentRecord>().AnyAsync(value => value.DeceasedRecordId == deceasedId && (spaceId == null || value.BurialSpaceId == spaceId) && value.Id != exceptId && value.Status == CurrentRecordStatus.Current, token).ConfigureAwait(false);
     public async ValueTask<bool> HasOccupantsAsync(Guid spaceId, CancellationToken token, Guid? exceptRightId = null) =>
+        await db.Set<MemorialTabletRecord>().AnyAsync(value => value.BurialSpaceId == spaceId && !value.IsDeleted, token).ConfigureAwait(false) ||
         await db.Set<BurialRight>().AnyAsync(value => value.BurialSpaceId == spaceId && value.Id != exceptRightId && value.Status == CurrentRecordStatus.Current, token).ConfigureAwait(false) ||
         await db.Set<IntermentRecord>().AnyAsync(value => value.BurialSpaceId == spaceId && value.Status == CurrentRecordStatus.Current, token).ConfigureAwait(false);
     public async ValueTask<bool> HasMapLinksAsync(Guid spaceId, CancellationToken token) => await db.Set<MapShape>().AnyAsync(value => value.BurialSpaceId == spaceId, token).ConfigureAwait(false);
@@ -42,6 +47,8 @@ internal sealed partial class SqliteBurialRepository(DankaDbContext db) : IBuria
     public void Add(LocationNode value) => db.Add(value);
     public void Add(BurialSpace value) => db.Add(value);
     public void Add(BurialRight value) => db.Add(value);
+    public void Add(MemorialTabletRecord value) => db.Add(value);
+    public void Update(MemorialTabletRecord value) => db.Entry(value).Property(row => row.Revision).IsModified = true;
     public void Add(IntermentRecord value) => db.Add(value);
     public void Update(BurialSite value) => db.Entry(value).Property(row => row.Revision).IsModified = true;
     public void Update(LocationNode value) => db.Entry(value).Property(row => row.Revision).IsModified = true;

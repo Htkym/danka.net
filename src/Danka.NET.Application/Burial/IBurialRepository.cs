@@ -3,11 +3,13 @@ namespace Danka.NET.Application.Burial;
 public interface IBurialRepository
 {
     ValueTask<BurialCatalog> CatalogAsync(Guid? siteId, string key, bool deleted, CancellationToken token);
-    ValueTask<IReadOnlyList<BurialSpaceListRow>> ListBurialSpaceAsync(Guid? siteId, Guid? locationId, string key, bool deleted, Guid? householdId, int? take, CancellationToken token);
+    ValueTask<IReadOnlyList<BurialSpaceListRow>> ListBurialSpaceAsync(Guid? siteId, Guid? locationId, string key, bool deleted, Guid? householdId, int? take, bool intermentOnly, CancellationToken token);
     ValueTask<BurialSite?> FindSiteAsync(Guid id, CancellationToken token);
     ValueTask<LocationNode?> FindLocationAsync(Guid id, CancellationToken token);
     ValueTask<BurialSpace?> FindSpaceAsync(Guid id, CancellationToken token);
     ValueTask<bool> HasSpaceCodesAsync(Guid scopeId, string[] keys, CancellationToken token);
+    ValueTask<MemorialTabletRecord?> FindTabletAsync(Guid id, CancellationToken token);
+    ValueTask<IReadOnlyList<MemorialTabletRecord>> TabletsAsync(IReadOnlyCollection<Guid> ids, CancellationToken token);
     ValueTask<BurialRight?> FindRightAsync(Guid id, CancellationToken token);
     ValueTask<IntermentRecord?> FindIntermentAsync(Guid id, CancellationToken token);
     ValueTask<IReadOnlyList<BurialSiteDetails>> SitesAsync(CancellationToken token);
@@ -23,6 +25,8 @@ public interface IBurialRepository
     void Add(LocationNode value);
     void Add(BurialSpace value);
     void Add(BurialRight value);
+    void Add(MemorialTabletRecord value);
+    void Update(MemorialTabletRecord value);
     void Add(IntermentRecord value);
     void Update(BurialSite value);
     void Update(LocationNode value);

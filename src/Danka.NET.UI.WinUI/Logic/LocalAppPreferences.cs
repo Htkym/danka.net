@@ -8,6 +8,7 @@ internal sealed class LocalAppPreferences
     private Values values;
     public byte[]? Placement => values.Placement;
     public double PaneWidth => values.PaneWidth;
+    public bool AutoSaveEnabled => values.AutoSaveEnabled;
     public Guid MemorialRuleId => values.MemorialRuleId;
     public TableLayout Table(string id) => values.Tables?.GetValueOrDefault(id) ?? new();
     public bool SkipSignIn { get; private set; }
@@ -25,6 +26,8 @@ internal sealed class LocalAppPreferences
 
     public bool TrySetSkipSignIn(bool enabled) => Save(current => current with { SkipSignIn = enabled });
 
+    public bool TrySetAutoSaveEnabled(bool enabled) => Save(current => current with { AutoSaveEnabled = enabled });
+
     public bool RememberPlacement(byte[] placement) => Save(current => current with { Placement = placement });
 
     public bool RememberPane(double width) => double.IsFinite(width) && width >= 440 &&
@@ -34,6 +37,9 @@ internal sealed class LocalAppPreferences
 
     public bool RememberSort(string id, string? column, bool descending) =>
         UpdateTable(id, layout => layout with { Sort = column, Descending = descending });
+
+    public bool RememberColumnLayout(string id, string[] order, string[] hidden) =>
+        UpdateTable(id, layout => layout with { ColumnOrder = order, HiddenColumns = hidden });
 
     public bool RememberColumn(string id, string column, double width) => TableLayout.Valid(width) && UpdateTable(id, layout =>
     {
@@ -85,10 +91,12 @@ internal sealed class LocalAppPreferences
     }
 
     private sealed record Values(bool SkipSignIn = false, string? LastWorkspaceDirectory = null, byte[]? Placement = null,
-        double PaneWidth = 468, Guid MemorialRuleId = default, Dictionary<string, TableLayout>? Tables = null);
+        double PaneWidth = 468, Guid MemorialRuleId = default, Dictionary<string, TableLayout>? Tables = null,
+        bool AutoSaveEnabled = true);
 }
 
-internal sealed record TableLayout(string? Sort = null, bool Descending = false, Dictionary<string, double>? Columns = null)
+internal sealed record TableLayout(string? Sort = null, bool Descending = false, Dictionary<string, double>? Columns = null,
+    string[]? ColumnOrder = null, string[]? HiddenColumns = null)
 {
     public static bool Valid(double width) => width is >= 64 and <= 2048;
 

@@ -56,8 +56,8 @@ public sealed class MapImageService
                 image.MetadataPolicy = MetadataPolicy.ReencodedWithoutMetadata;
                 operation.Transaction.Maps.Add(source);
                 operation.Transaction.Maps.Add(image);
-                operation.Audit(nameof(AssetDescriptor), source.Id, "ImportOriginal", null, new { after = source });
-                operation.Audit(nameof(AssetDescriptor), image.Id, "CreateMapImage", null, new { after = image });
+                operation.Audit(nameof(AssetDescriptor), source.Id, "ImportOriginal", new { after = source });
+                operation.Audit(nameof(AssetDescriptor), image.Id, "CreateMapImage", new { after = image });
                 return ValueTask.FromResult(new ImageImportResult(source.Id, image.Id, decoded.Width, decoded.Height, operation.ResultContentSequence));
             }, token, prepare: async ct =>
             {

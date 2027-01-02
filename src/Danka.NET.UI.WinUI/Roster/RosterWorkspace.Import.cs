@@ -13,7 +13,7 @@ internal sealed partial class RosterWorkspace
     private CsvPreviewRow? importLine;
     private IReadOnlyList<CsvImportHistoryItem>? importHistory;
     private CsvImportHistoryItem? importBatch;
-    private string importReason = "";
+    private string importNote = "";
 
     private void OpenImport()
     {
@@ -26,7 +26,7 @@ internal sealed partial class RosterWorkspace
     private void ClearImport()
     {
         importing = false;
-        importName = importReason = "";
+        importName = importNote = "";
         importLine = null;
         preview = null;
         importHistory = null;
@@ -38,7 +38,7 @@ internal sealed partial class RosterWorkspace
         if (importLine is null && importBatch is null) { ClearImport(); return; }
         importLine = null;
         importBatch = null;
-        importReason = "";
+        importNote = "";
     }
 
     private static string ImportTitle(CsvImportKind kind) => kind switch
@@ -62,7 +62,7 @@ internal sealed partial class RosterWorkspace
                     importHistory = records;
                     importLine = null;
                     importBatch = null;
-                    importReason = "";
+                    importNote = "";
                 })),
             history is null ? Choice("CsvKind", "取込先", Enum.GetValues<CsvImportKind>(), importKind, ImportTitle, kind =>
             {
@@ -85,7 +85,7 @@ internal sealed partial class RosterWorkspace
         {
             var note = importKind switch
             {
-                CsvImportKind.Household => "世帯番号は削除済みの世帯を含めて重複しない番号を指定してください。",
+                CsvImportKind.Household => "世帯番号が空欄のときは自動で番号を付けます。人物や過去帳の取込にも使う場合は同じ番号を指定してください。",
                 CsvImportKind.Person => "登録済みの世帯番号を使用します。生年月日は年だけでも登録できます。",
                 CsvImportKind.Deceased => "登録済みの人物には名簿氏名を指定します。換算前の日付は日付精度を「原文のみ」にしてください。",
                 _ => "階層名は上位から / で区切ります。世帯番号を指定すると使用権も登録します。"
@@ -113,6 +113,7 @@ internal sealed partial class RosterWorkspace
             Changed();
         }, columns.ToArray());
         return WithToolbar(Toolbar(
+            data.IgnoredHouseholdReading ? Label("世帯の読みは廃止されたため取り込みません。").AutomationId("CsvIgnoredReading") : null,
             Label($"{importName}　{data.EncodingName}　{data.Rows.Length:N0} 行"),
             Badge(warnings == 0 ? "エラーなし" : $"要修正 {warnings:N0} 行", warnings > 0).AutomationId(warnings == 0 ? "CsvReady" : "CsvBlocked"),
             warnings > 0 ? Btn("CsvErrors", "エラーCSVを保存…", () => Run(ct => WriteCsvAsync(data, ct))) : null,
@@ -132,10 +133,10 @@ internal sealed partial class RosterWorkspace
     private Element HistoryView(IReadOnlyList<CsvImportHistoryItem> rows)
     {
         var table = Table("CsvBatches", rows, b => b.Id.ToString("N"),
-            item => Close(() => { importBatch = importHistory?.FirstOrDefault(row => row.Id == item.Id); importReason = ""; }),
+            item => Close(() => { importBatch = importHistory?.FirstOrDefault(row => row.Id == item.Id); importNote = ""; }),
             ("取込日時", 192, b => b.ImportedAt.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss")),
             ("対象", 100, b => ImportTitle(b.Kind)), ("件数", 84, b => b.Rows), ("文字コード", 116, b => b.EncodingName),
-            ("状態", 112, b => b.CancelledAt.HasValue ? "取消済み" : "登録済み"), ("取消理由", 256, b => b.CancelReason));
+            ("状態", 112, b => b.CancelledAt.HasValue ? "取消済み" : "登録済み"), ("取消メモ", 256, b => b.CancelReason));
         return Split(table, importBatch is null ? null : HistoryDetail);
     }
 
@@ -146,15 +147,16 @@ internal sealed partial class RosterWorkspace
             Label(batch.ImportedAt.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss") + "　" + batch.EncodingName),
             Label($"取込ID　{batch.Id}", 12),
             batch.CancelledAt is { } time ? VStack(8, Badge("取消済み"), Label(time.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss")),
-                Label("取消理由　" + batch.CancelReason)) :
+                batch.CancelReason is { Length: > 0 } note ? Label("取消メモ　" + note) : null) :
                 VStack(8, Label("一括取消", 16, true),
                     Label("この取込で作成した記録をすべて削除します。取込後に編集や関連付けがある場合は取り消せません。"),
-                    Field("CsvUndoReason", "取消理由（必須）", importReason, text =>
+                    Field("CsvUndoNote", "取消メモ（任意）", importNote, text =>
                     {
                         if (Busy || importBatch != batch) return;
-                        importReason = text;
+                        importNote = text;
                         DetailChanged();
-                    }))), Escape, "この取込を取り消す…");
+                    }))), Escape, "この取込を取り消す…",
+            footer: !Dirty && CanSave ? Btn("CsvUndo", "この取込を取り消す…", () => Run(UndoImportAsync)) : null);
     }
 
     private async Task PickCsvAsync(CancellationToken ct)
@@ -200,14 +202,14 @@ internal sealed partial class RosterWorkspace
     private async Task UndoImportAsync(CancellationToken ct)
     {
         if (!CanSave || importBatch is not { } batch) return;
-        var why = importReason;
-        var operation = Operation((batch.Id, why));
+        var note = importNote;
+        var operation = Operation((batch.Id, note));
         if (!await Runtime.Interaction.ConfirmAsync("この取込を取り消しますか。",
-            $"{ImportTitle(batch.Kind)}　{batch.Rows:N0} 件\n{batch.ImportedAt.ToLocalTime():yyyy/MM/dd HH:mm:ss}\n取消理由　{why}", ct)) return;
+            $"{ImportTitle(batch.Kind)}　{batch.Rows:N0} 件\n{batch.ImportedAt.ToLocalTime():yyyy/MM/dd HH:mm:ss}", ct)) return;
         EnsureActive(ct);
-        if (importBatch != batch || why != importReason) return;
+        if (importBatch != batch || note != importNote) return;
         var saved = await Send(Permission.DeleteOrRestore,
-            (bus, token) => bus.SendAsync(new UndoCsvImport(operation, batch.Id, why, true), token), ct);
+            (bus, token) => bus.SendAsync(new UndoCsvImport(operation, batch.Id, true, Optional(note)), token), ct);
         await LoadResultAsync(saved, ct);
     }
 

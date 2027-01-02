@@ -7,6 +7,25 @@ namespace Danka.NET.Tests;
 public sealed class RosterDraftTests
 {
     [Fact]
+    public void HouseholdDefaultsAndManualAmountsSurviveRevisionRebase()
+    {
+        var draft = RosterDraft.Family.Create();
+        Assert.Matches("^H-[2-9A-HJKMNP-Z]{6}$", draft.Value.Input.HouseholdCode);
+        Assert.True(draft.GeneratedCode);
+        Assert.False(draft.SetCode("A-01", false).GeneratedCode);
+        var edited = draft with { BuddhaCount = "３", MaintenanceFee = "１２０００" };
+        var pending = (RosterDraft.Family)edited.Rebase(2);
+        Assert.Equal(2, pending.Revision);
+        Assert.Equal(2, pending.Value.Revision);
+        Assert.Same(draft.Selection, pending.Selection);
+        Assert.Equal(12000, pending.ForSave().MaintenanceFeeYen);
+        Assert.Equal(3, pending.ForSave().BuddhaCountOverride);
+        Assert.Null((pending with { BuddhaCount = "" }).ForSave().BuddhaCountOverride);
+        Assert.Throws<Danka.NET.Application.Common.UseCaseException>(() => (pending with { BuddhaCount = "3?" }).ForSave());
+        Assert.True(edited.ChangedFrom(draft));
+    }
+
+    [Fact]
     public void LivingNameTracksOnlyExplicitChangesAndCannotBeEditedAfterDeath()
     {
         var actor = Guid.NewGuid();
@@ -21,6 +40,7 @@ public sealed class RosterDraftTests
         var form = draft.LivingName!;
         var edit = draft with { LivingName = form with { Input = form.Input with { NameRaw = "訂正後" } } };
         Assert.True(edit.ChangedFrom(draft));
+        Assert.True(edit.RequiresConfirmation(draft));
         Assert.Equal(new LivingNameChange(record.Id, record.Input with { NameRaw = "訂正後" }), edit.NameChange(actor));
         var date = draft with { LivingName = form with { GrantedOn = DateInput.Parse("2020年") } };
         Assert.True(date.ChangedFrom(draft));
@@ -43,6 +63,10 @@ public sealed class RosterDraftTests
         var link = Assert.Single(saved.Link(household).Value.Households);
         var edited = saved with { Value = saved.Value with { Households = [link with { RelationshipRaw = "長男" }] } };
         Assert.True(edited.ChangedFrom(saved));
+        Assert.False(edited.RequiresConfirmation(saved));
+        var rebased = (RosterDraft.Member)edited.Rebase(2);
+        Assert.Equal("長男", Assert.Single(rebased.Value.Households).RelationshipRaw);
+        Assert.True((rebased with { Value = rebased.Value with { Households = [] } }).RequiresConfirmation(rebased));
         var reverted = edited with { Value = edited.Value with { Households = [link] } };
         Assert.False(reverted.ChangedFrom(saved));
         var operation = new PendingOperation();

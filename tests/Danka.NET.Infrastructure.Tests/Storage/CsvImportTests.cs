@@ -26,6 +26,37 @@ public sealed class CsvImportTests : IDisposable
     }
 
     [Fact]
+    public async Task LegacyReadingIsSkippedAndMissingNumbersAreAssignedAfterCheckingLabelsAndAmounts()
+    {
+        await fixture.SignInAsync();
+        var district = Guid.NewGuid();
+        using (var db = fixture.Database.OpenContext())
+        {
+            db.Add(new BasicLookup { Id = district, Kind = LookupKind.District, Code = "N", LabelRaw = "北地区" });
+            await db.SaveChangesAsync();
+        }
+        var preview = await Preview(CsvImportKind.Household, """
+            世帯名,地区コード,読み,維持費,墓の有無,仏数
+            甲家,北地区,コウケ,"１２，０００円",あり,３柱
+            乙家,N,オツケ,0,false,
+            """);
+        Assert.True(preview.IgnoredHouseholdReading);
+        Assert.True(preview.CanApprove, string.Join(" / ", preview.Rows.SelectMany(row => row.Errors)));
+        await Imports.ApproveAsync(new(preview, true));
+        var rows = await Homes.ListAsync(districtId: district);
+        Assert.Equal(2, rows.Select(row => row.HouseholdCode).Distinct().Count());
+        Assert.All(rows, row => Assert.StartsWith("H-", row.HouseholdCode));
+        var first = rows.Single(row => row.DisplayNameRaw == "甲家");
+        Assert.Equal(12000, first.MaintenanceFeeYen);
+        Assert.Equal(GraveStatus.HasGrave, first.GraveStatus);
+        Assert.Equal(3, first.BuddhaCountOverride);
+        Assert.Equal(GraveStatus.NoGrave, rows.Single(row => row.DisplayNameRaw == "乙家").GraveStatus);
+        Assert.Empty(await Homes.ListAsync("コウケ"));
+        var invalid = await Preview(CsvImportKind.Household, "世帯名,維持費,墓の有無,仏数\n丙家,-1,,\n丁家,,有,10000\n戊家,,不明,");
+        Assert.Equal(3, invalid.InvalidCount);
+    }
+
+    [Fact]
     public async Task DryRunValidatesEveryRowAndWritesOnlyLineNumbersAndErrorsToCsv()
     {
         await fixture.SignInAsync();
@@ -49,7 +80,7 @@ public sealed class CsvImportTests : IDisposable
         var report = Encoding.UTF8.GetString(errors.ToArray());
         Assert.Contains("重複", report);
         Assert.Contains("世帯名は必須", report);
-        Assert.Contains("地区コード", report);
+        Assert.Contains("地区に一致", report);
         Assert.Contains("文字化け", report);
         Assert.Contains("二重引用符", report);
         Assert.DoesNotContain("個人情報", report);
@@ -70,7 +101,7 @@ public sealed class CsvImportTests : IDisposable
             .. Encoding.UTF8.GetBytes(",001\n𠮷辻\U000E0100家,002")];
         var preview = await Imports.PreviewAsync(new(CsvImportKind.Household, broken));
         Assert.Equal(1, preview.InvalidCount);
-        Assert.Equal("𠮷辻\U000E0100家", preview.Rows[^1].Fields[1]);
+        Assert.Equal("𠮷辻\U000E0100家", preview.Rows[^1].Fields[preview.Headers.IndexOf("世帯名")]);
         Assert.False((await Preview(CsvImportKind.Household, "世帯名,世帯名\n甲,乙")).CanApprove);
         Assert.False((await Preview(CsvImportKind.Household, "世帯名,世帯番号,未知の列\n甲,1,メモ")).CanApprove);
         Assert.False((await Preview(CsvImportKind.Household, "世帯名,世帯番号\n")).CanApprove);
@@ -143,6 +174,8 @@ public sealed class CsvImportTests : IDisposable
             H01,架空祖父,昭和元年,原文のみ,,
             H01,架空先祖,１９９９年９月,年月,,
             """);
+        Assert.Equal(4, (await Homes.GetAsync(home.Id))!.LinkedDeceasedCount);
+        Assert.Equal(4, Assert.Single(await Homes.ListAsync()).EffectiveBuddhaCount);
         var site = Guid.NewGuid();
         var burial = new BurialService(fixture.Transactions, fixture.Session, fixture.Clock);
         await burial.SaveSiteAsync(new(Guid.NewGuid(), site, 0, new("架空墓地", BurialSiteKind.Cemetery)));
@@ -172,10 +205,10 @@ public sealed class CsvImportTests : IDisposable
             Assert.Equal(DatePrecision.YearMonth, records["架空先祖"].Precision);
             Assert.Null(records["架空先祖"].Day);
         }
-        Assert.Equal("CSV_BATCH_IN_USE", await Reject(() => Imports.UndoAsync(new(Guid.NewGuid(), homes.BatchId, "依存あり", true))));
-        Assert.Equal("CSV_BATCH_IN_USE", await Reject(() => Imports.UndoAsync(new(Guid.NewGuid(), people.BatchId, "依存あり", true))));
+        Assert.Equal("CSV_BATCH_IN_USE", await Reject(() => Imports.UndoAsync(new(Guid.NewGuid(), homes.BatchId, true))));
+        Assert.Equal("CSV_BATCH_IN_USE", await Reject(() => Imports.UndoAsync(new(Guid.NewGuid(), people.BatchId, true))));
         foreach (var batch in new[] { plots, deaths, people, homes })
-            await Imports.UndoAsync(new(Guid.NewGuid(), batch.BatchId, "架空の取消", true));
+            await Imports.UndoAsync(new(Guid.NewGuid(), batch.BatchId, true, "架空の取消"));
         Assert.Empty(await Homes.ListAsync());
         Assert.Empty(await burial.ListAsync());
         Assert.All(await Imports.GetHistoryAsync(), b => Assert.Equal("架空の取消", b.CancelReason));
@@ -186,11 +219,12 @@ public sealed class CsvImportTests : IDisposable
     {
         await fixture.SignInAsync();
         var note = new string('架', 400);
-        var data = "世帯番号,世帯名,備考\n" + string.Join("\n", Enumerable.Range(1, 1000).Select(i => $"{i:0000},仮{i}家,{note}"));
+        var data = "世帯名,備考\n" + string.Join("\n", Enumerable.Range(1, 1000).Select(i => $"仮{i}家,{note}"));
         var batch = await Import(CsvImportKind.Household, data);
         Assert.Equal(1000, batch.RowCount);
         using var db = fixture.Database.OpenContext();
         Assert.Equal(1000, db.Set<Household>().Count(h => h.ImportBatchId == batch.BatchId && h.NoteRaw == note));
+        Assert.Equal(1000, db.Set<Household>().Where(h => h.HouseholdCode != null).Select(h => h.HouseholdCode).Distinct().Count());
         Assert.Single(db.Set<OperationReceipt>());
         Assert.Equal(1, db.Set<DatasetMetadata>().Single().ContentChangeSequence);
     }
@@ -205,7 +239,7 @@ public sealed class CsvImportTests : IDisposable
         var ids = db.Set<Person>().Where(person => person.ImportBatchId == people.BatchId).Select(person => person.Id).ToArray();
         db.Add(new KinshipLink { Id = Guid.NewGuid(), FirstPersonId = ids[0], SecondPersonId = ids[1] });
         await db.SaveChangesAsync();
-        Assert.Equal("CSV_BATCH_IN_USE", await Reject(() => Imports.UndoAsync(new(Guid.NewGuid(), people.BatchId, "誤取込", true))));
+        Assert.Equal("CSV_BATCH_IN_USE", await Reject(() => Imports.UndoAsync(new(Guid.NewGuid(), people.BatchId, true))));
         Assert.Equal(2, db.Set<Person>().Count(person => person.ImportBatchId == people.BatchId));
         Assert.Null(db.Set<CsvImportBatch>().Single(batch => batch.Id == people.BatchId).CancelledAtUtc);
     }
@@ -216,8 +250,8 @@ public sealed class CsvImportTests : IDisposable
         await fixture.SignInAsync();
         var import = await Import(CsvImportKind.Household, "世帯番号,世帯名\n1,架空甲\n2,架空乙");
         var row = (await Homes.SearchAsync("架空甲")).Single();
-        await Homes.SaveAsync(new(Guid.NewGuid(), row.Id, row.Revision, row.Input with { NoteRaw = "後日の編集" }, "確認済み"));
-        Assert.Equal("CSV_BATCH_CHANGED", await Reject(() => Imports.UndoAsync(new(Guid.NewGuid(), import.BatchId, "誤取込", true))));
+        await Homes.SaveAsync(new(Guid.NewGuid(), row.Id, row.Revision, row.Input with { NoteRaw = "後日の編集" }));
+        Assert.Equal("CSV_BATCH_CHANGED", await Reject(() => Imports.UndoAsync(new(Guid.NewGuid(), import.BatchId, true))));
         Assert.Equal(2, (await Homes.ListAsync()).Count);
         Assert.Equal("後日の編集", (await Homes.GetAsync(row.Id))!.Input.NoteRaw);
         Assert.Null(Assert.Single(await Imports.GetHistoryAsync()).CancelledAt);
@@ -255,7 +289,7 @@ public sealed class CsvImportTests : IDisposable
             var saved = await imports.ApproveAsync(submit);
             Assert.Equal(saved, await imports.ApproveAsync(submit));
             Assert.Equal(size + 1, (await homes.ListAsync()).Count);
-            var cancel = new UndoCsvImport(Guid.NewGuid(), saved.BatchId, "取込元の照合", true);
+            var cancel = new UndoCsvImport(Guid.NewGuid(), saved.BatchId, true);
             var undone = await imports.UndoAsync(cancel);
             Assert.Equal(undone, await imports.UndoAsync(cancel));
             Assert.Equal(saved, await imports.ApproveAsync(submit));

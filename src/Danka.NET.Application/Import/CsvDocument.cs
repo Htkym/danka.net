@@ -8,7 +8,7 @@ using Danka.NET.Domain.Records;
 namespace Danka.NET.Application.Import;
 
 internal sealed record CsvDocument(CsvImportKind Kind, string EncodingName, string Digest,
-    ImmutableArray<string> Headers, ImmutableArray<CsvPreviewRow> Rows)
+    ImmutableArray<string> Headers, ImmutableArray<CsvPreviewRow> Rows, bool IgnoredHouseholdReading)
 {
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private static readonly Encoding ShiftJis = CodePagesEncodingProvider.Instance.GetEncoding(932,
@@ -33,13 +33,15 @@ internal sealed record CsvDocument(CsvImportKind Kind, string EncodingName, stri
         var text = encoding.GetString(bytes.StartsWith(Encoding.UTF8.Preamble) ? bytes[3..] : bytes);
         using var records = Records(text, token).GetEnumerator();
         var rows = ImmutableArray.CreateBuilder<CsvPreviewRow>();
+        var ignoredReading = false;
         if (records.MoveNext())
         {
             var first = records.Current;
             var problems = first.Errors.ToBuilder();
             var fields = first.Fields.Select(field => Header(field.Trim())).ToArray();
             if (fields.Distinct().Count() != fields.Length) problems.Add("見出しの列名が重複しています。");
-            if (fields.Except(names).Any()) problems.Add("未対応の列があります。テンプレートの見出しを確認してください。");
+            ignoredReading = kind == CsvImportKind.Household && fields.Contains("読み") && !names.Contains("読み");
+            if (fields.Except(names).Any(field => !ignoredReading || field != "読み")) problems.Add("未対応の列があります。テンプレートの見出しを確認してください。");
             var positions = names.Select(name => Array.IndexOf(fields, name)).ToArray();
             for (var i = 0; i < layout.Required.Length; i++)
                 if (positions[i] < 0) problems.Add($"必須列「{headers[i]}」がありません。");
@@ -63,11 +65,13 @@ internal sealed record CsvDocument(CsvImportKind Kind, string EncodingName, stri
             }
         }
         if (rows.Count == 0) rows.Add(new(1, [], ["見出しに続けてデータを入力してください。"]));
-        return new(kind, encoding == ShiftJis ? "Shift_JIS" : "UTF-8", digest, headers, rows.ToImmutable());
+        return new(kind, encoding == ShiftJis ? "Shift_JIS" : "UTF-8", digest, headers, rows.ToImmutable(), ignoredReading);
     }
 
     private static string Header(string value) => value switch
     {
+        "地区コード" => "地区",
+        "区分コード" => "区分",
         "法名" => "戒名・法名",
         "法名読み" => "戒名・法名読み",
         "生前法名" => "生前戒名・法名",

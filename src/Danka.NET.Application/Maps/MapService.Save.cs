@@ -20,7 +20,6 @@ public sealed partial class MapService
         if (request.DocumentId == Guid.Empty || request.RevisionId == Guid.Empty || request.BurialSiteId == Guid.Empty ||
             request.ExpectedDocumentRevision < 0 || request.ExpectedRevision < 0) throw Invalid();
         InputValidation.Text(request.InternalNameRaw, "地図名", 512, required: true);
-        InputValidation.Text(request.Reason, "変更理由", 2048, required: request.ExpectedRevision != 0);
         ValidateDraft(request.Content);
     }
 
@@ -90,7 +89,7 @@ public sealed partial class MapService
         }
         foreach (var removed in oldById.Values) repository.Remove(removed);
 
-        operation.Audit(nameof(MapDocument), document.Id, request.ExpectedDocumentRevision == 0 ? "Create" : "Update", request.Reason, new { before = documentBefore, after = new { document.BurialSiteId, document.InternalNameRaw } });
+        operation.Audit(nameof(MapDocument), document.Id, request.ExpectedDocumentRevision == 0 ? "Create" : "Update", new { before = documentBefore, after = new { document.BurialSiteId, document.InternalNameRaw } });
         var after = ToContent(revision, savedShapes);
         if (before is not null)
         {
@@ -98,7 +97,7 @@ public sealed partial class MapService
             before = before with { Shapes = before.Shapes.Where(shape => !unchanged.Contains(shape.ShapeId)).ToArray() };
             after = after with { Shapes = after.Shapes.Where(shape => !unchanged.Contains(shape.ShapeId)).ToArray() };
         }
-        operation.Audit(nameof(MapRevision), revision.Id, request.ExpectedRevision == 0 ? "CreateDraft" : "UpdateDraft", request.Reason, new { before, after, shapeDelta = before is not null, revision.Version, revision.BaseRevisionId, revision.ContentDigest });
+        operation.Audit(nameof(MapRevision), revision.Id, request.ExpectedRevision == 0 ? "CreateDraft" : "UpdateDraft", new { before, after, shapeDelta = before is not null, revision.Version, revision.BaseRevisionId, revision.ContentDigest });
         return new(document.Id, checked(request.ExpectedDocumentRevision + 1), revision.Id, checked(request.ExpectedRevision + 1), operation.ResultContentSequence);
     }
 
@@ -127,6 +126,13 @@ public sealed partial class MapService
         var spaces = await transaction.Maps.SiteChecksAsync(siteId, token).ConfigureAwait(false);
         if (shapes.Any(shape => shape.BurialSpaceId is { } id && !spaces.ContainsKey(id)))
             throw new UseCaseException("MAP_SPACE_INVALID", "紐付け先の区画と地図の施設を確認してください。");
+        if (shapes.Any(shape => shape.LocationNodeId.HasValue))
+        {
+            var locations = await transaction.Burials.LocationsAsync(siteId, token).ConfigureAwait(false);
+            var available = locations.Select(location => location.Id).ToHashSet();
+            if (shapes.Any(shape => shape.LocationNodeId is { } id && !available.Contains(id)))
+                throw new UseCaseException("MAP_LOCATION_INVALID", "枠には同じ施設の区域や棚を選んでください。");
+        }
     }
 
     private static async ValueTask<AssetDescriptor?> ResolveAssetAsync(IMapRepository repository, MapBackgroundInput? input, AssetKind kind, MetadataPolicy? policy, CancellationToken token)
@@ -157,7 +163,7 @@ public sealed partial class MapService
                 row = new MapFacility { MapRevisionId = revision.Id, MarkerId = marker.Id };
                 revision.Facilities.Add(row);
             }
-            row.Kind = marker.Kind; row.X = marker.Position.X; row.Y = marker.Position.Y;
+            row.LabelRaw = marker.LabelRaw; row.Kind = marker.Kind; row.X = marker.Position.X; row.Y = marker.Position.Y;
         }
         foreach (var removed in remaining.Values)
         {
@@ -169,6 +175,8 @@ public sealed partial class MapService
     private static void ApplyShape(MapShape row, MapShapeDraft input, Guid? verificationId)
     {
         row.ShapeKind = input.Polygon is null ? ShapeKind.Rectangle : ShapeKind.Polygon;
+        row.Role = input.Role; row.StylePreset = input.StylePreset; row.IsLocked = input.IsLocked;
+        row.LocationNodeId = input.LocationNodeId; row.LabelRaw = input.LabelRaw;
         row.Polygon = input.Polygon; row.RotationDegrees = input.RotationDegrees;
         row.X = input.Bounds.X; row.Y = input.Bounds.Y; row.Width = input.Bounds.Width; row.Height = input.Bounds.Height;
         row.BurialSpaceId = input.BurialSpaceId; row.VerificationRecordId = verificationId; row.DisplayOrder = input.ZIndex;

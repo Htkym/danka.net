@@ -28,7 +28,7 @@ internal sealed partial class RosterWorkspace
             {
                 var changes = suggestions.Where(approved.Contains).Select(s =>
                     AddLink(s.FirstPersonId, s.SecondPersonId, s.Kind, s.LineageKind)).ToArray();
-                Run(ct => SaveLinksAsync(shown, changes, "名簿の続柄を確認して登録", head.Id, ct));
+                Run(ct => SaveLinksAsync(shown, changes, head.Id, ct));
             }, approved.Count > 0, true)), () => { showSuggestions = false; Changed(); });
     }
 
@@ -51,7 +51,7 @@ internal sealed partial class RosterWorkspace
                     l.Input.Kind == kind && l.Input.LineageKind == lineage &&
                     l.Input.FirstPersonId == spouse.Value && l.Input.SecondPersonId == id))
                 changes.Add(AddLink(spouse.Value, id, kind, lineage));
-            return SaveLinksAsync(shown, changes, $"{relation}を登録", id, ct, relative);
+            return SaveLinksAsync(shown, changes, id, ct, relative);
         }
 
         Element Candidate(FamilyMember other)
@@ -105,15 +105,15 @@ internal sealed partial class RosterWorkspace
                     var labelFor = target is { } id && !layout.Cards[id].Member.IsExternal ? layout.Cards[id].Member.NameRaw : null;
                     var result = await Runtime.Interaction.EditKinshipAsync(name, input, labelFor, ct);
                     EnsureActive(ct);
-                    if (result is not { } edit || edit.Input == input) return;
-                    await SaveLinksAsync(shown, (KinshipChange[])[new(link.Id, link.Revision, edit.Input)], edit.Reason, selected, ct);
+                    if (result is not { } edit || edit == input) return;
+                    await SaveLinksAsync(shown, (KinshipChange[])[new(link.Id, link.Revision, edit)], selected, ct);
                 })) : null,
                 Allowed(Permission.DeleteOrRestore) ? Btn($"TreeRemove_{link.Id:N}", "解除…", () => Run(async ct =>
                 {
-                    var reason = await Runtime.Interaction.RemoveKinshipAsync(name, ct);
+                    if (!await Runtime.Interaction.ConfirmAsync("家系図のつながりを解除しますか。",
+                        $"{name}との線を外します。名簿と過去帳の記録は残ります。", ct)) return;
                     EnsureActive(ct);
-                    if (reason is not null)
-                        await SaveLinksAsync(shown, (KinshipChange[])[new(link.Id, link.Revision, input, true)], reason, selected, ct);
+                    await SaveLinksAsync(shown, (KinshipChange[])[new(link.Id, link.Revision, input, true)], selected, ct);
                 })) : null),
             input.RelationLabelRaw is { } label ? Label(label) : null,
             input.NoteRaw is { } note ? Label($"寺務用　{note}").Foreground(Theme.SecondaryText) : null);
@@ -136,19 +136,19 @@ internal sealed partial class RosterWorkspace
             var changes = family.Select(l => (Link: l, Index: Array.IndexOf(order, l.Input.SecondPersonId)))
                 .Where(p => p.Index >= 0 && p.Link.Input.SortOrder != p.Index)
                 .Select(p => new KinshipChange(p.Link.Id, p.Link.Revision, p.Link.Input with { SortOrder = p.Index })).ToArray();
-            if (changes.Length > 0) Run(ct => SaveLinksAsync(shown, changes, "きょうだいの順番を変更", selected, ct));
+            if (changes.Length > 0) Run(ct => SaveLinksAsync(shown, changes, selected, ct));
         }
         return Toolbar(Label("きょうだいの順番").VAlign(VerticalAlignment.Center),
             Btn("TreeLeft", "← 左へ", () => Move(-1), position > 0),
             Btn("TreeRight", "右へ →", () => Move(1), position < siblings.Length - 1));
     }
 
-    private async Task SaveLinksAsync(FamilyTree shown, IReadOnlyList<KinshipChange> changes, string reason,
+    private async Task SaveLinksAsync(FamilyTree shown, IReadOnlyList<KinshipChange> changes,
         Guid selected, CancellationToken ct, NewRelative? relative = null)
     {
         if (!ReferenceEquals(tree, shown) || changes.Count == 0) return;
         var query = treeQuery;
-        var command = new SaveKinship(Guid.NewGuid(), shown.ContentChangeSequence, changes, reason, relative);
+        var command = new SaveKinship(Guid.NewGuid(), shown.ContentChangeSequence, changes, relative);
         var permission = changes.Any(c => c.Deleted) ? Permission.DeleteOrRestore : Permission.EditLedger;
         await Send(permission, (bus, t) => bus.SendAsync(command, t), ct);
         EnsureActive(ct);

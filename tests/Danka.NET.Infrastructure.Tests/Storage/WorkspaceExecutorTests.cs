@@ -42,7 +42,7 @@ public sealed class WorkspaceExecutorTests : IDisposable
         {
             var household = new Household { Id = Guid.NewGuid(), DisplayNameRaw = input, SearchKey = input };
             context.Transaction.Households.Add(household);
-            context.Audit(nameof(Household), household.Id, "Create", null, new { input });
+            context.Audit(nameof(Household), household.Id, "Create", new { input });
             entered.SetResult();
             try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
             finally { finished.SetResult(); }
@@ -80,7 +80,7 @@ public sealed class WorkspaceExecutorTests : IDisposable
         {
             var household = new Household { Id = Guid.NewGuid(), DisplayNameRaw = input[0], SearchKey = input[0] };
             context.Transaction.Households.Add(household);
-            context.Audit(nameof(Household), household.Id, "Create", null, new { value = input[0] });
+            context.Audit(nameof(Household), household.Id, "Create", new { value = input[0] });
             return ValueTask.FromResult(household.Id);
         }, default);
         await paused.Entered.Task;

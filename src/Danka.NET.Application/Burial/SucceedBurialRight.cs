@@ -4,7 +4,7 @@ using Zendiator;
 namespace Danka.NET.Application.Burial;
 
 public sealed record SucceedBurialRight(Guid OperationId, Guid RecordId, Guid PredecessorId, long ExpectedRevision,
-    BurialRightInput Successor, string Reason) : ICommand<LedgerSaveResult>
+    BurialRightInput Successor) : ICommand<LedgerSaveResult>
 {
     public override string ToString() => nameof(SucceedBurialRight);
 }

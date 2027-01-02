@@ -27,10 +27,10 @@ public sealed class ZendiatorWorkspaceFlowTests
             const string password = "Route-Fixture-Password-Only!";
             await application.SendAsync(new CreateWorkspace(directory, new("架空寺院", true, "admin", "架空管理者", password)));
             await application.SendAsync(new SignIn("admin", password));
-            var request = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, new("架空世帯", ReadingRaw: "てすと"));
+            var request = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, new("架空世帯", HouseholdCode: "T350"));
             var result = await application.SendAsync(request);
             Assert.Equal(result, await application.SendAsync(request));
-            Assert.Equal(request.HouseholdId, Assert.Single(await application.SendAsync(new GetHouseholds("ﾃｽﾄ"))).Id);
+            Assert.Equal(request.HouseholdId, Assert.Single(await application.SendAsync(new GetHouseholds("Ｔ３５０"))).Id);
             var person = await application.SendAsync(new SavePerson(Guid.NewGuid(), Guid.NewGuid(), 0, new("架空人物")));
             var subject = await application.SendAsync(new GetDeathSubject(person.Id));
             var record = new SaveDeceased(Guid.NewGuid(), Guid.NewGuid(), 0, new(subject.PersonId, subject.NameRaw, new() { RawText = "不詳" }));
@@ -44,14 +44,14 @@ public sealed class ZendiatorWorkspaceFlowTests
                 var template = (await File.ReadAllTextAsync(path)).Trim();
                 Assert.Contains("世帯番号", template);
             }
-            var invalid = await application.SendAsync(new PreviewCsvImport(CsvImportKind.Household, "世帯名,世帯番号\n架空試験家,"u8.ToArray()));
+            var invalid = await application.SendAsync(new PreviewCsvImport(CsvImportKind.Household, "世帯名,維持費\n架空試験家,-1"u8.ToArray()));
             var report = Path.Combine(directory, "errors.csv");
             await application.SendAsync(new ExportImportCsv(report, invalid.Kind, invalid));
             Assert.DoesNotContain("架空試験家", await File.ReadAllTextAsync(report));
             var checkedCsv = await application.SendAsync(new PreviewCsvImport(CsvImportKind.Household, "世帯名,世帯番号\n架空試験家,01"u8.ToArray()));
             var imported = await application.SendAsync(new ApproveCsvImport(checkedCsv, true));
             Assert.Equal(imported.BatchId, Assert.Single(await application.SendAsync(new GetCsvImportHistory())).Id);
-            await application.SendAsync(new UndoCsvImport(Guid.NewGuid(), imported.BatchId, "取込試験", true));
+            await application.SendAsync(new UndoCsvImport(Guid.NewGuid(), imported.BatchId, true));
             Assert.Empty(await application.SendAsync(new GetHouseholds("架空試験家")));
         }
         finally { Directory.Delete(directory, true); }

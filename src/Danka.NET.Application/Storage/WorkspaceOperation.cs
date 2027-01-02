@@ -18,7 +18,7 @@ internal sealed class WorkspaceOperation(IWorkspaceTransaction transaction, Guid
         Audits.Add(new AuditEvent
         {
             Id = Guid.NewGuid(), ActorKind = ActorKind.User, ActorUserId = actorId, OperationId = operationId,
-            OccurredAtUtc = time, EntityType = entityType, EntityId = entityId, Action = action, Reason = reason,
+            OccurredAtUtc = time, EntityType = entityType, EntityId = entityId, Action = action,
             BeforeAfterJson = JsonSerializer.Serialize(new { formatVersion = 1, changes })
         });
     }

@@ -37,7 +37,7 @@ internal sealed class SqliteHouseholdRepository(DankaDbContext db) : IHouseholdR
     {
         var homes = Filter(key, districtId, categoryId, deleted);
         if (take.HasValue) homes = homes.Take(take.Value);
-        return await homes.Select(h => new HouseholdListRow(h.Id, h.IsDeleted, h.DisplayNameRaw, h.ReadingRaw, h.PhoneRaw,
+        return await homes.Select(h => new HouseholdListRow(h.Id, h.IsDeleted, h.DisplayNameRaw, null, h.PhoneRaw,
             h.AddressRaw, h.DistrictId, h.CategoryId, db.Set<Person>().Where(p => !p.IsDeleted && p.Id == h.RepresentativePersonId)
                 .Select(p => p.NameRaw).FirstOrDefault(), h.HouseholdCode)).ToArrayAsync(token).ConfigureAwait(false);
     }

@@ -29,7 +29,6 @@ public sealed class PortableTableCodecTests : IDisposable
             EntityType = nameof(AppUser),
             EntityId = userId,
             Action = "AuthenticationFailed",
-            Reason = "kept",
             BeforeAfterJson = $$"""{"formatVersion":1,"FailedAttemptCount":4,"before":{"LOCKOUTUNTILUTC":"2026-09-21T12:39:56.0000000+00:00","CredentialHash":"removed","businessNoteRaw":"{{businessNote}}"},"rows":[{"SecurityVersion":7,"CredentialProfileVersion":9,"CredentialUpdatedAtUtc":"2026-09-21T12:34:56.0000000+00:00"},{"LockoutUntilUtc":null,"other":"{{businessNote}}"}]}"""
         };
         using (var db = Context(source))
@@ -42,17 +41,19 @@ public sealed class PortableTableCodecTests : IDisposable
         }
 
         var inventory = await PortableTableCodec.InspectAsync(source);
-        Assert.Equal(34, inventory.Length);
-        Assert.Equal(33, PortableTableCodec.TablesFor(3).Count);
-        Assert.DoesNotContain(nameof(KinshipLink), PortableTableCodec.TablesFor(3));
-        Assert.Equal(30, PortableTableCodec.TablesFor(2).Count);
+        Assert.Equal(36, inventory.Length);
         Assert.Equal(PortableTableCodec.Tables, inventory.Select(value => value.Table));
         Assert.All(inventory, value => Assert.Equal("data/" + value.Table.ToLowerInvariant() + ".jsonl", value.LogicalPath));
         Assert.DoesNotContain(inventory.Single(value => value.Table == "AppUser").Columns, value => value.Name == "CredentialHash");
 
         var sources = PortableTableCodec.CreateSources(source);
-        Assert.Equal(38, sources.Count);
+        Assert.Equal(40, sources.Count);
         Assert.Contains(sources, value => value.Name == "schema/portable-v1.json");
+        var householdColumns = await WriteAsync(sources, "csv/households.csv");
+        Assert.DoesNotContain("\"ReadingRaw\"", householdColumns);
+        Assert.Contains("\"MaintenanceFeeYen\"", householdColumns);
+        Assert.Contains("\"GraveStatus\"", householdColumns);
+        Assert.Contains("\"BuddhaCountOverride\"", householdColumns);
         var personJson = await WriteAsync(sources, "data/person.jsonl");
         var userJson = await WriteAsync(sources, "data/appuser.jsonl");
         var auditJson = await WriteAsync(sources, "data/auditevent.jsonl");
@@ -64,6 +65,7 @@ public sealed class PortableTableCodecTests : IDisposable
         Assert.DoesNotContain("CredentialHash", userJson, StringComparison.Ordinal);
         using (var row = System.Text.Json.JsonDocument.Parse(auditJson))
         {
+            Assert.False(row.RootElement.TryGetProperty("Reason", out _));
             Assert.Equal(audit.Sequence, row.RootElement.GetProperty("Sequence").GetInt64());
             Assert.Equal(auditId, row.RootElement.GetProperty("Id").GetGuid());
             Assert.Equal("System", row.RootElement.GetProperty("ActorKind").GetString());
@@ -100,6 +102,26 @@ public sealed class PortableTableCodecTests : IDisposable
         Assert.Null(user.LockoutUntilUtc);
         Assert.Equal(DateTimeOffset.UnixEpoch, user.CredentialUpdatedAtUtc);
         Assert.Equal(1, user.SecurityVersion);
+    }
+
+    [Theory]
+    [InlineData(1, 30)]
+    [InlineData(2, 30)]
+    [InlineData(3, 33)]
+    [InlineData(4, 34)]
+    public async Task LegacyPortableRowsUseTheOriginalColumnsAndLogicalTypes(int version, int tables)
+    {
+        await using var connection = await OpenAsync(version);
+        var inventory = await PortableTableCodec.InspectAsync(connection, version: version);
+        Assert.Equal(tables, inventory.Length);
+        Assert.Contains(inventory.Single(table => table.Table == "Household").Columns, column => column.Name == "ReadingRaw");
+        const string row = """
+            {"Sequence":1,"Id":"AAAA0000-0000-0000-0000-000000000001","ActorUserId":null,"ActorKind":"System","OccurredAtUtc":"2026-09-21T12:34:56.0000000+00:00","OperationId":"AAAA0000-0000-0000-0000-000000000002","EntityType":"Household","EntityId":"AAAA0000-0000-0000-0000-000000000003","Action":"Update","Reason":"旧版","BeforeAfterJson":"{}"}
+            """;
+        await Assert.ThrowsAsync<InvalidDataException>(() => PortableTableCodec.ImportTableAsync(connection, "data/auditevent.jsonl",
+            AsStream(ReplaceStringProperty(row, "EntityId", "unknown")), version: version));
+        Assert.Equal(1, await PortableTableCodec.ImportTableAsync(connection, "data/auditevent.jsonl", AsStream(row), version: version));
+        await PortableTableCodec.ValidateLogicalRowsAsync(connection, default, version);
     }
 
     [Fact]
@@ -202,11 +224,11 @@ public sealed class PortableTableCodecTests : IDisposable
         }
     }
 
-    private static async Task<SqliteConnection> OpenAsync()
+    private static async Task<SqliteConnection> OpenAsync(int version = DatasetMetadata.CurrentSchemaVersion)
     {
         var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
-        using var db = Context(connection);
+        using var db = DankaDbContext.ForVersion(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite(connection).Options, version);
         db.CreateSchema();
         return connection;
     }

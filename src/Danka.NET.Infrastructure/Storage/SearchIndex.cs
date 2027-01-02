@@ -58,10 +58,30 @@ internal static class SearchIndex
                 UNION ALL SELECT BurialSpaceId FROM BurialRight WHERE Status='Current' AND
                   (HolderPersonId IN people OR ContactPersonId IN people OR HouseholdId IN homes)
                 UNION ALL SELECT BurialSpaceId FROM IntermentRecord WHERE Status='Current' AND DeceasedRecordId IN deaths
+                UNION ALL SELECT BurialSpaceId FROM MemorialTabletRecord WHERE IsDeleted = 0 AND (HouseholdId IN homes OR DeceasedRecordId IN deaths)
                 """,
             _ => throw new ArgumentOutOfRangeException(nameof(target))
         };
         return query + ")";
+    }
+
+    private static readonly string[] Sources = ["Household", "Person", "PersonSearchAlias", "DharmaNameRecord", "DeceasedRecord", "BurialSpace"];
+
+    internal static void Drop(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        foreach (var table in Sources)
+        {
+            command.CommandText = $"""
+                DROP TRIGGER {table}_search_insert;
+                DROP TRIGGER {table}_search_update;
+                DROP TRIGGER {table}_search_delete;
+                """;
+            command.ExecuteNonQuery();
+        }
+        command.CommandText = "DROP INDEX IX_DeathCalendar; DROP TABLE SearchIndex";
+        command.ExecuteNonQuery();
     }
 
     internal static void Create(SqliteConnection connection, SqliteTransaction? transaction)
@@ -73,7 +93,7 @@ internal static class SearchIndex
             CREATE VIRTUAL TABLE SearchIndex USING fts5(Kind UNINDEXED, EntityId UNINDEXED, Key, tokenize='trigram case_sensitive 1');
             """;
         command.ExecuteNonQuery();
-        foreach (var table in new[] { "Household", "Person", "PersonSearchAlias", "DharmaNameRecord", "DeceasedRecord", "BurialSpace" })
+        foreach (var table in Sources)
         {
             var key = table switch { "DeceasedRecord" => "SecularSearchKey", "BurialSpace" => "CodeSearchKey", _ => "SearchKey" };
             var phone = table is "Person" or "Household";

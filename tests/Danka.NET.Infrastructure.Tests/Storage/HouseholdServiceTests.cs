@@ -77,11 +77,11 @@ public sealed class HouseholdServiceTests : IDisposable
     {
         await fixture.SignInAsync("editor");
         var service = Service;
-        var original = new HouseholdInput("  辻\U000E0100家𠮷  ", "やまだ", AddressRaw: "一丁目\r\n二番", NoteRaw: "=記録");
+        var original = new HouseholdInput("  辻\U000E0100家𠮷  ", HouseholdCode: "H-123", AddressRaw: "一丁目\r\n二番", NoteRaw: "=記録");
         var create = new SaveHousehold(Guid.NewGuid(), Guid.NewGuid(), 0, original);
         var saved = await service.SaveAsync(create);
         Assert.Equal(1, saved.Revision);
-        var found = Assert.Single(await service.SearchAsync("ﾔﾏﾀﾞ"));
+        var found = Assert.Single(await service.SearchAsync("辻"));
         Assert.Equal(original, found.Input);
         var edit = create with { OperationId = Guid.NewGuid(), ExpectedRevision = 1, Reason = "架空の訂正理由", Input = original with { PhoneRaw = "00-0000-0000" } };
         var updated = await service.SaveAsync(edit);

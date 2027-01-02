@@ -18,11 +18,15 @@ internal static class DatasetSchema
         row.Property(value => value.Revision).IsConcurrencyToken();
         Check(row, "Revision", "Revision >= 1");
         if (typeof(SoftDeletableEntity).IsAssignableFrom(typeof(T)))
-        {
             row.HasOne<AppUser>().WithMany().HasForeignKey(nameof(SoftDeletableEntity.DeletedByUserId)).OnDelete(DeleteBehavior.Restrict);
-            Check(row, "Deletion", "(IsDeleted = 0 AND DeletedAtUtc IS NULL AND DeletedByUserId IS NULL AND DeleteReason IS NULL) OR (IsDeleted = 1 AND DeletedAtUtc IS NOT NULL AND DeletedByUserId IS NOT NULL AND DeleteReason IS NOT NULL AND length(trim(DeleteReason)) > 0)");
-        }
         return row;
+    }
+
+    internal static void LegacyText<T>(EntityTypeBuilder<T> row, string name, params ReadOnlySpan<string> preceding) where T : class
+    {
+        for (var i = 0; i < preceding.Length; i++)
+            row.Property(preceding[i]).HasColumnOrder(i);
+        row.Property<string?>(name).HasColumnOrder(preceding.Length);
     }
 
     internal static void Check<T>(EntityTypeBuilder<T> row, string name, string sql) where T : class =>
@@ -63,6 +67,13 @@ internal static class DatasetSchema
         model.Ignore<SoftDeletableEntity>();
         foreach (var entity in model.Model.GetEntityTypes().ToArray())
         {
+            if (typeof(SoftDeletableEntity).IsAssignableFrom(entity.ClrType))
+            {
+                var reason = version < 5 ? " AND DeleteReason IS NOT NULL AND length(trim(DeleteReason)) > 0" : "";
+                model.Entity(entity.ClrType).ToTable(table => table.HasCheckConstraint($"CK_{entity.GetTableName()}_Deletion",
+                    "(IsDeleted = 0 AND DeletedAtUtc IS NULL AND DeletedByUserId IS NULL AND DeleteReason IS NULL) OR " +
+                    $"(IsDeleted = 1 AND DeletedAtUtc IS NOT NULL AND DeletedByUserId IS NOT NULL{reason})"));
+            }
             var store = StoreObjectIdentifier.Table(entity.GetTableName()!, entity.GetSchema());
             foreach (var property in entity.GetProperties())
             {
@@ -72,15 +83,14 @@ internal static class DatasetSchema
                 {
                     property.SetValueConverter((Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter)Activator.CreateInstance(
                         typeof(Microsoft.EntityFrameworkCore.Storage.ValueConversion.EnumToStringConverter<>).MakeGenericType(type), new object?[] { null })!);
-                }
-                if (type.IsEnum)
-                {
-                    var names = version >= 3 ? Enum.GetNames(type) : type.Name switch
+                    var names = type.Name switch
                     {
-                        nameof(EntryKind) => ["Baseline", "Correction"],
-                        nameof(CurrentRecordStatus) => ["Current", "Voided"],
-                        nameof(UsageStatus) => ["Unknown", "Vacant", "InUse"],
-                        nameof(ShapeKind) => ["Rectangle"],
+                        nameof(EntryKind) when version < 3 => ["Baseline", "Correction"],
+                        nameof(CurrentRecordStatus) when version < 3 => ["Current", "Voided"],
+                        nameof(UsageStatus) when version < 3 => ["Unknown", "Vacant", "InUse"],
+                        nameof(ShapeKind) when version < 3 => ["Rectangle"],
+                        nameof(BurialSiteKind) when version < 5 => ["Cemetery", "Columbarium", "Combined"],
+                        nameof(BurialSpaceKind) when version < 5 => ["GravePlot", "ColumbariumSlot", "CollectiveSpace"],
                         _ => Enum.GetNames(type)
                     };
                     var allowed = string.Join(",", names.Select(name => "'" + name + "'"));
@@ -98,7 +108,8 @@ internal static class DatasetSchema
                         value => DateTimeOffset.ParseExact(value, "O", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None)));
             }
             foreach (var foreignKey in entity.GetForeignKeys())
-                if (!foreignKey.IsOwnership) foreignKey.DeleteBehavior = DeleteBehavior.Restrict;
+                if (!foreignKey.IsOwnership && foreignKey.DeleteBehavior != DeleteBehavior.SetNull)
+                    foreignKey.DeleteBehavior = DeleteBehavior.Restrict;
         }
     }
 }

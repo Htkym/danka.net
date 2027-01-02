@@ -30,7 +30,7 @@ public sealed partial class WorkspaceRestoreTests
         var sourceInventory = await fixture.InventoryAsync();
         var sourceKeys = await fixture.RowKeysAsync();
         var sourceRevisions = await fixture.EntityRevisionsAsync();
-        Assert.Equal(34, sourceInventory.Length);
+        Assert.Equal(36, sourceInventory.Length);
         Assert.All(sourceInventory, table => Assert.True(table.Rows > 0, table.Table));
         var archive = await fixture.CreateArchiveAsync(portable);
         var target = Path.Combine(fixture.Root, portable ? "portable-target" : "backup-target");
@@ -39,7 +39,7 @@ public sealed partial class WorkspaceRestoreTests
         var sourceIdentity = await fixture.Manager.UseWorkspaceAsync((workspace, _) =>
             ValueTask.FromResult((workspace.DatasetId, workspace.Keys.KeyId)), default);
 
-        var result = await restored.RestoreAsync(target, new(archive, fixture.RecoveryCode, "admin", ReplacementPassword, "復旧試験"), confirmRecoveryCode: ConfirmRecoveryCode);
+        var result = await restored.RestoreAsync(target, new(archive, fixture.RecoveryCode, "admin", ReplacementPassword), confirmRecoveryCode: ConfirmRecoveryCode);
         Assert.Equal(portable, result.RecoveryCode != fixture.RecoveryCode);
         Assert.Equal(portable, result.RecoveryCodeAcknowledged);
 
@@ -79,15 +79,17 @@ public sealed partial class WorkspaceRestoreTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task RestoreRejectsAKinshipWithADeletedPersonOrCycleBeforePublishing(bool deleted)
+    [InlineData("deleted-person")]
+    [InlineData("kinship-cycle")]
+    [InlineData("misplaced-tablet")]
+    [InlineData("invalid-template")]
+    public async Task RestoreRejectsInvalidRelationshipsAndTemplatesBeforePublishing(string failure)
     {
         await using var fixture = await RestoreFixture.CreateAsync();
         await fixture.Manager.UseWorkspaceAsync(async (workspace, token) =>
         {
             await using var db = workspace.Database.OpenContext();
-            if (deleted)
+            if (failure == "deleted-person")
             {
                 var person = await db.Set<Person>().SingleAsync(p => p.Id == fixture.RelatedPersonId, token);
                 person.IsDeleted = true;
@@ -95,16 +97,20 @@ public sealed partial class WorkspaceRestoreTests
                 person.DeletedAtUtc = DateTimeOffset.UtcNow;
                 person.DeleteReason = "不整合の確認";
             }
+            else if (failure == "misplaced-tablet")
+                (await db.Set<MemorialTabletRecord>().SingleAsync(token)).BurialSpaceId = fixture.SpaceId;
+            else if (failure == "invalid-template")
+                (await db.Set<TableExportTemplate>().FirstAsync(token)).DefinitionJson = "{}";
             else db.Add(new KinshipLink { Id = Guid.NewGuid(), FirstPersonId = fixture.RelatedPersonId, SecondPersonId = fixture.PersonId });
             return await db.SaveChangesAsync(token);
         }, default);
         var archive = await fixture.CreateArchiveAsync(portable: true);
-        var target = Directory.CreateDirectory(Path.Combine(fixture.Root, "invalid-kinship")).FullName;
-        var setup = new WorkspaceRestoreSetup(archive, fixture.RecoveryCode, "admin", ReplacementPassword, "復旧試験");
+        var target = Directory.CreateDirectory(Path.Combine(fixture.Root, "invalid-archive")).FullName;
+        var setup = new WorkspaceRestoreSetup(archive, fixture.RecoveryCode, "admin", ReplacementPassword);
         var bootstrap = new WorkspaceBootstrap(new PasswordCredentials());
         var error = await Assert.ThrowsAsync<UseCaseException>(() =>
             bootstrap.RestoreAsync(target, setup, confirmRecoveryCode: ConfirmRecoveryCode).AsTask());
-        Assert.Equal("WORKSPACE_RESTORE_FAILED", error.Code);
+        Assert.Equal(failure == "invalid-template" ? "TABLE_TEMPLATE_INVALID" : "WORKSPACE_RESTORE_FAILED", error.Code);
         Assert.False(File.Exists(Path.Combine(target, "workspace.json")));
     }
 
@@ -126,7 +132,7 @@ public sealed partial class WorkspaceRestoreTests
         using (existing.Workspace) generation = existing.Workspace.GenerationDirectory;
         var pointer = await File.ReadAllBytesAsync(Path.Combine(target, "workspace.json"));
         var setup = new WorkspaceRestoreSetup(archive, failure == "wrong-recovery" ? "incorrect recovery code" : fixture.RecoveryCode,
-            "admin", ReplacementPassword, "失敗試験", ReplaceExisting: true, ExistingAdministratorLogin: "existing", ExistingAdministratorPassword: ExistingPassword);
+            "admin", ReplacementPassword, ReplaceExisting: true, ExistingAdministratorLogin: "existing", ExistingAdministratorPassword: ExistingPassword);
         CancellationToken token = default;
         CancellationTokenSource? cancellation = null;
         if (failure == "corrupt") archive = await fixture.CreateCorruptArchiveAsync(archive);
@@ -158,7 +164,7 @@ public sealed partial class WorkspaceRestoreTests
         var existing = await bootstrap.CreateAsync(target, new("置換前", true, "existing", "既存管理者", ExistingPassword));
         using (existing.Workspace) oldGeneration = existing.Workspace.GenerationDirectory;
         var pointer = await File.ReadAllBytesAsync(Path.Combine(target, "workspace.json"));
-        var setup = new WorkspaceRestoreSetup(archive, fixture.RecoveryCode, "admin", ReplacementPassword, "置換復旧",
+        var setup = new WorkspaceRestoreSetup(archive, fixture.RecoveryCode, "admin", ReplacementPassword,
             ReplaceExisting: true, ExistingAdministratorLogin: "existing", ExistingAdministratorPassword: "incorrect");
 
         Assert.Equal("RESTORE_AUTH_FAILED", (await Assert.ThrowsAsync<UseCaseException>(() => bootstrap.RestoreAsync(target, setup, confirmRecoveryCode: ConfirmRecoveryCode).AsTask())).Code);
@@ -183,7 +189,7 @@ public sealed partial class WorkspaceRestoreTests
         var target = Path.Combine(fixture.Root, "commit-target"); Directory.CreateDirectory(target);
         using var cancellation = new CancellationTokenSource();
         var bootstrap = new WorkspaceBootstrap(new PasswordCredentials());
-        var restored = await bootstrap.RestoreCoreAsync(target, new(archive, fixture.RecoveryCode, "admin", ReplacementPassword, "確定境界試験"),
+        var restored = await bootstrap.RestoreCoreAsync(target, new(archive, fixture.RecoveryCode, "admin", ReplacementPassword),
             (_, _, publish) => { publish(); cancellation.Cancel(); }, cancellation.Token, ConfirmRecoveryCode);
         using var workspace = restored.Workspace;
         Assert.True(cancellation.IsCancellationRequested);
@@ -226,11 +232,18 @@ public sealed partial class WorkspaceRestoreTests
                 (kinship.FirstPersonId, kinship.SecondPersonId, kinship.Kind, kinship.LineageKind));
             Assert.Equal(("養女", 3, "寺務用の続柄備考"), (kinship.RelationLabelRaw, kinship.SortOrder, kinship.NoteRaw));
             var schedule = await db.Set<DayScheduleRule>().SingleAsync(token);
-            Assert.Equal((true, 8, 13, true), (schedule.IncludeDeathDay, schedule.ObonMonth, schedule.ObonDay, schedule.ObonAfterFortyNine));
+            Assert.Equal((true, 7, 13, true), (schedule.IncludeDeathDay, schedule.ObonMonth, schedule.ObonDay, schedule.ObonAfterFortyNine));
             var batch = await db.Set<CsvImportBatch>().SingleAsync(token);
             var imported = await db.Set<Household>().SingleAsync(h => h.Id == fixture.HouseholdId, token);
             Assert.Equal(batch.Id, imported.ImportBatchId);
             Assert.Equal(("Ａ-001", "A-001"), (imported.HouseholdCode, imported.HouseholdCodeKey));
+            Assert.Equal((12500, GraveStatus.HasGrave, 8), (imported.MaintenanceFeeYen, imported.GraveStatus, imported.BuddhaCountOverride));
+            var tablet = await db.Set<MemorialTabletRecord>().SingleAsync(token);
+            Assert.Equal((fixture.HouseholdId, fixture.DeceasedId, "先祖代々之霊位", "位牌の備考"),
+                (tablet.HouseholdId, tablet.DeceasedRecordId, tablet.InscriptionRaw, tablet.NoteRaw));
+            Assert.Equal(BurialSpaceKind.MemorialTabletSlot, (await db.Set<BurialSpace>().SingleAsync(s => s.Id == tablet.BurialSpaceId, token)).Kind);
+            var annual = await db.Set<TableExportTemplate>().SingleAsync(t => t.BuiltInKey == "nenkaibyou", token);
+            Assert.Equal(annual.DefinitionJson, (await db.Set<TableExportTemplate>().SingleAsync(t => t.BuiltInKey == null, token)).DefinitionJson);
             var deceased = await db.Set<DeceasedRecord>().SingleAsync(value => value.Id == fixture.DeceasedId, token);
             Assert.Equal(fixture.PersonId, deceased.PersonId);
             Assert.Equal("旧暦の原文", deceased.DeathDate.RawText);
@@ -264,10 +277,14 @@ public sealed partial class WorkspaceRestoreTests
                 value => Assert.Equal((fixture.DraftRevisionId, MapRevisionStatus.Draft), (value.Id, value.Status)));
             var shape = await db.Set<MapShape>().SingleAsync(value => value.MapRevisionId == fixture.PublishedRevisionId && value.ShapeId == fixture.PublishedShapeId, token);
             Assert.Equal(fixture.VerificationId, shape.VerificationRecordId);
-            var draft = await db.Set<MapShape>().SingleAsync(value => value.MapRevisionId == fixture.DraftRevisionId, token);
+            var draft = await db.Set<MapShape>().SingleAsync(value => value.MapRevisionId == fixture.DraftRevisionId && value.Role == MapShapeRole.Slot, token);
             Assert.Equal(30, draft.RotationDegrees);
             Assert.Equal(new MapPoint(0.5, 0.5), draft.Polygon!.Vertices[2]);
+            var frame = await db.Set<MapShape>().SingleAsync(value => value.Role == MapShapeRole.Structure, token);
+            Assert.Equal(("東区", MapShapeStyle.AreaZone, true), (frame.LabelRaw, frame.StylePreset, frame.IsLocked));
+            Assert.Equal((await db.Set<BurialSpace>().SingleAsync(s => s.Id == fixture.SpaceId, token)).NumberingScopeNodeId, frame.LocationNodeId);
             var marker = await db.Set<MapFacility>().SingleAsync(token);
+            Assert.Equal("石段", marker.LabelRaw);
             Assert.Equal((fixture.DraftRevisionId, FacilityKind.Stairs, 63d, 27d), (marker.MapRevisionId, marker.Kind, marker.X, marker.Y));
             var verification = await db.Set<MapVerificationRecord>().SingleAsync(value => value.Id == fixture.VerificationId, token);
             Assert.Equal((fixture.MapDocumentId, fixture.PublishedRevisionId, fixture.SpaceId), (verification.MapDocumentId, verification.SourceRevisionId, verification.BurialSpaceId));
@@ -496,12 +513,17 @@ public sealed partial class WorkspaceRestoreTests
                 var template = await db.Set<GuideTemplateSettings>().SingleAsync(value => value.TemplateId == "visitor-guide", token);
                 var district = new BasicLookup { Id = Guid.NewGuid(), Kind = LookupKind.District, Code = "north", LabelRaw = "北地区" };
                 var category = new BasicLookup { Id = Guid.NewGuid(), Kind = LookupKind.HouseholdCategory, Code = "member", LabelRaw = "檀家" };
-                db.Add(new DayScheduleRule { Id = Guid.NewGuid(), Version = 1, IncludeDeathDay = true, ObonMonth = 8, ObonDay = 13,
-                    ObonAfterFortyNine = true, ConfirmedByUserId = administrator.Id, ConfirmedAtUtc = DateTimeOffset.UtcNow,
-                    ConfirmationNoteRaw = "寺院の算定日を確認" });
+                var schedule = await db.Set<DayScheduleRule>().SingleAsync(token);
+                schedule.IncludeDeathDay = true;
+                schedule.ObonMonth = 7;
+                schedule.ObonDay = 13;
+                schedule.ObonAfterFortyNine = true;
+                var annual = await db.Set<TableExportTemplate>().SingleAsync(t => t.BuiltInKey == "nenkaibyou", token);
+                db.Add(new TableExportTemplate { Id = Guid.NewGuid(), NameRaw = "寺院用年回表", DescriptionRaw = "寺務用", DefinitionJson = annual.DefinitionJson });
                 var import = new CsvImportBatch { Id = Guid.NewGuid(), ApprovedByUserId = administrator.Id,
                     Kind = CsvImportKind.Household, EncodingName = "UTF-8", RowCount = 1, RecordCount = 1 };
-                var household = new Household { Id = HouseholdId, ImportBatchId = import.Id, HouseholdCode = "Ａ-001", DisplayNameRaw = HouseholdName, SearchKey = HouseholdName, DistrictId = district.Id, CategoryId = category.Id, NoteRaw = "原文世帯備考" };
+                var household = new Household { Id = HouseholdId, ImportBatchId = import.Id, HouseholdCode = "Ａ-001", DisplayNameRaw = HouseholdName, SearchKey = HouseholdName,
+                    MaintenanceFeeYen = 12500, GraveStatus = GraveStatus.HasGrave, BuddhaCountOverride = 8, DistrictId = district.Id, CategoryId = category.Id, NoteRaw = "原文世帯備考" };
                 var person = new Person { Id = PersonId, NameRaw = "復旧対象者", SearchKey = "復旧対象者", NoteRaw = PersonNote,
                     BirthDate = ConfirmedDate(administrator.Id, "生年月日の原文") };
                 var related = new Person { Id = RelatedPersonId, NameRaw = "関係者", SearchKey = "関係者" };
@@ -514,6 +536,8 @@ public sealed partial class WorkspaceRestoreTests
                 var space = new BurialSpace { Id = SpaceId, BurialSiteId = site.Id, NumberingScopeNodeId = area.Id, CodeRaw = "A-01", CodeKey = "A-01",
                     Kind = BurialSpaceKind.GravePlot, UsageStatus = UsageStatus.InUse, CheckStatus = VerificationStatus.Confirmed,
                     CheckedByUserId = administrator.Id, CheckedAtUtc = DateTimeOffset.UtcNow, RestrictionStatus = RestrictionStatus.None };
+                var tabletSlot = new BurialSpace { Id = Guid.NewGuid(), BurialSiteId = site.Id, NumberingScopeNodeId = area.Id, CodeRaw = "T-01", CodeKey = "T-01",
+                    Kind = BurialSpaceKind.MemorialTabletSlot, UsageStatus = UsageStatus.InUse };
                 var original = Descriptor(Asset, AssetKind.OriginalImage, null, "原資料");
                 var internalMap = Descriptor(InternalAsset, AssetKind.InternalMapImage, Asset.AssetId, "内部背景");
                 var visitorMap = Descriptor(VisitorAsset, AssetKind.VisitorMapImage, Asset.AssetId, "公開背景");
@@ -559,7 +583,9 @@ public sealed partial class WorkspaceRestoreTests
                         GrantedOn = ConfirmedDate(administrator.Id, "授与日の原文"), NoteRaw = "授与の備考" },
                     new DharmaNameRecord { Id = DharmaNameId, PersonId = PersonId, NameRaw = "法名", SearchKey = "法名",
                         Status = CurrentRecordStatus.Current, Kind = DharmaNameKind.Posthumous, CorrectionOfId = PriorNameId, ChangeReasonRaw = "改訂の原文" },
-                    new MemorialRuleSet { Id = RuleSetId, RuleSetCode = "default", Version = 1, NameRaw = "年忌規則", EffectiveFromTargetYear = 2020, Status = RuleSetStatus.Confirmed, LeapDayPolicy = LeapDayPolicy.February28, ConfirmedByUserId = administrator.Id, ConfirmedAtUtc = DateTimeOffset.UtcNow },
+                    tabletSlot, new MemorialTabletRecord { Id = Guid.NewGuid(), HouseholdId = HouseholdId, DeceasedRecordId = DeceasedId,
+                        BurialSpaceId = tabletSlot.Id, InscriptionRaw = "先祖代々之霊位", NoteRaw = "位牌の備考" },
+                    new MemorialRuleSet { Id = RuleSetId, RuleSetCode = "historical", Version = 1, NameRaw = "年忌規則", EffectiveFromTargetYear = 2020, Status = RuleSetStatus.Retired, LeapDayPolicy = LeapDayPolicy.February28, ConfirmedByUserId = administrator.Id, ConfirmedAtUtc = DateTimeOffset.UtcNow },
                     new MemorialRuleItem { Id = RuleItemId, RuleSetId = RuleSetId, ItemCode = "one", Label = "一周忌", YearOffset = 1 },
                     new BurialRight { Id = PredecessorId, BurialSpaceId = SpaceId, HolderPersonId = RelatedPersonId, Status = CurrentRecordStatus.Historical, EndedOn = succession with { } },
                     new BurialRight { Id = BurialRightId, BurialSpaceId = SpaceId, HouseholdId = HouseholdId, HolderPersonId = PersonId, ContactPersonId = RelatedPersonId, EntryKind = EntryKind.Succession, PredecessorId = PredecessorId, Status = CurrentRecordStatus.Current, KnownSince = succession },
@@ -590,7 +616,9 @@ public sealed partial class WorkspaceRestoreTests
                 draft.VisitorBackgroundApprovalId = ApprovalId;
                 draft.SchemaVersion = MapRevision.CurrentSchemaVersion;
                 db.AddRange(draft,
-                    new MapFacility { MapRevisionId = DraftRevisionId, MarkerId = marker.Id, Kind = marker.Kind, X = marker.Position.X, Y = marker.Position.Y },
+                    new MapFacility { MapRevisionId = DraftRevisionId, MarkerId = marker.Id, Kind = marker.Kind, LabelRaw = "石段", X = marker.Position.X, Y = marker.Position.Y },
+                    new MapShape { MapRevisionId = DraftRevisionId, ShapeId = Guid.NewGuid(), ShapeKind = ShapeKind.Rectangle, Width = 100, Height = 100,
+                        Role = MapShapeRole.Structure, LocationNodeId = area.Id, StylePreset = MapShapeStyle.AreaZone, IsLocked = true, LabelRaw = "東区" },
                     new MapShape { MapRevisionId = DraftRevisionId, ShapeId = draftShape, ShapeKind = ShapeKind.Polygon, Polygon = polygon,
                         RotationDegrees = 30, X = 20, Y = 20, Width = 20, Height = 20, BurialSpaceId = SpaceId });
                 await db.SaveChangesAsync(token);

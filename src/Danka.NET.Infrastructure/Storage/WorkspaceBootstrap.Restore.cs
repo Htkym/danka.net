@@ -21,7 +21,6 @@ public sealed partial class WorkspaceBootstrap
         Func<string, CancellationToken, ValueTask<bool>>? confirmRecoveryCode = null)
     {
         ArgumentNullException.ThrowIfNull(setup);
-        ValidateText(setup.Reason, 2048);
         var login = SqliteAuthenticationGateway.NormalizeLogin(setup.AdministratorLogin);
         // Validate and hash before creating a generation; the selected historical user ID is retained below.
         var passwordHash = passwords.Hash(new AppUser(), setup.AdministratorPassword);
@@ -86,10 +85,10 @@ public sealed partial class WorkspaceBootstrap
             if (manifest.DatabaseSchemaVersion != DatasetMetadata.CurrentSchemaVersion)
             {
                 using var connection = EncryptedSqlite.Open(databasePath, keys.DatabaseKey);
-                DatasetSchemaUpgrade.Apply(connection, manifest.DatabaseSchemaVersion, cancellationToken);
+                DatasetSchemaUpgrade.Apply(connection, manifest.DatabaseSchemaVersion, login, clock, cancellationToken);
                 database = new EncryptedDatasetDatabase(databasePath, keys, clock);
             }
-            await ResetRecoveryAdministratorAsync(database, keys.KeyId, login, passwordHash, setup.Reason, header, manifest, restoreStartedAt, cancellationToken).ConfigureAwait(false);
+            await ResetRecoveryAdministratorAsync(database, keys.KeyId, login, passwordHash, header, manifest, restoreStartedAt, cancellationToken).ConfigureAwait(false);
             await ValidateDatabaseAsync(database, keys.KeyId, cancellationToken).ConfigureAwait(false);
             bool demo;
             await using (var db = database.OpenContext())
@@ -174,7 +173,7 @@ public sealed partial class WorkspaceBootstrap
     }
 
     private async Task ResetRecoveryAdministratorAsync(EncryptedDatasetDatabase database, Guid keyId, string login, string hash,
-        string reason, ArchiveHeader header, ArchiveDatasetManifest manifest, DateTimeOffset startedAt, CancellationToken token)
+        ArchiveHeader header, ArchiveDatasetManifest manifest, DateTimeOffset startedAt, CancellationToken token)
     {
         await using var db = database.OpenContext();
         await using var transaction = await db.Database.BeginTransactionAsync(token).ConfigureAwait(false);
@@ -200,7 +199,7 @@ public sealed partial class WorkspaceBootstrap
         {
             Id = Guid.NewGuid(), OperationId = recoveryRun.Id, ActorKind = ActorKind.Recovery, OccurredAtUtc = clock.GetUtcNow(),
             EntityType = nameof(DatasetMetadata), EntityId = header.DatasetId, Action = header.Kind == ArchiveKind.Backup ? "RestoreBackup" : "ImportPortable",
-            Reason = reason, BeforeAfterJson = JsonSerializer.Serialize(new { formatVersion = 1, manifest.DatabaseSchemaVersion, header.ArchiveId, manifest.SnapshotContentSequence, maintenanceRunId = recoveryRun.Id, administratorId = administrator.Id, authenticationReset = true })
+            BeforeAfterJson = JsonSerializer.Serialize(new { formatVersion = 1, manifest.DatabaseSchemaVersion, header.ArchiveId, manifest.SnapshotContentSequence, maintenanceRunId = recoveryRun.Id, administratorId = administrator.Id, authenticationReset = true })
         });
         await db.SaveChangesAsync(token).ConfigureAwait(false);
         await transaction.CommitAsync(token).ConfigureAwait(false);

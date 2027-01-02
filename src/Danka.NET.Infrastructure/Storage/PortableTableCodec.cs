@@ -21,7 +21,9 @@ internal static class PortableTableCodec
     {
         "CredentialHash", "CredentialProfileVersion", "CredentialUpdatedAtUtc", "FailedAttemptCount", "LockoutUntilUtc", "SecurityVersion"
     };
-    private static readonly Lazy<IReadOnlyDictionary<string, IReadOnlyDictionary<string, LogicalColumnType>>> LogicalColumns = new(CreateLogicalColumns);
+    private static readonly Lazy<Dictionary<(string Table, string Name), LogicalColumnType>>[] LogicalColumns =
+        Enumerable.Range(1, DatasetMetadata.CurrentSchemaVersion)
+            .Select(version => new Lazy<Dictionary<(string, string), LogicalColumnType>>(() => CreateLogicalColumns(version))).ToArray();
 
     private static readonly string[] LegacyTables =
     [
@@ -32,12 +34,15 @@ internal static class PortableTableCodec
     ];
 
     private static readonly string[] Version3Tables = [.. LegacyTables, "MapFacility", "CsvImportBatch", "DayScheduleRule"];
-    internal static IReadOnlyList<string> Tables { get; } = [.. Version3Tables, "KinshipLink"];
+    private static readonly string[] Version4Tables = [.. Version3Tables, "KinshipLink"];
+    internal static IReadOnlyList<string> Tables { get; } = [.. Version4Tables, "TableExportTemplate", "MemorialTabletRecord"];
     internal static IReadOnlyList<string> TablesFor(int version) => version switch
     {
-        < 3 => LegacyTables,
+        1 or 2 => LegacyTables,
         3 => Version3Tables,
-        _ => Tables
+        4 => Version4Tables,
+        5 => Tables,
+        _ => throw new InvalidDataException("Unsupported dataset version.")
     };
 
     private static readonly IReadOnlyDictionary<string, HashSet<string>> LegacyColumns = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)
@@ -74,9 +79,17 @@ internal static class PortableTableCodec
         ["MaintenanceRun"] = Entity("Kind", "TriggerKind", "SnapshotSequence", "StartedAtUtc", "FinishedAtUtc", "Status", "OutputReference", "ErrorCode")
     };
 
-    private static readonly IReadOnlyDictionary<string, HashSet<string>> KnownColumns = CreateKnownColumns();
+    private static readonly IReadOnlyDictionary<string, HashSet<string>> Version3Columns = CreateKnownColumns(3);
+    private static readonly IReadOnlyDictionary<string, HashSet<string>> Version5Columns = CreateKnownColumns(5);
 
-    private static Dictionary<string, HashSet<string>> CreateKnownColumns()
+    private static IReadOnlyDictionary<string, HashSet<string>> ColumnsFor(int version) => version switch
+    {
+        < 3 => LegacyColumns,
+        < 5 => Version3Columns,
+        _ => Version5Columns
+    };
+
+    private static Dictionary<string, HashSet<string>> CreateKnownColumns(int version)
     {
         var columns = LegacyColumns.ToDictionary(item => item.Key, item => new HashSet<string>(item.Value, StringComparer.Ordinal));
         columns["KinshipLink"] = Soft("FirstPersonId", "SecondPersonId", "Kind", "LineageKind", "RelationLabelRaw", "SortOrder", "NoteRaw");
@@ -97,6 +110,16 @@ internal static class PortableTableCodec
         WithDate(columns["IntermentRecord"], "EndedOn").UnionWith(["PredecessorId", "IntermentKind"]);
         columns["MapShape"].Add("VerticesJson");
         columns["MapFacility"] = Names("MapRevisionId", "MarkerId", "Kind", "X", "Y");
+        if (version >= 5)
+        {
+            columns["Household"].Remove("ReadingRaw");
+            columns["Household"].UnionWith(["MaintenanceFeeYen", "GraveStatus", "BuddhaCountOverride"]);
+            columns["AuditEvent"].Remove("Reason");
+            columns["MapShape"].UnionWith(["Role", "LocationNodeId", "LabelRaw", "IsLocked", "StylePreset"]);
+            columns["MapFacility"].Add("LabelRaw");
+            columns["TableExportTemplate"] = Soft("NameRaw", "DescriptionRaw", "BuiltInKey", "SortOrder", "DefinitionJson");
+            columns["MemorialTabletRecord"] = Soft("BurialSpaceId", "HouseholdId", "DeceasedRecordId", "InscriptionRaw", "NoteRaw");
+        }
         return columns;
     }
 
@@ -139,15 +162,14 @@ internal static class PortableTableCodec
     {
         foreach (var schema in (await ReadSchemasAsync(connection, token, version).ConfigureAwait(false)).Values)
         {
-            if (!LogicalColumns.Value.TryGetValue(schema.Table, out var logical)) continue;
             using var command = connection.CreateCommand();
-            var columns = schema.Columns.Where(column => logical.ContainsKey(column.Name)).ToArray();
+            var columns = schema.Columns.Where(column => column.LogicalType is not null).ToArray();
             if (columns.Length == 0) continue;
             command.CommandText = "SELECT " + string.Join(",", columns.Select(column => "\"" + column.Name + "\"")) + " FROM \"" + schema.Table + "\"";
             using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
             while (await reader.ReadAsync(token).ConfigureAwait(false))
                 for (var index = 0; index < columns.Length; index++)
-                    if (!reader.IsDBNull(index)) ValidateLogicalText(reader.GetString(index), schema.Table, columns[index].Name);
+                    if (!reader.IsDBNull(index)) ValidateLogicalText(reader.GetString(index), schema.Table, columns[index]);
         }
     }
 
@@ -370,22 +392,22 @@ internal static class PortableTableCodec
         {
             "INTEGER" when value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var integer) => integer,
             "REAL" when value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var real) && double.IsFinite(real) => real,
-            "TEXT" when value.ValueKind == JsonValueKind.String => ValidateLogicalText(value.GetString() ?? throw new InvalidDataException($"{column.Name} cannot be null."), schema.Table, column.Name),
+            "TEXT" when value.ValueKind == JsonValueKind.String => ValidateLogicalText(value.GetString() ?? throw new InvalidDataException($"{column.Name} cannot be null."), schema.Table, column),
             "BLOB" when value.ValueKind == JsonValueKind.String => DecodeBase64(value.GetString()!, column.Name),
             _ => throw new InvalidDataException($"{column.Name} has the wrong JSON type.")
         };
     }
 
-    private static string ValidateLogicalText(string value, string table, string column)
+    private static string ValidateLogicalText(string value, string table, PhysicalColumn column)
     {
-        if (!LogicalColumns.Value.TryGetValue(table, out var columns) || !columns.TryGetValue(column, out var type)) return value;
+        if (column.LogicalType is not { } type) return value;
         if (type == LogicalColumnType.Guid &&
             Guid.TryParseExact(value, "D", out var id) && id != Guid.Empty &&
             string.Equals(value, id.ToString("D").ToUpperInvariant(), StringComparison.Ordinal)) return value;
         if (type == LogicalColumnType.DateTimeOffset &&
             DateTimeOffset.TryParseExact(value, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var timestamp) && timestamp.Offset == TimeSpan.Zero &&
             string.Equals(value, timestamp.ToString("O", CultureInfo.InvariantCulture), StringComparison.Ordinal)) return value;
-        throw new InvalidDataException($"{table}.{column} is not a canonical {type} value.");
+        throw new InvalidDataException($"{table}.{column.Name} is not a canonical {type} value.");
     }
 
     private static void WriteRedactedAuditJson(Utf8JsonWriter writer, string value)
@@ -454,7 +476,8 @@ internal static class PortableTableCodec
 
     private static async Task<TableSchema> ReadSchemaAsync(SqliteConnection connection, string table, CancellationToken token, int version)
     {
-        var allowed = (version < 3 ? LegacyColumns : KnownColumns)[table];
+        var allowed = ColumnsFor(version)[table];
+        var logical = LogicalColumns[version - 1].Value;
         var columns = new List<PhysicalColumn>();
         using var command = connection.CreateCommand();
         command.CommandText = $"PRAGMA table_info({Quote(table)})";
@@ -465,7 +488,7 @@ internal static class PortableTableCodec
             var sqliteType = reader.GetString(2).ToUpperInvariant();
             if (!allowed.Contains(name)) throw new InvalidDataException($"{table}.{name} is not in portable-v1.");
             if (sqliteType is not ("INTEGER" or "REAL" or "TEXT" or "BLOB")) throw new InvalidDataException($"{table}.{name} uses an unsupported SQLite type.");
-            columns.Add(new PhysicalColumn(name, sqliteType, reader.GetInt64(3) == 0));
+            columns.Add(new PhysicalColumn(name, sqliteType, reader.GetInt64(3) == 0, logical.TryGetValue((table, name), out var type) ? type : null));
         }
         if (columns.Count != allowed.Count || !columns.Select(column => column.Name).ToHashSet(StringComparer.Ordinal).SetEquals(allowed))
             throw new InvalidDataException($"{table} does not have the portable-v1 columns.");
@@ -475,26 +498,26 @@ internal static class PortableTableCodec
             columns.Select((column, index) => KeyValuePair.Create(column.Name, index)).ToDictionary());
     }
 
-    private static IReadOnlyDictionary<string, IReadOnlyDictionary<string, LogicalColumnType>> CreateLogicalColumns()
+    private static Dictionary<(string, string), LogicalColumnType> CreateLogicalColumns(int version)
     {
-        using var context = new DankaDbContext(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite("Data Source=:memory:").Options);
-        var result = new Dictionary<string, Dictionary<string, LogicalColumnType>>(StringComparer.Ordinal);
+        using var context = DankaDbContext.ForVersion(new DbContextOptionsBuilder<DankaDbContext>().UseSqlite("Data Source=:memory:").Options, version);
+        var tables = TablesFor(version);
+        var result = new Dictionary<(string, string), LogicalColumnType>();
         foreach (var entity in context.Model.GetEntityTypes())
         {
             var table = entity.GetTableName();
-            if (table is null || !Tables.Contains(table)) continue;
+            if (table is null || !tables.Contains(table)) continue;
             var store = StoreObjectIdentifier.Table(table, entity.GetSchema());
             foreach (var property in entity.GetProperties())
             {
                 var clrType = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
                 var type = clrType == typeof(Guid) ? LogicalColumnType.Guid : clrType == typeof(DateTimeOffset) ? LogicalColumnType.DateTimeOffset : (LogicalColumnType?)null;
                 if (type is null || property.GetColumnName(store) is not { } column) continue;
-                var columns = result.GetValueOrDefault(table) ?? (result[table] = new(StringComparer.Ordinal));
-                if (columns.TryGetValue(column, out var existing) && existing != type) throw new InvalidOperationException($"{table}.{column} has conflicting logical types.");
-                columns[column] = type.Value;
+                if (result.TryGetValue((table, column), out var existing) && existing != type) throw new InvalidOperationException($"{table}.{column} has conflicting logical types.");
+                result[(table, column)] = type.Value;
             }
         }
-        return result.ToDictionary(pair => pair.Key, pair => (IReadOnlyDictionary<string, LogicalColumnType>)pair.Value, StringComparer.Ordinal);
+        return result;
     }
 
     private static async Task<long> CountAsync(SqliteConnection connection, string table, string? predicate, CancellationToken token)
@@ -537,7 +560,7 @@ internal static class PortableTableCodec
     }
     private static HashSet<string> Names(params string[] values) => new(values, StringComparer.Ordinal);
 
-    private sealed record PhysicalColumn(string Name, string SqliteType, bool IsNullable);
+    private sealed record PhysicalColumn(string Name, string SqliteType, bool IsNullable, LogicalColumnType? LogicalType);
     private sealed record TableSchema(string Table, IReadOnlyList<PhysicalColumn> Columns, IReadOnlyList<PhysicalColumn> ExportColumns,
         IReadOnlyDictionary<string, int> ExportIndex, IReadOnlyDictionary<string, int> ColumnIndex);
     private enum LogicalColumnType { Guid, DateTimeOffset }

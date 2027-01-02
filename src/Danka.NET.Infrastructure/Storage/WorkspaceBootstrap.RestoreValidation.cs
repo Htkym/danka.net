@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Danka.NET.Application.Storage;
+using Danka.NET.Application.Tables;
 using Danka.NET.Domain.Genealogy;
 using Danka.NET.Domain.Maps;
 using Danka.NET.Domain.Records;
@@ -38,15 +39,7 @@ public sealed partial class WorkspaceBootstrap
         var templates = await db.Set<GuideTemplateSettings>().AsNoTracking().ToDictionaryAsync(row => row.TemplateId, row => row.TemplateVersion, token).ConfigureAwait(false);
         if (!templates.OrderBy(pair => pair.Key, StringComparer.Ordinal).SequenceEqual(manifest.TemplateVersions.OrderBy(pair => pair.Key, StringComparer.Ordinal)))
             throw new InvalidDataException("Restored template version mismatch.");
-        await ValidateArchiveRelationsAsync(connection, token).ConfigureAwait(false);
-        if (database.SchemaVersion >= 3) await ValidateGeometryAsync(db, token).ConfigureAwait(false);
-        if (database.SchemaVersion >= 4)
-        {
-            var links = await new SqliteGenealogyRepository(db).ConnectionsAsync(token).ConfigureAwait(false);
-            if (FamilyTreeGraph.Validate(links) is not null || await db.Set<KinshipLink>().AnyAsync(link => !link.IsDeleted &&
-                db.Set<Person>().Any(person => person.IsDeleted && (person.Id == link.FirstPersonId || person.Id == link.SecondPersonId)), token).ConfigureAwait(false))
-                throw new InvalidDataException("Invalid family relationships.");
-        }
+        await ValidateArchiveRelationsAsync(db, database.SchemaVersion, token).ConfigureAwait(false);
         var descriptors = await db.Set<AssetDescriptor>().AsNoTracking().ToArrayAsync(token).ConfigureAwait(false);
         var expectedAssets = manifest.Files.Where(file => file.AssetId is not null).ToDictionary(file => file.AssetId!.Value);
         if (descriptors.Length != expectedAssets.Count) throw new InvalidDataException("Restored asset inventory mismatch.");
@@ -74,22 +67,23 @@ public sealed partial class WorkspaceBootstrap
         {
             var shape = row.shape;
             var bounds = new MapRectangle(shape.X, shape.Y, shape.Width, shape.Height);
-            if (row.SchemaVersion != MapRevision.CurrentSchemaVersion || !bounds.Fits(row.CanvasWidth, row.CanvasHeight, shape.RotationDegrees, shape.Polygon))
+            if (row.SchemaVersion == "1" || !bounds.Fits(row.CanvasWidth, row.CanvasHeight, shape.RotationDegrees, shape.Polygon))
                 throw new InvalidDataException("Invalid map outline.");
         }
         var invalid = from marker in db.Set<MapFacility>()
                       join map in db.Set<MapRevision>() on marker.MapRevisionId equals map.Id
-                      where map.SchemaVersion != MapRevision.CurrentSchemaVersion || marker.X > map.CanvasWidth || marker.Y > map.CanvasHeight
+                      where map.SchemaVersion == "1" || marker.X > map.CanvasWidth || marker.Y > map.CanvasHeight
                       select marker;
         if (await invalid.AnyAsync(token).ConfigureAwait(false) ||
             await db.Set<MapFacility>().GroupBy(marker => marker.MapRevisionId).AnyAsync(group => group.Count() > 1000, token).ConfigureAwait(false))
             throw new InvalidDataException("Invalid map facilities.");
     }
 
-    private static async Task ValidateArchiveRelationsAsync(SqliteConnection connection, CancellationToken token)
+    private static async Task ValidateArchiveRelationsAsync(DankaDbContext db, int version, CancellationToken token)
     {
+        var connection = db.Database.GetDbConnection();
         // These are compiled predicates over the trusted schema, never SQL supplied by the archive.
-        string[] checks =
+        List<string> checks =
         [
             "SELECT 1 FROM MapDocument d JOIN MapRevision r ON r.Id=d.PublishedRevisionId WHERE r.MapDocumentId<>d.Id OR r.Status<>'Published' LIMIT 1",
             "SELECT 1 FROM MapRevision r JOIN MapDocument d ON d.Id=r.MapDocumentId WHERE r.Status='Published' AND (d.PublishedRevisionId IS NULL OR d.PublishedRevisionId<>r.Id) LIMIT 1",
@@ -102,10 +96,26 @@ public sealed partial class WorkspaceBootstrap
             "SELECT 1 FROM LocationNode n JOIN LocationNode p ON p.Id=n.ParentId WHERE n.BurialSiteId<>p.BurialSiteId LIMIT 1",
             "WITH RECURSIVE parents(start,id) AS (SELECT Id,ParentId FROM LocationNode WHERE ParentId IS NOT NULL UNION SELECT p.start,n.ParentId FROM parents p JOIN LocationNode n ON n.Id=p.id WHERE n.ParentId IS NOT NULL) SELECT 1 FROM parents WHERE start=id LIMIT 1"
         ];
+        if (version >= 5)
+        {
+            checks.Add("SELECT 1 FROM MapShape s JOIN MapRevision r ON r.Id=s.MapRevisionId JOIN MapDocument d ON d.Id=r.MapDocumentId JOIN LocationNode n ON n.Id=s.LocationNodeId WHERE n.BurialSiteId<>d.BurialSiteId LIMIT 1");
+            checks.Add("SELECT 1 FROM MemorialTabletRecord t JOIN BurialSpace b ON b.Id=t.BurialSpaceId WHERE t.IsDeleted=0 AND (b.IsDeleted=1 OR b.Kind<>'MemorialTabletSlot') LIMIT 1");
+            checks.Add("SELECT 1 FROM MemorialTabletRecord WHERE IsDeleted=0 GROUP BY BurialSpaceId HAVING COUNT(*)>1 LIMIT 1");
+            await foreach (var json in db.Set<TableExportTemplate>().Select(row => row.DefinitionJson).AsAsyncEnumerable().WithCancellation(token).ConfigureAwait(false))
+                TableTemplates.Parse(json);
+        }
         foreach (var sql in checks)
         {
             using var command = connection.CreateCommand(); command.CommandText = sql;
             if (await command.ExecuteScalarAsync(token).ConfigureAwait(false) is not null) throw new InvalidDataException("Restored relationship mismatch.");
+        }
+        if (version >= 3) await ValidateGeometryAsync(db, token).ConfigureAwait(false);
+        if (version >= 4)
+        {
+            var links = await new SqliteGenealogyRepository(db).ConnectionsAsync(token).ConfigureAwait(false);
+            if (FamilyTreeGraph.Validate(links) is not null || await db.Set<KinshipLink>().AnyAsync(link => !link.IsDeleted &&
+                db.Set<Person>().Any(person => person.IsDeleted && (person.Id == link.FirstPersonId || person.Id == link.SecondPersonId)), token).ConfigureAwait(false))
+                throw new InvalidDataException("Invalid family relationships.");
         }
     }
 }

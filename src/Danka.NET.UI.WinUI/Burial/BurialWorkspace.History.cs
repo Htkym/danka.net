@@ -95,7 +95,7 @@ internal static partial class DankaUI
 
     public static Element DestinationPicker(string id, BurialTarget? target, bool enabled, Action<Guid?> select) =>
         target is null ? enabled ? EntityLookupPicker(id, "納骨先の区画", LookupKindTarget.Interment, hit => select(hit.Id)) : Label("納骨先　未指定")
-            : VStack(4, Label("納骨先　" + target.Name), Toolbar(
+            : VStack(4, SelectedValue(id, "納骨先", target.Name), Toolbar(
                 Badge(DisplayText.Of(target.Usage), target.Usage == UsageStatus.UnderMaintenance),
                 Badge(DisplayText.Of(target.Restriction), target.Restriction == RestrictionStatus.Restricted),
                 Btn(id + "Clear", "選び直す", () => select(null), enabled)),

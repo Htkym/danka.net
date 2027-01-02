@@ -27,6 +27,10 @@ internal static partial class DankaUI
                 .Foreground(warning ? Theme.SystemCaution : Theme.SystemAttention).VAlign(VerticalAlignment.Center),
             Label(text, 12, true).VAlign(VerticalAlignment.Center)).VAlign(VerticalAlignment.Center);
 
+    public static Element SelectedValue(string id, string label, string value) =>
+        Label($"✓ {label}　{value}", 15, true).Foreground(Theme.AccentText)
+            .AutomationId(id + "Selected").AutomationName($"{label}　{value}（選択中）");
+
     public static ButtonElement Btn(string id, string label, Action click, bool enabled = true, bool? primary = null)
     {
         var button = Button(label, click).AutomationId(id).AutomationName(label).IsEnabled(enabled);
@@ -39,8 +43,9 @@ internal static partial class DankaUI
         return button.WithKey(id);
     }
 
-    public static Element Field(string id, string label, string? value, Action<string> change, bool enabled = true, string? placeholder = null) =>
-        TextInput(value ?? "", change, header: label, placeholder: placeholder)
+    public static Element Field(string id, string label, string? value, Action<string> change, bool enabled = true, string? placeholder = null,
+        bool japanese = true) =>
+        TextInput(value ?? "", change, header: label, placeholder: placeholder, japanese: japanese)
             .AutomationId(id).AutomationName(label).IsEnabled(enabled).WithKey(id);
 
     public static Element NameField(string id, string label, string? value, Action<string> change,
@@ -70,13 +75,18 @@ internal static partial class DankaUI
 
     internal static ImeCompositionTracker EditingComposition { get; } = new();
 
-    private sealed record InputHandler(Action<string> Change, bool Search, ImeReading? Ime, Action<Func<string?, string?>>? Suggest);
+    private sealed record InputHandler(Action<string> Change, bool Search, ImeReading? Ime, Action<Func<string?, string?>>? Suggest, bool Japanese);
 
     public static bool IsSearchField(Native.TextBox input) => input.Tag is InputHandler { Search: true };
 
     private static Native.TextBox CreateTextBox()
     {
         var input = new Native.TextBox();
+        input.GotFocus += static (sender, args) =>
+        {
+            if (ReferenceEquals(sender, args.OriginalSource) && sender is Native.TextBox { Tag: InputHandler handler })
+                JapaneseInput.SetOpen(handler.Japanese);
+        };
         Windows.Foundation.Rect viewport = default;
         input.EffectiveViewportChanged += (_, args) => viewport = args.EffectiveViewport;
         input.Unloaded += (_, _) => viewport = default;
@@ -91,7 +101,7 @@ internal static partial class DankaUI
     }
 
     private static Element TextInput(string value, Action<string> change, string? header = null, string? placeholder = null,
-        Action<Func<string?, string?>>? suggest = null, Action<Native.TextBox>? capture = null) =>
+        Action<Func<string?, string?>>? suggest = null, Action<Native.TextBox>? capture = null, bool japanese = true) =>
         XamlHost(CreateTextBox, element =>
         {
             var box = (Native.TextBox)element;
@@ -104,7 +114,7 @@ internal static partial class DankaUI
                 box.Text = value;
             }
             var ime = suggest is null ? null : (box.Tag as InputHandler)?.Ime ?? new ImeReading();
-            box.Tag = new InputHandler(change, header is null && placeholder is not null, ime, suggest);
+            box.Tag = new InputHandler(change, header is null && placeholder is not null, ime, suggest, japanese);
         }, nameof(TextInput)).OnMount(element =>
         {
             var box = (Native.TextBox)element;

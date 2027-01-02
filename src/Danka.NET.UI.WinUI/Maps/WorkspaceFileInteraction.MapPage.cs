@@ -28,6 +28,7 @@ public sealed partial class WorkspaceFileInteraction
             finally { CryptographicOperations.ZeroMemory(preview); }
             var dialog = interaction.Dialog("下敷きに使うページを選択", "");
             var page = new TextBox { Text = current.ToString(), Header = $"ページ（全{pdf.PageCount}ページ）", IsEnabled = pdf.PageCount > 1 };
+            page.GotFocus += static (_, _) => JapaneseInput.SetOpen(false);
             AutomationProperties.SetAutomationId(page, "MapPdfPageNumber");
             var image = new Image { Source = bitmap, Stretch = Stretch.Uniform, MaxWidth = 490,
                 MaxHeight = Math.Clamp(dialog.XamlRoot.Size.Height - 360, 120, 360) };

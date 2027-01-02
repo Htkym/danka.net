@@ -69,7 +69,7 @@ internal static class Program
     }
 }
 
-internal enum Area { Roster, Memorial, Burial, Protection, Admin }
+internal enum Area { Roster, Memorial, Tables, Burial, Protection, Admin }
 
 internal sealed class WorkspaceRuntime : IAsyncDisposable
 {
@@ -94,24 +94,37 @@ internal sealed class WorkspaceRuntime : IAsyncDisposable
     public event Action? SettingsChanged;
     public void RefreshSettings() => SettingsChanged?.Invoke();
     public static readonly Context<SessionLease> Lease = new(null!);
-    public static readonly Context<bool> Visible = new(true);
+    public static readonly Context<(Area Page, bool Visible)> Location = new((Area.Roster, true));
     private enum Intent { Open, RegisterDeath, FamilyTree }
-    private (Area Area, Guid? Id, Intent Intent, BurialCatalog? Catalog)? destination;
+    private sealed record Destination(Area Area, Guid? Id = null, Intent Intent = Intent.Open,
+        BurialCatalog? Catalog = null, int? TableYear = null);
+    private Destination? destination;
     public bool HasFamilyTreeTarget => destination?.Intent == Intent.FamilyTree;
     public void OpenFamilyTree(Guid personId)
     {
-        destination = (Area.Roster, personId, Intent.FamilyTree, null);
+        destination = new(Area.Roster, personId, Intent.FamilyTree);
         Navigated?.Invoke(Area.Roster);
     }
 
-    public bool HasTarget => destination.HasValue;
+    public bool HasTarget => destination is not null;
+    public void OpenTables(int? year)
+    {
+        destination = new(Area.Tables, TableYear: year);
+        Navigated?.Invoke(Area.Tables);
+    }
+    public int? TakeTableYear()
+    {
+        var year = destination?.TableYear;
+        destination = null;
+        return year;
+    }
     public Guid? TakeTarget(Area area) => TakeTarget(area, out _);
     public Guid? TakeTarget(Area area, out bool registerDeath)
     {
         var link = destination;
         destination = null;
         registerDeath = link is { Intent: Intent.RegisterDeath } && area == Area.Memorial;
-        return link?.Area == area ? link.Value.Id : null;
+        return link?.Area == area ? link.Id : null;
     }
     public (Guid? Id, BurialCatalog? Catalog) TakeBurialTarget()
     {
@@ -122,19 +135,19 @@ internal sealed class WorkspaceRuntime : IAsyncDisposable
     public event Action<Area>? Navigated;
     public void Open(Area area, Guid? target = null)
     {
-        destination = target is { } id ? (area, id, Intent.Open, null) : null;
+        destination = target is { } id ? new(area, id) : null;
         Navigated?.Invoke(area);
     }
 
     public void Open(BurialCatalog catalog)
     {
-        destination = (Area.Burial, null, Intent.Open, catalog);
+        destination = new(Area.Burial, Catalog: catalog);
         Navigated?.Invoke(Area.Burial);
     }
 
     public void OpenDeath(Guid personId)
     {
-        destination = (Area.Memorial, personId, Intent.RegisterDeath, null);
+        destination = new(Area.Memorial, personId, Intent.RegisterDeath);
         Navigated?.Invoke(Area.Memorial);
     }
 

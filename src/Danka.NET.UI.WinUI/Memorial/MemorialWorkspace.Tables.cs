@@ -248,7 +248,7 @@ internal sealed partial class MemorialWorkspace
             Changed();
         }
 
-        return Toolbar(Field("TableYear", "対象年（西暦）", tableYearInput, x => { tableYearInput = x; Changed(); }).Width(120),
+        return Toolbar(Field("TableYear", "対象年（西暦）", tableYearInput, x => { tableYearInput = x; Changed(); }, japanese: false).Width(120),
             Btn("TableApplyYear", "表示", () => SetYear(NumericInput.TryParse(tableYearInput, out var n) ? n : 0)),
             Label(JapaneseDateFormatter.FormatEraYear(tableYear), 16, true),
             Btn("TablePreviousYear", "◀ 前年", () => SetYear(tableYear - 1), tableYear > 1),
@@ -304,7 +304,8 @@ internal sealed partial class MemorialWorkspace
             if (Busy || section != Section.Tables || ids.Contains(hit.Id) || tableDraft?.Id != draftId ||
                 tableDraft.Definition.DataSource != source || tableSelection.Mode != TableSelectionMode.ManualSelection) return;
             SetTargets(tableSelection with { SavedTargetIds = [..ids, hit.Id] });
-        }).Width(280).WithKey($"TableAdd-{draftId:N}"), KeepTargets("この人選を保存"));
+        }, includes: id => tableSelection.SavedTargetIds?.Contains(id) == true)
+            .Width(280).WithKey($"TableAdd-{draftId:N}"), KeepTargets("この人選を保存"));
     }
 
     private Element TableRecordList(bool manual)

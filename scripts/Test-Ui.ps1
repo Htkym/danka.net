@@ -243,7 +243,7 @@ function Select-Option([string]$Id,[int]$Index) {
     Send-Keys ('alt+down home ' + ('down ' * $Index) + 'enter')
 }
 
-function Select-Relation([string]$Id,[string]$Value,[string]$HitId,[string]$ExpectedName = $Value) {
+function Select-Relation([string]$Id,[string]$Value,[string]$HitId,[string]$ExpectedName = $Value,[switch]$Click) {
     Invoke-DankaUI focus TextBox --root $Id | Out-Null
     Invoke-DankaUI send-keys $Value --via send-input --verbatim | Out-Null
     if (!$HitId) {
@@ -260,7 +260,8 @@ function Select-Relation([string]$Id,[string]$Value,[string]$HitId,[string]$Expe
         if (!$HitId) { throw "No suggestion for $Value in $Id" }
     }
     Wait-Control $HitId
-    Send-Keys 'down enter'
+    if ($Click) { Invoke-DankaUI click $HitId | Out-Null }
+    else { Send-Keys 'down enter' }
     Wait-Closed $HitId
 }
 
@@ -269,26 +270,20 @@ function Test-JapaneseInput([string]$Id, [string]$Reading) {
     Invoke-DankaUI focus $Id | Out-Null
     Invoke-DankaUI wait-for $Id -p HasKeyboardFocus --value True -t 3000 | Out-Null
     $window = $owned.MainWindowHandle
-    $before = [DankaDesktop.Input]::ImeOpen($window)
-    try {
-        if (!$before) { Send-Keys 'vk=0x16' }
-        $sequence = ('KAKUUYAMADATAROUNOKAZOKU'.ToCharArray() | ForEach-Object { 'vk=0x' + ([int]$_).ToString('X') }) -join ' '
-        foreach ($part in 1..5) {
-            if (![DankaDesktop.Input]::ImeOpen($window)) { throw 'Switch to Japanese IME (romaji).' }
-            Send-Keys "$sequence $sequence enter"
-        }
-        $expected = 'かくうやまだたろうのかぞく' * 10
-        Invoke-DankaUI wait-for $Id -p Value --value $expected -t 12000 | Out-Null
-        if (![string]::Equals((Get-Field $Id), $expected, [StringComparison]::Ordinal)) { throw 'IME text mismatch.' }
-        if ($Reading) {
-            Invoke-DankaUI wait-for $Reading -p Value --value $expected -t 12000 | Out-Null
-            if (![string]::Equals((Get-Field $Reading), $expected, [StringComparison]::Ordinal)) { throw 'IME reading mismatch.' }
-        }
-        Write-Host "IME committed $($expected.Length) characters in $Id"
-        return $expected
-    } finally {
-        if (!$before -and [DankaDesktop.Input]::ImeOpen($window)) { Send-Keys 'vk=0x1A' }
+    $sequence = ('KAKUUYAMADATAROUNOKAZOKU'.ToCharArray() | ForEach-Object { 'vk=0x' + ([int]$_).ToString('X') }) -join ' '
+    foreach ($part in 1..5) {
+        if (![DankaDesktop.Input]::ImeOpen($window)) { throw "Expected Japanese IME on focus in $Id." }
+        Send-Keys "$sequence $sequence enter"
     }
+    $expected = 'かくうやまだたろうのかぞく' * 10
+    Invoke-DankaUI wait-for $Id -p Value --value $expected -t 12000 | Out-Null
+    if (![string]::Equals((Get-Field $Id), $expected, [StringComparison]::Ordinal)) { throw 'IME text mismatch.' }
+    if ($Reading) {
+        Invoke-DankaUI wait-for $Reading -p Value --value $expected -t 12000 | Out-Null
+        if (![string]::Equals((Get-Field $Reading), $expected, [StringComparison]::Ordinal)) { throw 'IME reading mismatch.' }
+    }
+    Write-Host "IME committed $($expected.Length) characters in $Id"
+    return $expected
 }
 
 function Test-HouseholdColumns([switch]$Customized) {
@@ -304,7 +299,7 @@ function Test-SavedHousehold {
 }
 
 function Test-Roster {
-    Test-UiPage 'roster' @('NavRoster','NavMemorial','NavBurial','NavProtection','NavAdmin','Lock','Account','NewHousehold')
+    Test-UiPage 'roster' @('NavRoster','NavMemorial','NavTables','NavBurial','NavProtection','NavAdmin','Lock','Account','NewHousehold')
     Invoke-DankaUI wait-for NavProtection -p Name --value 'バックアップ' -t 3000 | Out-Null
     Invoke-DankaUI wait-for NavAdmin -p Name --value '設定' -t 3000 | Out-Null
     Send-Keys 'ctrl+f'
@@ -336,6 +331,7 @@ function Test-Roster {
     Test-UiPage 'household-saved' @('AddFamily','OpenFamilyTree') @('Save')
     Invoke-DankaUI scroll-into-view MaintenanceFee | Out-Null
     Invoke-DankaUI focus MaintenanceFee | Out-Null
+    if ($JapaneseIme -and [DankaDesktop.Input]::ImeOpen($owned.MainWindowHandle)) { throw 'Expected direct input for the maintenance fee.' }
     Set-Field MaintenanceFee '12000'
     Wait-AutoSave
     Invoke-DankaUI wait-for MaintenanceFee -p HasKeyboardFocus --value True -t 3000 | Out-Null
@@ -424,9 +420,18 @@ function Test-Memorial {
     Invoke-Control NavMemorial
     Invoke-Control NewDeceased
     Wait-Control DeceasedSubject
-    Select-Relation DeceasedSubject '架空山田太郎'
+    Select-Relation DeceasedSubject '山田' -ExpectedName '架空山田太郎' -Click
     Wait-Enabled SecularName
     if ((Get-Field SecularName) -cne '架空山田太郎') { throw 'Wrong person.' }
+    Invoke-DankaUI wait-for DeceasedSubjectSelected -p Name --value '本人　架空山田太郎（選択中）' -t 3000 | Out-Null
+    Invoke-DankaUI wait-for DeceasedSubjectHouseholds -p Name --value '名簿の所属　架空山田家（代表者）' -t 3000 | Out-Null
+    Test-UiPage 'selected-person' @('ReselectDeceased','SecularName','DeathDate') @('DeceasedSubject')
+    Invoke-Control NavTables
+    Invoke-Control CloseButton
+    Wait-Enabled ReselectDeceased
+    Wait-Control DeceasedSubjectSelected
+    Select-Relation DeceasedHousehold '架空山田家' -Click
+    Wait-Control DeceasedHouseholdSelected
     Set-Field DeathDate '2025年'
     Set-Field DharmaName '架空院釋明信'
     Set-Field DharmaReading 'かくういんしゃくみょうしん'
@@ -444,7 +449,7 @@ function Test-Memorial {
     Invoke-DankaUI focus TextBox --root DeceasedRelated | Out-Null
     Invoke-DankaUI send-keys '架空山田花子' --via send-input --verbatim | Out-Null
     Wait-Control DeceasedRelated-Create
-    Send-Keys 'down enter'
+    Invoke-DankaUI click DeceasedRelated-Create | Out-Null
     Wait-Enabled InlineName
     if ((Get-Field InlineName) -cne '架空山田花子') { throw 'Wrong inline name.' }
     Test-UiPage 'inline-person' @('InlineReading','InlineRegister','InlineCancel')
@@ -456,6 +461,7 @@ function Test-Memorial {
     if ((Get-UiControls | Where-Object automationId -eq 'Save').isEnabled) { throw 'Representative replacement is required.' }
     Wait-Enabled $successor
     Select-Relation $successor '架空山田花子'
+    Wait-Control ($successor + 'Selected')
     Invoke-Control Save
     Invoke-Control PrimaryButton
     Wait-Closed Save
@@ -496,7 +502,8 @@ function Test-BurialRecord($Kind,$Lookup,$Target,$DateField,$Date,$NoteField) {
     $new = if ($Kind -eq 'Right') { 'NewBurialRight' } else { 'NewInterment' }
     Invoke-Control $new
     Wait-Enabled $Lookup
-    Select-Relation $Lookup $Target
+    Select-Relation $Lookup $Target -Click
+    Wait-Control ($Lookup + 'Selected')
     Set-Field $DateField $Date
     Test-UiPage "create-$Kind" @($NoteField,$DateField,'Save')
     Invoke-Control Save
@@ -773,7 +780,7 @@ function Test-Admin {
     Invoke-DankaUI wait-for HouseholdsGrid-Count -p Name --value '1 件' -t 12000 | Out-Null
     Invoke-Control (Find-Control '^HouseholdsGrid-[0-9a-f]{32}$')
     Wait-Control HouseholdName
-    Test-UiPage 'viewer' @('HouseholdName','NavMemorial','NavBurial') @('OpenCsvImport','NewHousehold','NavAdmin','NavProtection','Save','AddFamily')
+    Test-UiPage 'viewer' @('HouseholdName','NavMemorial','NavBurial') @('OpenCsvImport','NewHousehold','NavTables','NavAdmin','NavProtection','Save','AddFamily')
     if ((Get-UiControls | Where-Object automationId -eq 'HouseholdName').isEnabled) { throw 'Viewing must be read only.' }
     Invoke-Control OpenFamilyTree
     Wait-Control FamilyTreeCanvas

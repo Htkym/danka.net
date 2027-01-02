@@ -53,6 +53,14 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
 
     protected override async Task LoadAsync(CancellationToken ct)
     {
+        if (WorkspaceArea == Area.Tables)
+        {
+            section = Section.Tables;
+            var year = Runtime.TakeTableYear();
+            await ReadRulesAsync(ct);
+            await ReadTablesAsync(year, ct);
+            return;
+        }
         var id = Runtime.TakeTarget(Area.Memorial, out var registerDeath);
         records = await ReadDeceasedAsync(search, trash, ct);
         if (id is null) return;
@@ -66,6 +74,7 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
 
     protected override Element View()
     {
+        if (WorkspaceArea == Area.Tables) return Tables();
         var main = section switch
         {
             Section.Register => Split(Register(), current is null ? null : Editor),
@@ -82,7 +91,8 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
     private Element Editor()
     {
         var draft = (RegisterDraft)current!;
-        var title = draft.Revision == 0 ? "新しい故人" : NamePairText.Format(draft.Details.Input);
+        var title = draft.Subject is { } subject ? $"故人の登録　{subject.NameRaw}" :
+            draft.Revision == 0 ? "新しい故人" : NamePairText.Format(draft.Details.Input);
         var saveLabel = pending switch
         {
             Pending.Delete => "ごみ箱に移す",
@@ -100,12 +110,16 @@ internal sealed partial class MemorialWorkspace : WorkspaceComponent
     private void SelectSection(Section next, int? tableYear = null)
     {
         if (section == next) return;
+        if (next == Section.Tables && Allowed(Permission.ExportLedgerPdf))
+        {
+            Close(() => Runtime.OpenTables(tableYear));
+            return;
+        }
         Navigate(async ct =>
         {
             if (next == Section.Register) records = await ReadDeceasedAsync(search, trash, ct);
             else await ReadRulesAsync(ct);
             if (next == Section.Rules) await ReadDayRuleAsync(ct);
-            if (next == Section.Tables) await ReadTablesAsync(tableYear, ct);
             EnsureActive(ct);
             SetDraft(next == Section.Rules ? SelectedRule() : null);
             section = next;

@@ -1,4 +1,5 @@
 using Danka.NET.Application.Tables;
+using Danka.NET.Domain.Dates;
 using Danka.NET.Domain.Memorial;
 using Danka.NET.Domain.Tables;
 using Danka.NET.Infrastructure.Pdf;
@@ -272,7 +273,9 @@ internal sealed partial class MemorialWorkspace
         fonts.AddRange(tableFonts);
         var automatic = SystemFontCatalog.ResolveFamily(null, page.FallbackFontStyle);
         var actual = page.FontFamilyName is null ? automatic : SystemFontCatalog.ResolveFamily(page.FontFamilyName, page.FallbackFontStyle);
-        var sample = Label("令和九年 年回表　香月妙容大姉　二月六日", 19).AutomationId(prefix + "Sample");
+        var year = tableSelection.Mode == TableSelectionMode.MemorialYearRule
+            ? JapaneseDateFormatter.FormatEraYear(tableYear, page.NumberStyle == NumberStyle.Kanji) + " 年回表　" : "";
+        var sample = Label($"書体見本　{year}香月妙容大姉　二月六日", 19).AutomationId(prefix + "Sample");
         return VStack(4,
             Toolbar(Choice(prefix + "Font", "書体（フォント）", fonts, page.FontFamilyName, s => s ?? $"自動（{automatic ?? "標準書体"}）",
                     value => EditPage(Definition.Page with { FontFamilyName = value })).Width(220),

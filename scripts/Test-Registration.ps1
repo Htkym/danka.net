@@ -103,16 +103,22 @@ function Test-Registration {
     $csv = Get-Content -LiteralPath $mail -Raw
     if ($csv -cnotmatch '架空髙橋次郎' -or $csv -match '架空山田太郎') { throw 'Mailing CSV did not honor the confirmed recipient.' }
 
+    Test-TableCreation
+}
+
+function Test-TableCreation {
     Invoke-Control CandidateYearTable
     Wait-Enabled TableYear
     if ((Get-Field TableYear) -ne '2026') { throw 'The table lost the selected year.' }
+    Invoke-DankaUI wait-for TableSample -p Name --value '書体見本　令和八年 年回表　香月妙容大姉　二月六日' -t 3000 | Out-Null
     Invoke-Control NavRoster
     Wait-Enabled RosterSearch
     Invoke-Control NavTables
     Invoke-DankaUI wait-for NavTables -p Name --value '表作成（選択中）' -t 3000 | Out-Null
     Wait-Enabled TableYear
-    Set-Field TableYear '2026'
+    Set-Field TableYear '2027'
     Invoke-Control TableApplyYear
+    Invoke-DankaUI wait-for TableSample -p Name --value '書体見本　令和九年 年回表　香月妙容大姉　二月六日' -t 3000 | Out-Null
     Wait-Enabled TablePreview
     Test-UiPage 'table-export' @('TablePreview','TableSavePdf','TablePrint','TableFont','TableNew','TableDuplicate-nenkaibyou')
     Invoke-Control TablePreview
@@ -120,6 +126,16 @@ function Test-Registration {
     Wait-Enabled SecondaryButton
     Test-UiPage 'table-preview' @('SecondaryButton','CloseButton')
     Test-Report SecondaryButton 'nenkaibyou'
+    Invoke-Control TableSelect-manual-vertical
+    Wait-Enabled TableAdd
+    Select-Relation TableAdd '髙橋' -ExpectedName '架空髙橋次郎' -Click
+    Wait-Control TableAddSelected
+    $entry = Find-Control '^TableRemove-[a-f0-9]{32}$'
+    Select-Relation TableAdd '架空髙橋次郎'
+    if (@((Get-UiControls).automationId -match '^TableRemove-[a-f0-9]{32}$').Count -ne 1) { throw 'Duplicate table entry.' }
+    Invoke-Control $entry
+    Wait-Closed TableAddSelected
+    Wait-Closed $entry
 }
 
 function Test-OwnPassword([string]$Login, [string]$RoleControl) {
